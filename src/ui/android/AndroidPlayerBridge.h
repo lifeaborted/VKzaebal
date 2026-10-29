@@ -53,6 +53,9 @@ class AndroidPlayerBridge : public QObject {
     Q_PROPERTY(bool isCrossfade READ isCrossfade WRITE setCrossfade NOTIFY crossfadeChanged)
     Q_PROPERTY(int crossfadeDuration READ crossfadeDuration WRITE setCrossfadeDuration NOTIFY crossfadeDurationChanged)
 
+    // Haptic properties
+    Q_PROPERTY(bool isHapticEnabled READ isHapticEnabled WRITE setHapticEnabled NOTIFY hapticEnabledChanged)
+
     // Audio Cache properties
     Q_PROPERTY(bool isAudioCacheEnabled READ isAudioCacheEnabled WRITE setAudioCacheEnabled NOTIFY audioCacheChanged)
     Q_PROPERTY(int audioCacheMaxMb READ audioCacheMaxMb WRITE setAudioCacheMaxMb NOTIFY audioCacheChanged)
@@ -170,6 +173,9 @@ public:
     // Crossfade getters
     bool isCrossfade() const;
     int crossfadeDuration() const;
+
+    // Haptic getters
+    bool isHapticEnabled() const { return m_isHapticEnabled; }
 
     // Audio Cache getters
     bool isAudioCacheEnabled() const;
@@ -322,6 +328,10 @@ public slots:
     Q_INVOKABLE void registerNoisyReceiver();
     Q_INVOKABLE void unregisterNoisyReceiver();
 
+    // Haptic Feedback
+    void setHapticEnabled(bool enabled);
+    Q_INVOKABLE void triggerHaptic(int type = 0);
+
     // Backward-compatible alias
     void loginVk(const QString& login, const QString& password, const QString& code2fa = "");
 
@@ -363,6 +373,7 @@ signals:
     // Crossfade, Cache & Shazam signals
     void crossfadeChanged(bool enabled);
     void crossfadeDurationChanged(int seconds);
+    void hapticEnabledChanged(bool enabled);
     void audioCacheChanged();
     void storageInfoChanged();
     void cacheStatsChanged();
@@ -382,6 +393,7 @@ private:
     bool m_isShuffleCached{false};
     int m_repeatModeCached{1};
     QString m_currentLyrics{""};
+    bool m_isHapticEnabled{true};
 
     ApplicationCore& m_core;
     TrackListModel& m_trackModel;

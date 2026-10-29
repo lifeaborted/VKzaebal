@@ -77,6 +77,7 @@ AndroidPlayerBridge::AndroidPlayerBridge(ApplicationCore& core, TrackListModel& 
         m_core.GetAudio().SetCrossfadeEnabled(m_core.GetConfigService()->GetCrossfadeEnabled());
         m_core.GetAudio().SetCrossfadeDurationMs(m_core.GetConfigService()->GetCrossfadeDurationMs());
         m_core.GetPlaybackCtrl().SetCrossfadeEnabled(m_core.GetConfigService()->GetCrossfadeEnabled());
+        m_isHapticEnabled = m_core.GetConfigService()->GetHapticFeedbackEnabled();
         std::string savedSrc = m_core.GetConfigService()->GetActiveSource();
         if (!savedSrc.empty()) {
             m_currentSource = QString::fromStdString(savedSrc);
@@ -1491,6 +1492,60 @@ void AndroidPlayerBridge::setCrossfadeDuration(int seconds) {
     m_core.GetAudio().SetCrossfadeDurationMs(ms);
     Logger::Log(LogLevel::INFO, "AndroidPlayerBridge: setCrossfadeDuration -> " + std::to_string(clamped) + "s");
     emit crossfadeDurationChanged(clamped);
+}
+
+void AndroidPlayerBridge::setHapticEnabled(bool enabled) {
+    if (m_isHapticEnabled == enabled) return;
+    m_isHapticEnabled = enabled;
+    if (m_core.GetConfigService()) {
+        m_core.GetConfigService()->SetHapticFeedbackEnabled(enabled);
+    }
+    Logger::Log(LogLevel::INFO, "AndroidPlayerBridge: setHapticEnabled -> " + std::string(enabled ? "ON" : "OFF"));
+    emit hapticEnabledChanged(enabled);
+}
+
+void AndroidPlayerBridge::triggerHaptic(int type) {
+    if (!m_isHapticEnabled) {
+        return;
+    }
+#if defined(Q_OS_ANDROID)
+    try {
+        if (QNativeInterface::QAndroidApplication::isActivityContext()) {
+            QJniObject activity(QNativeInterface::QAndroidApplication::context().object());
+            if (activity.isValid()) {
+                QJniObject window = activity.callObjectMethod("getWindow", "()Landroid/view/Window;");
+                if (window.isValid()) {
+                    QJniObject decorView = window.callObjectMethod("getDecorView", "()Landroid/view/View;");
+                    if (decorView.isValid()) {
+                        // 3 = KEYBOARD_TAP (crisp subtle feedback for click/tap)
+                        // 0 = LONG_PRESS
+                        // 1 = VIRTUAL_KEY
+                        int feedbackConstant = 3;
+                        if (type == 1) {
+                            feedbackConstant = 0; // LONG_PRESS
+                        } else if (type == 2) {
+                            feedbackConstant = 1; // VIRTUAL_KEY
+                        } else if (type >= 3) {
+                            feedbackConstant = type;
+                        } else {
+                            feedbackConstant = 3; // Default KEYBOARD_TAP
+                        }
+
+                        // FLAG_IGNORE_VIEW_SETTING = 1 to guarantee tactile feel on Qt views
+                        jboolean ok = decorView.callMethod<jboolean>("performHapticFeedback", "(II)Z", feedbackConstant, 1);
+                        if (!ok) {
+                            decorView.callMethod<jboolean>("performHapticFeedback", "(I)Z", feedbackConstant);
+                        }
+                    }
+                }
+            }
+        }
+    } catch (...) {
+        Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Exception calling performHapticFeedback");
+    }
+#else
+    Q_UNUSED(type);
+#endif
 }
 
 // =========================================================================

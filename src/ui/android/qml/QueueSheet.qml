@@ -139,7 +139,10 @@ Popup {
                 MouseArea {
                     id: clearMouse
                     anchors.fill: parent
-                    onClicked: player.clearUpNextQueue()
+                    onClicked: {
+                        player.triggerHaptic()
+                        player.clearUpNextQueue()
+                    }
                 }
             }
 
@@ -333,6 +336,7 @@ Popup {
                             anchors.fill: parent
                             hoverEnabled: true
                             onClicked: {
+                                player.triggerHaptic()
                                 player.removeQueueTrack(modelData.queueIndex)
                             }
                         }
@@ -345,6 +349,7 @@ Popup {
                     anchors.fill: parent
                     anchors.rightMargin: 40 // don't overlap remove button
                     onClicked: {
+                        player.triggerHaptic()
                         player.playQueueTrack(modelData.queueIndex)
                         root.close()
                     }

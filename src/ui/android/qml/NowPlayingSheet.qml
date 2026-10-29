@@ -222,7 +222,10 @@ Popup {
 
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: player.toggleCurrentFavorite()
+                    onClicked: {
+                        player.triggerHaptic()
+                        player.toggleCurrentFavorite()
+                    }
                 }
             }
         }
@@ -248,6 +251,7 @@ Popup {
 
                 onPressedChanged: {
                     if (!pressed) {
+                        player.triggerHaptic()
                         player.seek(value)
                     }
                 }
@@ -322,7 +326,10 @@ Popup {
 
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: player.setShuffle(!player.isShuffle)
+                    onClicked: {
+                        player.triggerHaptic()
+                        player.setShuffle(!player.isShuffle)
+                    }
                 }
             }
 
@@ -342,7 +349,10 @@ Popup {
 
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: player.prevTrack()
+                    onClicked: {
+                        player.triggerHaptic()
+                        player.prevTrack()
+                    }
                 }
             }
 
@@ -362,7 +372,10 @@ Popup {
 
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: player.togglePlay()
+                    onClicked: {
+                        player.triggerHaptic()
+                        player.togglePlay()
+                    }
                 }
             }
 
@@ -382,7 +395,10 @@ Popup {
 
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: player.nextTrack()
+                    onClicked: {
+                        player.triggerHaptic()
+                        player.nextTrack()
+                    }
                 }
             }
 
@@ -402,7 +418,10 @@ Popup {
 
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: player.toggleRepeat()
+                    onClicked: {
+                        player.triggerHaptic()
+                        player.toggleRepeat()
+                    }
                 }
             }
         }

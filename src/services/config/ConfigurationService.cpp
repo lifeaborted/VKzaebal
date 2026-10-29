@@ -25,6 +25,7 @@ void ConfigurationService::EnsureDefaultConfig() {
         settings.setValue("Downloads/Path", "");
         settings.setValue("Network/DiskCacheSizeMb", 100);
         settings.setValue("Playback/SeekStepSeconds", 5);
+        settings.setValue("UI/HapticFeedbackEnabled", true);
         settings.sync();
     } else {
         if (!settings.contains("Session/Volume")) {
@@ -53,6 +54,9 @@ void ConfigurationService::EnsureDefaultConfig() {
         }
         if (!settings.contains("Audio/CrossfadePlayback")) {
             settings.setValue("Audio/CrossfadePlayback", false);
+        }
+        if (!settings.contains("UI/HapticFeedbackEnabled")) {
+            settings.setValue("UI/HapticFeedbackEnabled", true);
         }
         if (settings.contains("Session/Position")) {
             settings.remove("Session/Position");
@@ -87,7 +91,7 @@ void ConfigurationService::EnsureDefaultConfig() {
 
 std::string ConfigurationService::GetActiveSource() const {
     QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
-    return settings.value("General/source", "VK").toString().toStdString();
+    return settings.value("General/source", "All").toString().toStdString();
 }
 
 void ConfigurationService::SetActiveSource(const std::string& source) {
@@ -282,4 +286,49 @@ void ConfigurationService::SetJumpToSourceTrack(bool enabled) {
     settings.setValue("Playback/JumpToSourceTrack", enabled);
     settings.sync();
 }
+
+QString ConfigurationService::GetThemeBaseColor() const {
+    QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
+    return settings.value("Ui/ThemeBaseColor", "#09090C").toString();
+}
+
+void ConfigurationService::SetThemeBaseColor(const QString& color) {
+    QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
+    settings.setValue("Ui/ThemeBaseColor", color);
+    settings.sync();
+}
+
+QString ConfigurationService::GetThemeSurfaceColor() const {
+    QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
+    return settings.value("Ui/ThemeSurfaceColor", "#16161D").toString();
+}
+
+void ConfigurationService::SetThemeSurfaceColor(const QString& color) {
+    QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
+    settings.setValue("Ui/ThemeSurfaceColor", color);
+    settings.sync();
+}
+
+QString ConfigurationService::GetThemeAccentColor() const {
+    QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
+    return settings.value("Ui/ThemeAccentColor", "#47B881").toString();
+}
+
+void ConfigurationService::SetThemeAccentColor(const QString& color) {
+    QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
+    settings.setValue("Ui/ThemeAccentColor", color);
+    settings.sync();
+}
+
+bool ConfigurationService::GetHapticFeedbackEnabled() const {
+    QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
+    return settings.value("UI/HapticFeedbackEnabled", true).toBool();
+}
+
+void ConfigurationService::SetHapticFeedbackEnabled(bool enabled) {
+    QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
+    settings.setValue("UI/HapticFeedbackEnabled", enabled);
+    settings.sync();
+}
+
 

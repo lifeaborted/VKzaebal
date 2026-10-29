@@ -60,4 +60,17 @@ public:
 
     bool GetJumpToSourceTrack() const;
     void SetJumpToSourceTrack(bool enabled);
+
+    QString GetThemeBaseColor() const;
+    void SetThemeBaseColor(const QString& color);
+
+    QString GetThemeSurfaceColor() const;
+    void SetThemeSurfaceColor(const QString& color);
+
+    QString GetThemeAccentColor() const;
+    void SetThemeAccentColor(const QString& color);
+
+    bool GetHapticFeedbackEnabled() const;
+    void SetHapticFeedbackEnabled(bool enabled);
 };
+

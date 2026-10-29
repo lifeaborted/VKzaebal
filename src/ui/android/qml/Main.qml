@@ -2234,6 +2234,30 @@ ApplicationWindow {
                                 Text { text: "12с"; font.pixelSize: 10; color: window.colTextSubdued }
                             }
 
+                            Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }
+
+                            // Тактильный виброотклик (Haptic Feedback)
+                            RowLayout {
+                                Layout.fillWidth: true
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Text { text: "Тактильный виброотклик (Haptic Feedback)"; font.pixelSize: 13; font.bold: true; color: window.colTextPrimary }
+                                    Text { text: "Легкая вибрация при нажатии на кнопки управления и лайки"; font.pixelSize: 11; color: window.colTextSecondary }
+                                }
+
+                                Switch {
+                                    checked: player.isHapticEnabled
+                                    onToggled: {
+                                        player.setHapticEnabled(checked)
+                                        if (checked) {
+                                            player.triggerHaptic()
+                                        }
+                                    }
+                                }
+                            }
+
                         }
                     }
 
@@ -2955,7 +2979,10 @@ ApplicationWindow {
 
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: player.toggleCurrentFavorite()
+                        onClicked: {
+                            player.triggerHaptic()
+                            player.toggleCurrentFavorite()
+                        }
                     }
                 }
 
@@ -2975,7 +3002,10 @@ ApplicationWindow {
 
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: player.prevTrack()
+                        onClicked: {
+                            player.triggerHaptic()
+                            player.prevTrack()
+                        }
                     }
                 }
 
@@ -2995,7 +3025,10 @@ ApplicationWindow {
 
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: player.togglePlay()
+                        onClicked: {
+                            player.triggerHaptic()
+                            player.togglePlay()
+                        }
                     }
                 }
 
@@ -3015,7 +3048,10 @@ ApplicationWindow {
 
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: player.nextTrack()
+                        onClicked: {
+                            player.triggerHaptic()
+                            player.nextTrack()
+                        }
                     }
                 }
             }
@@ -3062,6 +3098,7 @@ ApplicationWindow {
                     var threshold = miniPlayerBar.height * 0.45
 
                     if (miniPlayerBar.dragOffsetY > threshold) {
+                        player.triggerHaptic()
                         dismissAnim.start()
                     } else {
                         bounceBackAnim.start()
@@ -3075,6 +3112,7 @@ ApplicationWindow {
                 onCanceled: function() {
                     var threshold = miniPlayerBar.height * 0.45
                     if (miniPlayerBar.dragOffsetY > threshold) {
+                        player.triggerHaptic()
                         dismissAnim.start()
                     } else {
                         bounceBackAnim.start()
