@@ -72,5 +72,8 @@ public:
 
     bool GetHapticFeedbackEnabled() const;
     void SetHapticFeedbackEnabled(bool enabled);
+
+    bool GetSourceReactiveAccentEnabled() const;
+    void SetSourceReactiveAccentEnabled(bool enabled);
 };
 

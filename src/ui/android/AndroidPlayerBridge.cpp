@@ -1399,6 +1399,36 @@ void AndroidPlayerBridge::setThemeAccentColor(const QString& color) {
     }
 }
 
+bool AndroidPlayerBridge::isSourceReactiveAccent() const {
+    if (m_core.GetConfigService()) {
+        return m_core.GetConfigService()->GetSourceReactiveAccentEnabled();
+    }
+    return false;
+}
+
+void AndroidPlayerBridge::setSourceReactiveAccent(bool enabled) {
+    if (m_core.GetConfigService()) {
+        m_core.GetConfigService()->SetSourceReactiveAccentEnabled(enabled);
+        emit sourceReactiveAccentChanged(enabled);
+        emit themeChanged();
+    }
+}
+
+QString AndroidPlayerBridge::getSourceColor(const QString& source) const {
+    if (source.compare("VK", Qt::CaseInsensitive) == 0 || source.compare("VKontakte", Qt::CaseInsensitive) == 0) {
+        return "#2787F5";
+    } else if (source.compare("YouTube", Qt::CaseInsensitive) == 0) {
+        return "#FF3333";
+    } else if (source.compare("SoundCloud", Qt::CaseInsensitive) == 0) {
+        return "#FF5500";
+    } else if (source.compare("Yandex", Qt::CaseInsensitive) == 0) {
+        return "#FFCC00";
+    } else if (source.compare("Spotify", Qt::CaseInsensitive) == 0) {
+        return "#1DB954";
+    }
+    return themeAccentColor();
+}
+
 void AndroidPlayerBridge::checkCurrentSourceAuth() {
     if (m_currentSource == "Offline" || m_currentSource.startsWith("Custom:")) {
         if (!m_isAuthorized) {

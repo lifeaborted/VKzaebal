@@ -226,12 +226,15 @@ ApplicationWindow {
     property color colBgBase: (player && player.themeBaseColor) ? Qt.color(player.themeBaseColor) : "#09090C"
     property color colBgSurfaceElevated: (player && player.themeSurfaceColor) ? Qt.color(player.themeSurfaceColor) : "#16161D"
     property color colAccentGreen: (player && player.themeAccentColor) ? Qt.color(player.themeAccentColor) : "#47B881"
+    property color colAccentActive: (player && player.isSourceReactiveAccent) ? Qt.color(player.getSourceColor(player.currentTrackSource || player.searchSource)) : colAccentGreen
     readonly property color colBgSurface: Qt.darker(colBgBase, 0.85)
     readonly property color colBgHighlight: Qt.lighter(colBgSurfaceElevated, 1.25)
     readonly property color colBorderShell: "#14FFFFFF"
     readonly property color colBorderInner: "#0DFFFFFF"
-    readonly property color colAccentGreenDim: Qt.rgba(colAccentGreen.r, colAccentGreen.g, colAccentGreen.b, 0.15)
-    readonly property color colAccentGreenHl: Qt.rgba(colAccentGreen.r, colAccentGreen.g, colAccentGreen.b, 0.08)
+    readonly property color colAccentGreenDim: Qt.rgba(colAccentActive.r, colAccentActive.g, colAccentActive.b, 0.15)
+    readonly property color colAccentGreenHl: Qt.rgba(colAccentActive.r, colAccentActive.g, colAccentActive.b, 0.08)
+    readonly property color colAccentActiveDim: Qt.rgba(colAccentActive.r, colAccentActive.g, colAccentActive.b, 0.15)
+    readonly property color colAccentActiveHl: Qt.rgba(colAccentActive.r, colAccentActive.g, colAccentActive.b, 0.08)
     readonly property color colTextPrimary: "#FFFFFF"
     readonly property color colTextSecondary: "#9E9EA8"
     readonly property color colTextSubdued: "#5C5C66"
@@ -534,7 +537,7 @@ ApplicationWindow {
                                     width: 90
                                     height: 40
                                     radius: 20
-                                    color: window.colAccentGreen
+                                    color: window.colAccentActive
 
                                     Text {
                                         anchors.centerIn: parent
@@ -575,8 +578,8 @@ ApplicationWindow {
                                     Rectangle {
                                         height: 28
                                         radius: 14
-                                        color: Qt.rgba(window.colAccentGreen.r, window.colAccentGreen.g, window.colAccentGreen.b, 0.15)
-                                        border.color: Qt.rgba(window.colAccentGreen.r, window.colAccentGreen.g, window.colAccentGreen.b, 0.3)
+                                        color: window.colAccentActiveDim
+                                        border.color: Qt.rgba(window.colAccentActive.r, window.colAccentActive.g, window.colAccentActive.b, 0.3)
                                         Layout.preferredWidth: heroBadgeRow.implicitWidth + 20
 
                                         RowLayout {
@@ -593,7 +596,7 @@ ApplicationWindow {
                                                 text: "ИЗБРАННАЯ КОЛЛЕКЦИЯ"
                                                 font.pixelSize: 10
                                                 font.bold: true
-                                                color: window.colAccentGreen
+                                                color: window.colAccentActive
                                             }
                                         }
                                     }
@@ -605,7 +608,7 @@ ApplicationWindow {
                                         width: 48
                                         height: 48
                                         radius: 24
-                                        color: window.colAccentGreen
+                                        color: window.colAccentActive
 
                                         ArgonIcon {
                                             anchors.centerIn: parent
@@ -647,14 +650,14 @@ ApplicationWindow {
                                         text: "Открыть коллекцию"
                                         font.pixelSize: 12
                                         font.bold: true
-                                        color: window.colAccentGreen
+                                        color: window.colAccentActive
                                     }
 
                                     Text {
                                         text: "→"
                                         font.pixelSize: 14
                                         font.bold: true
-                                        color: window.colAccentGreen
+                                        color: window.colAccentActive
                                     }
                                 }
                             }
@@ -697,7 +700,7 @@ ApplicationWindow {
                             text: "Перейти →"
                             font.pixelSize: 12
                             font.bold: true
-                            color: window.colAccentGreen
+                            color: window.colAccentActive
 
                             MouseArea {
                                 anchors.fill: parent
@@ -871,7 +874,7 @@ ApplicationWindow {
                             text: "Перейти →"
                             font.pixelSize: 12
                             font.bold: true
-                            color: window.colAccentGreen
+                            color: window.colAccentActive
 
                             MouseArea {
                                 anchors.fill: parent
@@ -935,7 +938,7 @@ ApplicationWindow {
                     height: 44
                     radius: 10
                     color: window.colBgSurfaceElevated
-                    border.color: searchTextInput.activeFocus ? window.colAccentGreen : window.colBorderShell
+                    border.color: searchTextInput.activeFocus ? window.colAccentActive : window.colBorderShell
 
                     RowLayout {
                         anchors.fill: parent
@@ -1291,15 +1294,15 @@ ApplicationWindow {
                         width: 100
                         height: 100
                         radius: 50
-                        color: player.isShazamRecognizing ? window.colAccentGreen : window.colBgSurfaceElevated
-                        border.color: window.colAccentGreen
+                        color: player.isShazamRecognizing ? window.colAccentActive : window.colBgSurfaceElevated
+                        border.color: window.colAccentActive
                         border.width: 2
 
                         ArgonIcon {
                             anchors.centerIn: parent
                             name: "radar"
                             size: 44
-                            color: player.isShazamRecognizing ? "#09090C" : window.colAccentGreen
+                            color: player.isShazamRecognizing ? "#09090C" : window.colAccentActive
                         }
 
                         MouseArea {
@@ -1456,8 +1459,8 @@ ApplicationWindow {
                             height: 30
                             width: chipText.implicitWidth + 24
                             radius: 15
-                            color: window.libraryFilter === modelData.id ? window.colAccentGreen : window.colBgSurfaceElevated
-                            border.color: window.libraryFilter === modelData.id ? window.colAccentGreen : window.colBorderShell
+                            color: window.libraryFilter === modelData.id ? window.colAccentActive : window.colBgSurfaceElevated
+                            border.color: window.libraryFilter === modelData.id ? window.colAccentActive : window.colBorderShell
 
                             Text {
                                 id: chipText
@@ -2135,6 +2138,43 @@ ApplicationWindow {
                                         onClicked: {
                                             colorPickerSheet.currentTargetKey = "accent"
                                             colorPickerSheet.open("Цвет акцента", player.themeAccentColor, "#47B881")
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }
+
+                            // 4. Динамический акцент источника
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 12
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+
+                                    Text {
+                                        text: "Динамический акцент источника"
+                                        font.pixelSize: 13
+                                        font.bold: true
+                                        color: window.colTextPrimary
+                                    }
+
+                                    Text {
+                                        text: "Синхронизировать цвет акцентов с текущим сервисом (VK, YouTube, SoundCloud, Yandex)"
+                                        font.pixelSize: 11
+                                        color: window.colTextSecondary
+                                        wrapMode: Text.Wrap
+                                        Layout.fillWidth: true
+                                    }
+                                }
+
+                                Switch {
+                                    checked: player ? player.isSourceReactiveAccent : false
+                                    onToggled: {
+                                        if (player) {
+                                            player.setSourceReactiveAccent(checked)
                                         }
                                     }
                                 }
@@ -2887,7 +2927,7 @@ ApplicationWindow {
                     anchors.bottom: parent.bottom
                     anchors.left: parent.left
                     width: parent.width * (player.durationMs > 0 ? (player.positionMs / player.durationMs) : 0)
-                    color: window.colAccentGreen
+                    color: window.colAccentActive
                     radius: 1
                 }
             }
@@ -2974,7 +3014,7 @@ ApplicationWindow {
                         anchors.centerIn: parent
                         name: player.isCurrentFavorite ? "heart-fill" : "heart"
                         size: 16
-                        color: player.isCurrentFavorite ? window.colAccentGreen : window.colTextSubdued
+                        color: player.isCurrentFavorite ? window.colAccentActive : window.colTextSubdued
                     }
 
                     MouseArea {
@@ -3014,7 +3054,7 @@ ApplicationWindow {
                     width: 36
                     height: 36
                     radius: 18
-                    color: window.colAccentGreen
+                    color: window.colAccentActive
 
                     ArgonIcon {
                         anchors.centerIn: parent
@@ -3175,7 +3215,7 @@ ApplicationWindow {
                         ArgonIcon {
                             name: "home"
                             size: 20
-                            color: window.currentTab === 0 ? window.colAccentGreen : window.colTextSubdued
+                            color: window.currentTab === 0 ? window.colAccentActive : window.colTextSubdued
                         }
 
                         // Индикатор активной вкладки
@@ -3183,7 +3223,7 @@ ApplicationWindow {
                             width: 4
                             height: 4
                             radius: 2
-                            color: window.colAccentGreen
+                            color: window.colAccentActive
                             visible: window.currentTab === 0
                             Layout.alignment: Qt.AlignHCenter
                         }
@@ -3207,14 +3247,14 @@ ApplicationWindow {
                         ArgonIcon {
                             name: "search"
                             size: 20
-                            color: window.currentTab === 1 ? window.colAccentGreen : window.colTextSubdued
+                            color: window.currentTab === 1 ? window.colAccentActive : window.colTextSubdued
                         }
 
                         Rectangle {
                             width: 4
                             height: 4
                             radius: 2
-                            color: window.colAccentGreen
+                            color: window.colAccentActive
                             visible: window.currentTab === 1
                             Layout.alignment: Qt.AlignHCenter
                         }
@@ -3238,14 +3278,14 @@ ApplicationWindow {
                         ArgonIcon {
                             name: "radar"
                             size: 22
-                            color: window.currentTab === 2 ? window.colAccentGreen : window.colTextSubdued
+                            color: window.currentTab === 2 ? window.colAccentActive : window.colTextSubdued
                         }
 
                         Rectangle {
                             width: 4
                             height: 4
                             radius: 2
-                            color: window.colAccentGreen
+                            color: window.colAccentActive
                             visible: window.currentTab === 2
                             Layout.alignment: Qt.AlignHCenter
                         }
@@ -3269,14 +3309,14 @@ ApplicationWindow {
                         ArgonIcon {
                             name: "library"
                             size: 20
-                            color: window.currentTab === 3 ? window.colAccentGreen : window.colTextSubdued
+                            color: window.currentTab === 3 ? window.colAccentActive : window.colTextSubdued
                         }
 
                         Rectangle {
                             width: 4
                             height: 4
                             radius: 2
-                            color: window.colAccentGreen
+                            color: window.colAccentActive
                             visible: window.currentTab === 3
                             Layout.alignment: Qt.AlignHCenter
                         }
@@ -3300,14 +3340,14 @@ ApplicationWindow {
                         ArgonIcon {
                             name: "settings"
                             size: 20
-                            color: window.currentTab === 4 ? window.colAccentGreen : window.colTextSubdued
+                            color: window.currentTab === 4 ? window.colAccentActive : window.colTextSubdued
                         }
 
                         Rectangle {
                             width: 4
                             height: 4
                             radius: 2
-                            color: window.colAccentGreen
+                            color: window.colAccentActive
                             visible: window.currentTab === 4
                             Layout.alignment: Qt.AlignHCenter
                         }
@@ -3376,7 +3416,7 @@ ApplicationWindow {
                             text: modelData.name
                             font.pixelSize: 12
                             font.bold: (window.currentTab === 0 ? window.activeSourceFilter : player.searchSource) === modelData.id
-                            color: (window.currentTab === 0 ? window.activeSourceFilter : player.searchSource) === modelData.id ? window.colAccentGreen : window.colTextPrimary
+                            color: (window.currentTab === 0 ? window.activeSourceFilter : player.searchSource) === modelData.id ? window.colAccentActive : window.colTextPrimary
                             Layout.fillWidth: true
                         }
                     }
@@ -3535,7 +3575,7 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     height: 34
                     radius: 8
-                    color: window.colAccentGreen
+                    color: window.colAccentActive
 
                     Text {
                         anchors.centerIn: parent

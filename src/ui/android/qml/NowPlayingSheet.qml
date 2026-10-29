@@ -39,6 +39,9 @@ Popup {
     signal openMoreActions()
     signal openArtistSearch(string artist)
 
+    readonly property color accentColor: (typeof window !== "undefined" && window.colAccentActive) ? window.colAccentActive : ((typeof player !== "undefined" && player && player.themeAccentColor) ? Qt.color(player.themeAccentColor) : "#47B881")
+    readonly property color accentColorDim: Qt.rgba(accentColor.r, accentColor.g, accentColor.b, 0.15)
+
     ColumnLayout {
         anchors.fill: parent
         anchors.leftMargin: 24
@@ -210,14 +213,14 @@ Popup {
                 width: 40
                 height: 40
                 radius: 20
-                color: player.isCurrentFavorite ? "#1F47B881" : "#16161D"
-                border.color: player.isCurrentFavorite ? "#47B881" : "#1AFFFFFF"
+                color: player.isCurrentFavorite ? root.accentColorDim : "#16161D"
+                border.color: player.isCurrentFavorite ? root.accentColor : "#1AFFFFFF"
 
                 ArgonIcon {
                     anchors.centerIn: parent
                     name: player.isCurrentFavorite ? "heart-fill" : "heart"
                     size: 18
-                    color: player.isCurrentFavorite ? "#47B881" : "#9E9EA8"
+                    color: player.isCurrentFavorite ? root.accentColor : "#9E9EA8"
                 }
 
                 MouseArea {
@@ -267,7 +270,7 @@ Popup {
                     Rectangle {
                         width: seekSlider.visualPosition * parent.width
                         height: parent.height
-                        color: "#47B881"
+                        color: root.accentColor
                         radius: 2
                     }
                 }
@@ -315,13 +318,13 @@ Popup {
                 width: 38
                 height: 38
                 radius: 19
-                color: player.isShuffle ? "#1F47B881" : "transparent"
+                color: player.isShuffle ? root.accentColorDim : "transparent"
 
                 ArgonIcon {
                     anchors.centerIn: parent
                     name: "shuffle"
                     size: 18
-                    color: player.isShuffle ? "#47B881" : "#5C5C66"
+                    color: player.isShuffle ? root.accentColor : "#5C5C66"
                 }
 
                 MouseArea {
@@ -361,7 +364,7 @@ Popup {
                 width: 62
                 height: 62
                 radius: 31
-                color: "#47B881"
+                color: root.accentColor
 
                 ArgonIcon {
                     anchors.centerIn: parent
@@ -407,13 +410,13 @@ Popup {
                 width: 38
                 height: 38
                 radius: 19
-                color: player.repeatMode !== 0 ? "#1F47B881" : "transparent"
+                color: player.repeatMode !== 0 ? root.accentColorDim : "transparent"
 
                 ArgonIcon {
                     anchors.centerIn: parent
                     name: "repeat"
                     size: 18
-                    color: player.repeatMode !== 0 ? "#47B881" : "#5C5C66"
+                    color: player.repeatMode !== 0 ? root.accentColor : "#5C5C66"
                 }
 
                 MouseArea {
@@ -451,7 +454,7 @@ Popup {
                     ArgonIcon {
                         name: "lyrics"
                         size: 16
-                        color: "#47B881"
+                        color: root.accentColor
                     }
 
                     Text {
@@ -468,7 +471,7 @@ Popup {
                         font.pixelSize: 10
                         font.family: "JetBrains Mono"
                         font.bold: true
-                        color: "#47B881"
+                        color: root.accentColor
                     }
                 }
 
@@ -501,7 +504,7 @@ Popup {
                     ArgonIcon {
                         name: "queue"
                         size: 16
-                        color: "#47B881"
+                        color: root.accentColor
                     }
 
                     Text {
@@ -520,7 +523,7 @@ Popup {
                         font.pixelSize: 10
                         font.family: "JetBrains Mono"
                         font.bold: true
-                        color: (player.upNextTracks && player.upNextTracks.length > 0) ? "#47B881" : "#5C5C66"
+                        color: (player.upNextTracks && player.upNextTracks.length > 0) ? root.accentColor : "#5C5C66"
                     }
                 }
 

@@ -101,6 +101,7 @@ class AndroidPlayerBridge : public QObject {
     Q_PROPERTY(QString themeBaseColor READ themeBaseColor WRITE setThemeBaseColor NOTIFY themeChanged)
     Q_PROPERTY(QString themeSurfaceColor READ themeSurfaceColor WRITE setThemeSurfaceColor NOTIFY themeChanged)
     Q_PROPERTY(QString themeAccentColor READ themeAccentColor WRITE setThemeAccentColor NOTIFY themeChanged)
+    Q_PROPERTY(bool isSourceReactiveAccent READ isSourceReactiveAccent WRITE setSourceReactiveAccent NOTIFY sourceReactiveAccentChanged)
 
     // Per-Source Auth properties
     Q_PROPERTY(bool isVkAuthorized READ isVkAuthorized NOTIFY sourceAuthChanged)
@@ -119,6 +120,9 @@ public:
     Q_INVOKABLE void setThemeSurfaceColor(const QString& color);
     Q_INVOKABLE QString themeAccentColor() const;
     Q_INVOKABLE void setThemeAccentColor(const QString& color);
+    Q_INVOKABLE bool isSourceReactiveAccent() const;
+    Q_INVOKABLE void setSourceReactiveAccent(bool enabled);
+    Q_INVOKABLE QString getSourceColor(const QString& source) const;
 
     bool isVkAuthorized() const { return m_isVkAuthorized; }
     bool isSoundCloudAuthorized() const { return m_isSoundCloudAuthorized; }
@@ -381,6 +385,7 @@ signals:
     void shazamStateChanged();
     void equalizerChanged();
     void themeChanged();
+    void sourceReactiveAccentChanged(bool enabled);
     void sourceAuthChanged();
 
 private slots:
