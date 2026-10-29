@@ -15,7 +15,9 @@
         <file>ui/android/qml/SortSheet.qml</file>
         <file>ui/android/qml/Toast.qml</file>
         <file>ui/android/qml/TrackActionSheet.qml</file>
+        <file>ui/android/qml/QueueSheet.qml</file>
         <file>ui/android/qml/NetworkPlaylistModal.qml</file>
+        <file>ui/android/qml/ColorPickerSheet.qml</file>
         <file>ui/android/assets/icons/services/vk.png</file>
         <file>ui/android/assets/icons/services/vk.svg</file>
         <file>ui/android/assets/icons/services/soundcloud.png</file>
@@ -28,5 +30,23 @@
         <file>ui/android/assets/icons/services/offline.svg</file>
         <file>ui/android/assets/icons/services/all.png</file>
         <file>ui/android/assets/icons/services/all.svg</file>
+        <file>ui/android/assets/covers/anna-asti-bars.jpg</file>
+        <file>ui/android/assets/covers/arctic-monkeys-do-i-wanna-know.jpg</file>
+        <file>ui/android/assets/covers/basta-sansara.jpg</file>
+        <file>ui/android/assets/covers/dora-cute-rock.jpg</file>
+        <file>ui/android/assets/covers/dvrst-close-eyes.jpg</file>
+        <file>ui/android/assets/covers/ghostface-why-not.jpg</file>
+        <file>ui/android/assets/covers/imagine-dragons-believer.jpg</file>
+        <file>ui/android/assets/covers/jony-kometa.jpg</file>
+        <file>ui/android/assets/covers/linkin-park-in-the-end.jpg</file>
+        <file>ui/android/assets/covers/lxst-cxntury-odium.jpg</file>
+        <file>ui/android/assets/covers/macan-district.jpg</file>
+        <file>ui/android/assets/covers/miyagi-minor.jpg</file>
+        <file>ui/android/assets/covers/miyagi-yamakasi.jpg</file>
+        <file>ui/android/assets/covers/pharaoh-phuneral.jpg</file>
+        <file>ui/android/assets/covers/saluki-wildeast.jpg</file>
+        <file>ui/android/assets/covers/vk-top-100.jpg</file>
+        <file>ui/android/assets/covers/weeknd-blinding-lights.jpg</file>
+        <file>ui/android/assets/covers/zivert-credo.jpg</file>
     </qresource>
 </RCC>

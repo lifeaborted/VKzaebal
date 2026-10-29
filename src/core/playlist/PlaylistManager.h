@@ -24,6 +24,7 @@ public:
     void Previous();
     void JumpTo(int index);
     void JumpToQueueIndex(int queueIndex);
+    void RemoveQueueTrack(int queueIndex);
     
     void InsertTrack(int position, const Track& track);
     void RemoveTrack(int index);

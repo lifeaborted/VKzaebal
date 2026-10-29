@@ -3,6 +3,8 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QVariant>
+#include <QVariantList>
 #include <QTimer>
 #include <QStorageInfo>
 #include <memory>
@@ -45,6 +47,7 @@ class AndroidPlayerBridge : public QObject {
     Q_PROPERTY(QStringList customPlaylists READ customPlaylists NOTIFY customPlaylistsChanged)
     Q_PROPERTY(QString fullLogs READ fullLogs NOTIFY logsUpdated)
     Q_PROPERTY(bool isCurrentFavorite READ isCurrentFavorite NOTIFY currentTrackChanged)
+    Q_PROPERTY(QVariantList upNextTracks READ upNextTracks NOTIFY upNextChanged)
 
     // Crossfade properties
     Q_PROPERTY(bool isCrossfade READ isCrossfade WRITE setCrossfade NOTIFY crossfadeChanged)
@@ -303,6 +306,11 @@ public slots:
     Q_INVOKABLE void addTrackToQueue(int index);
     Q_INVOKABLE bool isTrackInQueue(int index) const;
     Q_INVOKABLE QString getTrackSource(int index) const;
+    Q_INVOKABLE QVariantList upNextTracks() const;
+    Q_INVOKABLE void playQueueTrack(int queueIndex);
+    Q_INVOKABLE void removeQueueTrack(int queueIndex);
+    Q_INVOKABLE void clearUpNextQueue();
+    Q_INVOKABLE void refreshQueue();
 
     // Network Playlist Import
     Q_INVOKABLE void importNetworkPlaylist(const QString& url);
@@ -350,6 +358,7 @@ signals:
     void customPlaylistsChanged();
     void logsUpdated();
     void newLogLine(const QString& line);
+    void upNextChanged();
 
     // Crossfade, Cache & Shazam signals
     void crossfadeChanged(bool enabled);

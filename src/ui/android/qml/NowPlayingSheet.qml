@@ -9,6 +9,7 @@ Popup {
     padding: 0
     modal: true
     focus: true
+    z: 100
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
     background: Rectangle {
@@ -36,6 +37,7 @@ Popup {
 
     signal openEqualizer()
     signal openMoreActions()
+    signal openArtistSearch(string artist)
 
     ColumnLayout {
         anchors.fill: parent
@@ -94,9 +96,9 @@ Popup {
             }
 
             Rectangle {
-                width: 36
-                height: 36
-                radius: 18
+                width: 38
+                height: 38
+                radius: 19
                 color: "#16161D"
                 border.color: "#1AFFFFFF"
 
@@ -109,6 +111,7 @@ Popup {
 
                 MouseArea {
                     anchors.fill: parent
+                    anchors.margins: -10
                     onClicked: root.openMoreActions()
                 }
             }
@@ -188,6 +191,17 @@ Popup {
                     color: "#9E9EA8"
                     Layout.fillWidth: true
                     elide: Text.ElideRight
+
+                    MouseArea {
+                        anchors.fill: parent
+                        anchors.margins: -4
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            if (player.currentArtist !== "") {
+                                root.openArtistSearch(player.currentArtist)
+                            }
+                        }
+                    }
                 }
             }
 
@@ -393,51 +407,110 @@ Popup {
             }
         }
 
-        // Полоса текста песни (Lyrics Banner в стиле Spotify / Argon)
-        Rectangle {
+        // Нижняя панель действий (Текст песни + Очередь воспроизведения)
+        RowLayout {
             Layout.fillWidth: true
             height: 48
-            radius: 14
-            color: "#16161D"
-            border.color: "#14FFFFFF"
+            spacing: 10
             Layout.topMargin: 12
             Layout.bottomMargin: 8
 
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 16
-                anchors.rightMargin: 16
-                spacing: 10
+            // Кнопка: Текст песни (Lyrics)
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 48
+                radius: 14
+                color: lyricsMouse.pressed ? "#1F1F28" : "#16161D"
+                border.color: "#14FFFFFF"
 
-                ArgonIcon {
-                    name: "lyrics"
-                    size: 16
-                    color: "#47B881"
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 14
+                    spacing: 8
+
+                    ArgonIcon {
+                        name: "lyrics"
+                        size: 16
+                        color: "#47B881"
+                    }
+
+                    Text {
+                        text: "Текст"
+                        font.pixelSize: 13
+                        font.bold: true
+                        color: "#FFFFFF"
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                    }
+
+                    Text {
+                        text: player.currentLyrics !== "" ? "[ТЕКСТ]" : "[ОТКРЫТЬ]"
+                        font.pixelSize: 10
+                        font.family: "JetBrains Mono"
+                        font.bold: true
+                        color: "#47B881"
+                    }
                 }
 
-                Text {
-                    text: "Текст песни (Lyrics)"
-                    font.pixelSize: 13
-                    font.bold: true
-                    color: "#FFFFFF"
-                    Layout.fillWidth: true
-                }
-
-                Text {
-                    text: player.currentLyrics !== "" ? "[ТЕКСТ ЗАГРУЖЕН]" : "[ОТКРЫТЬ]"
-                    font.pixelSize: 11
-                    font.family: "JetBrains Mono"
-                    font.bold: true
-                    color: "#47B881"
+                MouseArea {
+                    id: lyricsMouse
+                    anchors.fill: parent
+                    onClicked: {
+                        lyricsPopup.open()
+                        if (player.currentLyrics === "") {
+                            player.fetchLyrics()
+                        }
+                    }
                 }
             }
 
-            MouseArea {
-                anchors.fill: parent
-                onClicked: {
-                    lyricsPopup.open()
-                    if (player.currentLyrics === "") {
-                        player.fetchLyrics()
+            // Кнопка: Очередь треков (Up Next Queue)
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: 48
+                radius: 14
+                color: queueMouse.pressed ? "#1F1F28" : "#16161D"
+                border.color: "#14FFFFFF"
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 14
+                    spacing: 8
+
+                    ArgonIcon {
+                        name: "queue"
+                        size: 16
+                        color: "#47B881"
+                    }
+
+                    Text {
+                        text: "Очередь"
+                        font.pixelSize: 13
+                        font.bold: true
+                        color: "#FFFFFF"
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                    }
+
+                    Text {
+                        text: (player.upNextTracks && player.upNextTracks.length > 0)
+                              ? ("+" + player.upNextTracks.length)
+                              : "[ПУСТО]"
+                        font.pixelSize: 10
+                        font.family: "JetBrains Mono"
+                        font.bold: true
+                        color: (player.upNextTracks && player.upNextTracks.length > 0) ? "#47B881" : "#5C5C66"
+                    }
+                }
+
+                MouseArea {
+                    id: queueMouse
+                    anchors.fill: parent
+                    onClicked: {
+                        player.refreshQueue()
+                        queueSheet.open()
                     }
                 }
             }
@@ -544,8 +617,6 @@ Popup {
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
 
-                ScrollBar.vertical: ScrollBar { active: true }
-
                 Text {
                     id: lyricsText
                     width: lyricsFlick.width
@@ -558,5 +629,12 @@ Popup {
                 }
             }
         }
+    }
+
+    // =========================================================================
+    // Всплывающее окно очереди воспроизведения (Queue Sheet)
+    // =========================================================================
+    QueueSheet {
+        id: queueSheet
     }
 }

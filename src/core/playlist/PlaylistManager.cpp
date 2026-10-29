@@ -249,6 +249,40 @@ void PlaylistManager::JumpToQueueIndex(int index) {
     }
 }
 
+void PlaylistManager::RemoveQueueTrack(int index) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (index < 0 || index >= static_cast<int>(m_playQueue.size())) {
+        Logger::Log(LogLevel::WARNING, "Invalid queue index for removal: " + std::to_string(index));
+        return;
+    }
+
+    int trackIdx = m_playQueue[index];
+    m_playQueue.erase(m_playQueue.begin() + index);
+
+    if (index < m_queueIndex) {
+        m_queueIndex--;
+    } else if (m_queueIndex >= static_cast<int>(m_playQueue.size())) {
+        m_queueIndex = std::max(0, static_cast<int>(m_playQueue.size()) - 1);
+    }
+
+    bool stillInQueue = false;
+    for (int idx : m_playQueue) {
+        if (idx == trackIdx) {
+            stillInQueue = true;
+            break;
+        }
+    }
+
+    if (!stillInQueue && trackIdx >= 0 && trackIdx < static_cast<int>(m_tracks.size())) {
+        m_tracks.erase(m_tracks.begin() + trackIdx);
+        for (int& idx : m_playQueue) {
+            if (idx > trackIdx) {
+                idx--;
+            }
+        }
+    }
+}
+
 void PlaylistManager::ToggleShuffle() {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_isShuffle = !m_isShuffle;

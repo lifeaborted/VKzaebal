@@ -523,6 +523,7 @@ void AndroidPlayerBridge::removeTrackFromQueue(int index) {
     for (auto& t : m_myTracks) t.isLibrary = true;
     m_trackModel.SetTracks(m_myTracks);
     SetStatus("Трек удален из текущей очереди");
+    emit upNextChanged();
 }
 
 void AndroidPlayerBridge::exportPlaylistTxt() {
@@ -573,6 +574,7 @@ void AndroidPlayerBridge::UpdateCurrentTrack(const Track& track) {
     emit currentTrackChanged();
     emit durationChanged(m_durationMs);
     emit currentLyricsChanged();
+    emit upNextChanged();
     updateMediaNotification();
 
     // Update playing indicator in list model if track matches
@@ -1957,6 +1959,7 @@ void AndroidPlayerBridge::addTrackToQueue(int index) {
     if (!tPtr) return;
     m_core.GetPlaylist().AddTrack(*tPtr);
     SetStatus(QString("Трек добавлен в очередь: %1").arg(QString::fromStdString(tPtr->title)));
+    emit upNextChanged();
 }
 
 bool AndroidPlayerBridge::isTrackInQueue(int index) const {
@@ -1967,6 +1970,53 @@ bool AndroidPlayerBridge::isTrackInQueue(int index) const {
         if (t.id == tPtr->id) return true;
     }
     return false;
+}
+
+QVariantList AndroidPlayerBridge::upNextTracks() const {
+    QVariantList list;
+    auto queue = m_core.GetPlaylist().GetQueueTracks();
+    int currentIdx = m_core.GetPlaylist().GetCurrentQueueIndex();
+
+    if (currentIdx < 0 || currentIdx >= static_cast<int>(queue.size())) {
+        return list;
+    }
+
+    for (int i = currentIdx + 1; i < static_cast<int>(queue.size()); ++i) {
+        const auto& t = queue[i];
+        QVariantMap map;
+        map["title"] = QString::fromStdString(t.title);
+        map["artist"] = QString::fromStdString(t.artist);
+        map["duration"] = QString::fromStdString(t.GetFormattedDuration());
+        map["durationStr"] = QString::fromStdString(t.GetFormattedDuration());
+        map["durationSec"] = t.duration;
+        map["source"] = QString::fromStdString(t.source);
+        map["coverUrl"] = services::cache::CoverCacheService::Instance().GetCoverUrl(
+            QString::fromStdString(t.GetDisplayCoverUrl(false)), true);
+        map["queueIndex"] = i;
+        list.append(map);
+    }
+    return list;
+}
+
+void AndroidPlayerBridge::playQueueTrack(int queueIndex) {
+    m_core.GetPlaylist().JumpToQueueIndex(queueIndex);
+    emit upNextChanged();
+}
+
+void AndroidPlayerBridge::removeQueueTrack(int queueIndex) {
+    m_core.GetPlaylist().RemoveQueueTrack(queueIndex);
+    emit upNextChanged();
+    SetStatus("Трек удален из очереди");
+}
+
+void AndroidPlayerBridge::clearUpNextQueue() {
+    m_core.GetPlaylist().ClearKeepActive();
+    emit upNextChanged();
+    SetStatus("Очередь воспроизведения очищена");
+}
+
+void AndroidPlayerBridge::refreshQueue() {
+    emit upNextChanged();
 }
 
 // -----------------------------------------------------------------------------
