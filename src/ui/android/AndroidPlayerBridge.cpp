@@ -208,6 +208,12 @@ AndroidPlayerBridge::AndroidPlayerBridge(ApplicationCore& core, TrackListModel& 
 
     // Initialize custom playlists synchronously on main thread
     updateCustomPlaylistsCache();
+    if (m_core.GetConfigService()) {
+        int savedCoverLimit = m_core.GetConfigService()->GetDiskCacheSizeMb();
+        if (savedCoverLimit > 0) {
+            services::cache::CoverCacheService::Instance().SetMaxCacheMb(savedCoverLimit);
+        }
+    }
     updateAudioCacheUsedMb();
     refreshStorageInfo();
 
@@ -1501,7 +1507,6 @@ void AndroidPlayerBridge::setAudioCacheMaxMb(int mb) {
     int clamped = std::clamp(mb, 50, 5000);
     if (m_core.GetConfigService()) {
         m_core.GetConfigService()->SetAudioDiskCacheMaxMb(clamped);
-        m_core.GetConfigService()->SetDiskCacheSizeMb(clamped);
         QPointer<AndroidPlayerBridge> safeThis(this);
         QThreadPool::globalInstance()->start([safeThis, clamped]() {
             PathManager::EnforceCacheLimit(PathManager::GetAudioCacheDir(), clamped);
@@ -1635,9 +1640,17 @@ void AndroidPlayerBridge::clearAudioCache() {
     });
 }
 
+int AndroidPlayerBridge::coversCacheLimitMb() const {
+    return services::cache::CoverCacheService::Instance().GetMaxCacheMb();
+}
+
 void AndroidPlayerBridge::setCoversCacheLimitMb(int mb) {
     int clamped = std::clamp(mb, 10, 2000);
     services::cache::CoverCacheService::Instance().SetMaxCacheMb(clamped);
+    if (m_core.GetConfigService()) {
+        m_core.GetConfigService()->SetDiskCacheSizeMb(clamped);
+    }
+    emit coversCacheLimitChanged();
     QPointer<AndroidPlayerBridge> safeThis(this);
     QThreadPool::globalInstance()->start([safeThis, clamped]() {
         PathManager::EnforceCacheLimit(PathManager::GetCoversDir(), clamped);

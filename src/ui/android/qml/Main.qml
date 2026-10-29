@@ -8,17 +8,116 @@ ApplicationWindow {
     width: 420
     height: 750
     title: "VKAudioPlayer"
-    color: "#09090C"
+    color: window.colBgBase
+
+    Keys.priority: Keys.BeforeItem
+    Keys.onBackPressed: function(event) {
+        event.accepted = true
+        window.handleBackNavigation()
+    }
+    Keys.onReleased: function(event) {
+        if (event.key === Qt.Key_Back) {
+            event.accepted = true
+        }
+    }
+
+    function handleBackNavigation() {
+        if (colorPickerSheet.visible) {
+            colorPickerSheet.close()
+            return
+        }
+        if (player.isWebViewAuthOpen) {
+            player.closeWebViewAuth()
+            return
+        }
+        if (logsDialog.opened) {
+            logsDialog.close()
+            return
+        }
+        if (authDialog.opened) {
+            authDialog.close()
+            return
+        }
+        if (createPlaylistDialog.opened) {
+            createPlaylistDialog.close()
+            return
+        }
+        if (addToPlaylistDialog.opened) {
+            addToPlaylistDialog.close()
+            return
+        }
+        if (networkPlaylistModal.opened) {
+            networkPlaylistModal.close()
+            return
+        }
+        if (trackActionSheet.opened) {
+            trackActionSheet.close()
+            return
+        }
+        if (sortSheet.opened) {
+            sortSheet.close()
+            return
+        }
+        if (equalizerSheet.opened) {
+            equalizerSheet.close()
+            return
+        }
+        if (nowPlayingSheet.opened) {
+            nowPlayingSheet.close()
+            return
+        }
+        if (subScreen.isOpen) {
+            subScreen.goBack()
+            return
+        }
+        if (window.currentTab !== 0) {
+            window.currentTab = 0
+            player.setActiveTab(0)
+            return
+        }
+        player.minimizeApp()
+    }
 
     // -------------------------------------------------------------------------
     // Состояние приложения и дизайн-токены (Argon Studio Emerald)
     // -------------------------------------------------------------------------
     property int currentTab: 0 // 0: Главная, 1: Поиск, 2: Распознавание, 3: Медиатека, 4: Настройки
-    property string activeSourceFilter: "All"
+    property string activeSourceFilter: (player && player.currentSource && player.currentSource !== "") ? player.currentSource : "All"
     property string libraryFilter: "all" // all, custom, saved
+
+    function activateSearchTab(initialText) {
+        window.currentTab = 1
+        if (subScreen.isOpen) subScreen.isOpen = false
+        if (initialText !== undefined && initialText !== null && initialText !== "") {
+            searchTextInput.text = initialText
+            player.search(initialText)
+        } else {
+            searchTextInput.forceActiveFocus()
+            Qt.inputMethod.show()
+        }
+    }
+
+    onActiveSourceFilterChanged: {
+        if (player && activeSourceFilter && player.currentSource !== activeSourceFilter) {
+            player.switchSource(activeSourceFilter)
+        }
+    }
+
+    Component.onCompleted: {
+        if (player && player.currentSource && player.currentSource !== "") {
+            window.activeSourceFilter = player.currentSource
+        }
+    }
 
     onCurrentTabChanged: {
         if (subScreen.isOpen) subScreen.isOpen = false
+        if (currentTab === 1) {
+            searchTextInput.forceActiveFocus()
+            Qt.inputMethod.show()
+        }
+        if (currentTab === 4 && player) {
+            player.refreshStorageInfo()
+        }
     }
 
     property int selectedTrackIndex: -1
@@ -28,21 +127,21 @@ ApplicationWindow {
 
     property var recommendedAlbums: [
         // VK
-        { id: "alb-vk-1", title: "БОЖЕ, ХРАНИ КЬЮТ-РОК", artist: "Дора", source: "VK", color: "#2B1A28" },
-        { id: "alb-vk-2", title: "ЮНОСТЬ", artist: "СИНТИ ПАНК", source: "VK", color: "#221A30" },
-        { id: "alb-vk-3", title: "VK Музыка: Топ 100", artist: "VK Музыка", source: "VK", color: "#1B2A3D" },
+        { id: "alb-vk-1", title: "БОЖЕ, ХРАНИ КЬЮТ-РОК", artist: "Дора", source: "VK", color: "#2B1A28", coverUrl: "qrc:/ui/android/assets/covers/dora-cute-rock.jpg" },
+        { id: "alb-vk-2", title: "Самый пьяный округ", artist: "MACAN", source: "VK", color: "#221A30", coverUrl: "qrc:/ui/android/assets/covers/macan-district.jpg" },
+        { id: "alb-vk-3", title: "VK Музыка: Топ 100", artist: "VK Музыка", source: "VK", color: "#1B2A3D", coverUrl: "qrc:/ui/android/assets/covers/vk-top-100.jpg" },
         // SoundCloud
-        { id: "alb-sc-1", title: "PHUNERAL", artist: "PHARAOH", source: "SoundCloud", color: "#2B1A40" },
-        { id: "alb-sc-2", title: "Wave Hits & Drift", artist: "SoundCloud", source: "SoundCloud", color: "#3D1A00" },
-        { id: "alb-sc-3", title: "Underground Phonk", artist: "SoundCloud", source: "SoundCloud", color: "#351528" },
+        { id: "alb-sc-1", title: "PHUNERAL", artist: "PHARAOH", source: "SoundCloud", color: "#2B1A40", coverUrl: "qrc:/ui/android/assets/covers/pharaoh-phuneral.jpg" },
+        { id: "alb-sc-2", title: "Close Eyes (Wave)", artist: "DVRST", source: "SoundCloud", color: "#3D1A00", coverUrl: "qrc:/ui/android/assets/covers/dvrst-close-eyes.jpg" },
+        { id: "alb-sc-3", title: "Underground Phonk", artist: "Ghostface Playa", source: "SoundCloud", color: "#351528", coverUrl: "qrc:/ui/android/assets/covers/ghostface-why-not.jpg" },
         // Yandex
-        { id: "alb-ya-1", title: "WILD EA$T", artist: "SALUKI", source: "Yandex", color: "#3A2016" },
-        { id: "alb-ya-2", title: "Чарт Яндекс Музыки", artist: "Яндекс Музыка", source: "Yandex", color: "#3D120B" },
-        { id: "alb-ya-3", title: "Громкие новинки", artist: "Яндекс Музыка", source: "Yandex", color: "#2C1E38" },
+        { id: "alb-ya-1", title: "WILD EA$T", artist: "SALUKI", source: "Yandex", color: "#3A2016", coverUrl: "qrc:/ui/android/assets/covers/saluki-wildeast.jpg" },
+        { id: "alb-ya-2", title: "Чарт Яндекс Музыки", artist: "Anna Asti", source: "Yandex", color: "#3D120B", coverUrl: "qrc:/ui/android/assets/covers/anna-asti-bars.jpg" },
+        { id: "alb-ya-3", title: "Громкие новинки", artist: "JONY", source: "Yandex", color: "#2C1E38", coverUrl: "qrc:/ui/android/assets/covers/jony-kometa.jpg" },
         // YouTube
-        { id: "alb-yt-1", title: "YAMAKASI", artist: "Miyagi & Эндшпиль", source: "YouTube", color: "#1A2536" },
-        { id: "alb-yt-2", title: "Synthwave Chillout", artist: "Lofi Girl", source: "YouTube", color: "#1F2B1F" },
-        { id: "alb-yt-3", title: "YouTube Music Top 100", artist: "YouTube Music", source: "YouTube", color: "#381010" }
+        { id: "alb-yt-1", title: "YAMAKASI", artist: "Miyagi & Эндшпиль", source: "YouTube", color: "#1A2536", coverUrl: "qrc:/ui/android/assets/covers/miyagi-yamakasi.jpg" },
+        { id: "alb-yt-2", title: "Evolve", artist: "Imagine Dragons", source: "YouTube", color: "#1F2B1F", coverUrl: "qrc:/ui/android/assets/covers/imagine-dragons-believer.jpg" },
+        { id: "alb-yt-3", title: "After Hours", artist: "The Weeknd", source: "YouTube", color: "#381010", coverUrl: "qrc:/ui/android/assets/covers/weeknd-blinding-lights.jpg" }
     ]
 
     function getFilteredAlbums() {
@@ -62,29 +161,25 @@ ApplicationWindow {
 
     property var allRecommendedTracks: [
         // VK
-        { id: "vk-1", title: "Minor", artist: "Miyagi & Andy Panda", durationStr: "2:54", source: "VK", isLibrary: false },
-        { id: "vk-2", title: "Самый пьяный округ в районе", artist: "MACAN", durationStr: "2:38", source: "VK", isLibrary: false },
-        { id: "vk-3", title: "Сансара", artist: "Баста", durationStr: "3:48", source: "VK", isLibrary: true },
-        { id: "vk-4", title: "Костер", artist: "Scirena, Hensy", durationStr: "2:22", source: "VK", isLibrary: false },
-        { id: "vk-5", title: "Отпускай", artist: "Три дня дождя", durationStr: "3:05", source: "VK", isLibrary: false },
+        { id: "vk-1", title: "Minor", artist: "Miyagi & Andy Panda", durationStr: "2:54", source: "VK", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/miyagi-minor.jpg" },
+        { id: "vk-2", title: "Самый пьяный округ в районе", artist: "MACAN", durationStr: "2:38", source: "VK", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/macan-district.jpg" },
+        { id: "vk-3", title: "Сансара", artist: "Баста", durationStr: "3:48", source: "VK", isLibrary: true, thumbnailUrl: "qrc:/ui/android/assets/covers/basta-sansara.jpg" },
+        { id: "vk-4", title: "Боже, храни кьют-рок", artist: "Дора", durationStr: "2:22", source: "VK", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/dora-cute-rock.jpg" },
+        { id: "vk-5", title: "WILD EA$T", artist: "SALUKI", durationStr: "3:05", source: "VK", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/saluki-wildeast.jpg" },
         // SoundCloud
-        { id: "sc-1", title: "Дико, например", artist: "PHARAOH", durationStr: "2:40", source: "SoundCloud", isLibrary: true },
-        { id: "sc-2", title: "ТОПСКИЙ ПАВЕЛ", artist: "Boulevard Depo", durationStr: "2:24", source: "SoundCloud", isLibrary: false },
-        { id: "sc-3", title: "Close Eyes", artist: "DVRST", durationStr: "2:12", source: "SoundCloud", isLibrary: false },
-        { id: "sc-4", title: "ODIUM", artist: "LXST CXNTURY", durationStr: "2:36", source: "SoundCloud", isLibrary: false },
-        { id: "sc-5", title: "Why Not", artist: "Ghostface Playa", durationStr: "2:48", source: "SoundCloud", isLibrary: false },
+        { id: "sc-1", title: "PHUNERAL", artist: "PHARAOH", durationStr: "2:40", source: "SoundCloud", isLibrary: true, thumbnailUrl: "qrc:/ui/android/assets/covers/pharaoh-phuneral.jpg" },
+        { id: "sc-2", title: "Close Eyes", artist: "DVRST", durationStr: "2:12", source: "SoundCloud", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/dvrst-close-eyes.jpg" },
+        { id: "sc-3", title: "ODIUM", artist: "LXST CXNTURY", durationStr: "2:36", source: "SoundCloud", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/lxst-cxntury-odium.jpg" },
+        { id: "sc-4", title: "Why Not", artist: "Ghostface Playa", durationStr: "2:48", source: "SoundCloud", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/ghostface-why-not.jpg" },
         // Yandex
-        { id: "ya-1", title: "Огней", artist: "SALUKI", durationStr: "3:18", source: "Yandex", isLibrary: false },
-        { id: "ya-2", title: "По барам", artist: "Anna Asti", durationStr: "3:56", source: "Yandex", isLibrary: true },
-        { id: "ya-3", title: "Птички", artist: "HammAli & Navai", durationStr: "2:42", source: "Yandex", isLibrary: false },
-        { id: "ya-4", title: "Комета", artist: "JONY", durationStr: "2:38", source: "Yandex", isLibrary: false },
-        { id: "ya-5", title: "Credo", artist: "Zivert", durationStr: "3:24", source: "Yandex", isLibrary: false },
+        { id: "ya-1", title: "По барам", artist: "Anna Asti", durationStr: "3:56", source: "Yandex", isLibrary: true, thumbnailUrl: "qrc:/ui/android/assets/covers/anna-asti-bars.jpg" },
+        { id: "ya-2", title: "Комета", artist: "JONY", durationStr: "2:38", source: "Yandex", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/jony-kometa.jpg" },
+        { id: "ya-3", title: "Credo", artist: "Zivert", durationStr: "3:24", source: "Yandex", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/zivert-credo.jpg" },
         // YouTube
-        { id: "yt-1", title: "Beats to relax/study to", artist: "Lofi Girl", durationStr: "3:00", source: "YouTube", isLibrary: true },
-        { id: "yt-2", title: "Believer", artist: "Imagine Dragons", durationStr: "3:24", source: "YouTube", isLibrary: false },
-        { id: "yt-3", title: "Blinding Lights", artist: "The Weeknd", durationStr: "3:20", source: "YouTube", isLibrary: false },
-        { id: "yt-4", title: "In the End", artist: "Linkin Park", durationStr: "3:36", source: "YouTube", isLibrary: true },
-        { id: "yt-5", title: "Do I Wanna Know?", artist: "Arctic Monkeys", durationStr: "4:32", source: "YouTube", isLibrary: false }
+        { id: "yt-1", title: "Believer", artist: "Imagine Dragons", durationStr: "3:24", source: "YouTube", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/imagine-dragons-believer.jpg" },
+        { id: "yt-2", title: "Blinding Lights", artist: "The Weeknd", durationStr: "3:20", source: "YouTube", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/weeknd-blinding-lights.jpg" },
+        { id: "yt-3", title: "In the End", artist: "Linkin Park", durationStr: "3:36", source: "YouTube", isLibrary: true, thumbnailUrl: "qrc:/ui/android/assets/covers/linkin-park-in-the-end.jpg" },
+        { id: "yt-4", title: "Do I Wanna Know?", artist: "Arctic Monkeys", durationStr: "4:32", source: "YouTube", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/arctic-monkeys-do-i-wanna-know.jpg" }
     ]
 
     function getFilteredTracks() {
@@ -102,28 +197,71 @@ ApplicationWindow {
         return res.length > 0 ? res : window.allRecommendedTracks;
     }
 
+    function getSourceName(src) {
+        if (!src) return "Все источники"
+        var s = src.toUpperCase()
+        if (s === "ALL") return "Все источники"
+        if (s === "VK") return "ВКонтакте"
+        if (s === "SOUNDCLOUD") return "SoundCloud"
+        if (s === "YANDEX") return "Яндекс Музыка"
+        if (s === "YOUTUBE") return "YouTube Music"
+        if (s === "SPOTIFY") return "Spotify"
+        if (s === "OFFLINE") return "Скачанные"
+        if (src.indexOf("Custom:") === 0) return src.substring(7)
+        return src
+    }
+
     function showToast(msg) {
         toastItem.show(msg)
     }
 
-    readonly property color colBgBase: "#09090C"
-    readonly property color colBgSurface: "#111116"
-    readonly property color colBgSurfaceElevated: "#16161D"
-    readonly property color colBgHighlight: "#1F1F28"
+    readonly property bool isCurrentSourceFilterAuthorized: {
+        var _vk = player ? player.isVkAuthorized : false;
+        var _sc = player ? player.isSoundCloudAuthorized : false;
+        var _ya = player ? player.isYandexAuthorized : false;
+        var _yt = player ? player.isYouTubeAuthorized : false;
+        return player ? player.isSourceAuthorized(window.activeSourceFilter) : true;
+    }
+
+    property color colBgBase: (player && player.themeBaseColor) ? Qt.color(player.themeBaseColor) : "#09090C"
+    property color colBgSurfaceElevated: (player && player.themeSurfaceColor) ? Qt.color(player.themeSurfaceColor) : "#16161D"
+    property color colAccentGreen: (player && player.themeAccentColor) ? Qt.color(player.themeAccentColor) : "#47B881"
+    readonly property color colBgSurface: Qt.darker(colBgBase, 0.85)
+    readonly property color colBgHighlight: Qt.lighter(colBgSurfaceElevated, 1.25)
     readonly property color colBorderShell: "#14FFFFFF"
     readonly property color colBorderInner: "#0DFFFFFF"
-    readonly property color colAccentGreen: "#47B881" // rgb(71, 184, 129)
-    readonly property color colAccentGreenDim: "#1F47B881"
-    readonly property color colAccentGreenHl: "#1447B881"
+    readonly property color colAccentGreenDim: Qt.rgba(colAccentGreen.r, colAccentGreen.g, colAccentGreen.b, 0.15)
+    readonly property color colAccentGreenHl: Qt.rgba(colAccentGreen.r, colAccentGreen.g, colAccentGreen.b, 0.08)
     readonly property color colTextPrimary: "#FFFFFF"
     readonly property color colTextSecondary: "#9E9EA8"
     readonly property color colTextSubdued: "#5C5C66"
+
 
     // -------------------------------------------------------------------------
     // ОСНОВНОЙ КОНТЕЙНЕР
     // -------------------------------------------------------------------------
     Item {
+        id: rootContentItem
         anchors.fill: parent
+        focus: true
+
+        Keys.priority: Keys.BeforeItem
+        Keys.onBackPressed: function(event) {
+            event.accepted = true
+            window.handleBackNavigation()
+        }
+        Keys.onReleased: function(event) {
+            if (event.key === Qt.Key_Back) {
+                event.accepted = true
+            }
+        }
+
+        // Общая фоновая подложка приложения (меняется пользователем в настройках)
+        Rectangle {
+            anchors.fill: parent
+            color: window.colBgBase
+            z: -1
+        }
 
         // ---------------------------------------------------------------------
         // ВЕРХНЯЯ ШАПКА (Динамическая для активной вкладки)
@@ -289,7 +427,7 @@ ApplicationWindow {
                 albumsList: window.recommendedAlbums
 
                 onBackClicked: {
-                    subScreen.isOpen = false
+                    subScreen.goBack()
                 }
                 onShuffleClicked: {
                     player.shuffleTracks()
@@ -315,10 +453,12 @@ ApplicationWindow {
                     trackActionSheet.isLibrary = isLibrary
                     trackActionSheet.open()
                 }
-                onAlbumSelected: function(albumTitle, albumArtist) {
-                    player.search(albumTitle)
+                onAlbumSelected: function(albumTitle, albumArtist, albumSource) {
+                    subScreen.previousViewMode = "albums"
+                    subScreen.customTracksList = []
+                    player.openAlbum(albumTitle, albumArtist, albumSource || window.activeSourceFilter)
                     subScreen.title = albumTitle
-                    subScreen.subtitle = albumArtist + " • Альбом"
+                    subScreen.subtitle = albumArtist + " • Альбом (" + (albumSource || window.activeSourceFilter) + ")"
                     subScreen.viewMode = "tracks"
                     subScreen.isOpen = true
                 }
@@ -336,8 +476,6 @@ ApplicationWindow {
                 boundsBehavior: Flickable.StopAtBounds
                 clip: true
 
-                ScrollBar.vertical: ScrollBar { active: true }
-
                 ColumnLayout {
                     id: homeColumn
                     width: parent.width - 32
@@ -346,90 +484,189 @@ ApplicationWindow {
 
                     Item { height: 4 } // Отступ сверху
 
-                    // 1. КАРУСЕЛЬ ИЗБРАННОГО ПО СЕРВИСАМ (VK, SC, Yandex, YouTube, Скачанные)
-                    Flickable {
+                    // 1. БОЛЬШОЙ БЛОК ВЫБРАННОГО ИСТОЧНИКА / ПЛАШКА АВТОРИЗАЦИИ (ВЫСОТА ~2X: 180, РАДИУС: 10)
+                    Rectangle {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 96
-                        contentWidth: favCardsRow.implicitWidth + 8
-                        contentHeight: height
-                        boundsBehavior: Flickable.StopAtBounds
-                        clip: false
+                        Layout.preferredHeight: window.isCurrentSourceFilterAuthorized ? 180 : 120
+                        implicitHeight: Layout.preferredHeight
+                        height: Layout.preferredHeight
+                        radius: 10
+                        color: window.colBgSurfaceElevated
+                        border.color: !window.isCurrentSourceFilterAuthorized ? Qt.rgba(window.colAccentGreen.r, window.colAccentGreen.g, window.colAccentGreen.b, 0.4) : window.colBorderShell
+                        border.width: !window.isCurrentSourceFilterAuthorized ? 1.5 : 1
 
-                        RowLayout {
-                            id: favCardsRow
-                            spacing: 12
-                            height: parent.height
+                        // --- ВАРИАНТ А: ТРЕБУЕТСЯ АВТОРИЗАЦИЯ ---
+                        Item {
+                            anchors.fill: parent
+                            anchors.margins: 16
+                            visible: !window.isCurrentSourceFilterAuthorized
 
-                            Repeater {
-                                model: [
-                                    { id: "All", name: "Все", color: "#47B881" },
-                                    { id: "VK", name: "ВКонтакте", color: "#0077FF" },
-                                    { id: "SoundCloud", name: "SoundCloud", color: "#FF5500" },
-                                    { id: "Yandex", name: "Яндекс Музыка", color: "#FC3F1D" },
-                                    { id: "YouTube", name: "YouTube Music", color: "#FF0000" },
-                                    { id: "Offline", name: "Скачанные", color: "#47B881" }
-                                ]
+                            RowLayout {
+                                anchors.fill: parent
+                                spacing: 14
 
-                                delegate: Rectangle {
-                                    width: 140
-                                    height: 84
-                                    radius: 12
-                                    color: window.colBgSurfaceElevated
-                                    border.color: player.currentSource.toUpperCase() === modelData.id.toUpperCase() ? window.colAccentGreen : window.colBorderShell
-                                    border.width: player.currentSource.toUpperCase() === modelData.id.toUpperCase() ? 1.5 : 1
+                                SourceBadge {
+                                    sourceName: window.activeSourceFilter
+                                    badgeSize: 32
+                                }
 
-                                    ColumnLayout {
-                                        anchors.fill: parent
-                                        anchors.margins: 12
-                                        spacing: 4
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
 
-                                        RowLayout {
-                                            Layout.fillWidth: true
+                                    Text {
+                                        text: "Требуется авторизация"
+                                        font.pixelSize: 16
+                                        font.bold: true
+                                        color: window.colTextPrimary
+                                    }
 
-                                            SourceBadge {
-                                                sourceName: modelData.id
-                                                badgeSize: 13
-                                            }
+                                    Text {
+                                        text: "Войдите в " + window.getSourceName(window.activeSourceFilter) + " для доступа к медиатеке"
+                                        font.pixelSize: 12
+                                        color: window.colTextSecondary
+                                        wrapMode: Text.WordWrap
+                                        Layout.fillWidth: true
+                                    }
+                                }
 
-                                            Item { Layout.fillWidth: true }
+                                Rectangle {
+                                    width: 90
+                                    height: 40
+                                    radius: 20
+                                    color: window.colAccentGreen
 
-                                            Rectangle {
-                                                width: 22
-                                                height: 22
-                                                radius: 11
-                                                color: window.colBgHighlight
-
-                                                ArgonIcon {
-                                                    anchors.centerIn: parent
-                                                    name: "play"
-                                                    size: 10
-                                                    color: window.colAccentGreen
-                                                }
-                                            }
-                                        }
-
-                                        Item { Layout.fillHeight: true }
-
-                                        Text {
-                                            text: modelData.name
-                                            font.pixelSize: 13
-                                            font.bold: true
-                                            color: window.colTextPrimary
-                                            elide: Text.ElideRight
-                                            Layout.fillWidth: true
-                                        }
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: "ВОЙТИ"
+                                        font.pixelSize: 12
+                                        font.bold: true
+                                        color: "#09090C"
                                     }
 
                                     MouseArea {
                                         anchors.fill: parent
                                         onClicked: {
-                                            player.openFavoritesForSource(modelData.id)
-                                            subScreen.title = modelData.name
-                                            subScreen.subtitle = (modelData.id === "Offline" ? "Скачанные треки" : (modelData.id === "All" ? "Все источники" : "Избранное " + modelData.name))
-                                            subScreen.viewMode = "tracks"
-                                            subScreen.isOpen = true
+                                            if (window.activeSourceFilter === "VK") {
+                                                authDialog.open()
+                                            } else {
+                                                player.startWebViewAuth(window.activeSourceFilter)
+                                            }
                                         }
                                     }
+                                }
+                            }
+                        }
+
+                        // --- ВАРИАНТ Б: АВТОРИЗОВАН (БОЛЬШОЙ ГЛАВНЫЙ БЛОК - 180px, РАДИУС 10) ---
+                        Item {
+                            anchors.fill: parent
+                            anchors.margins: 18
+                            visible: window.isCurrentSourceFilterAuthorized
+
+                            ColumnLayout {
+                                anchors.fill: parent
+                                spacing: 10
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 10
+
+                                    Rectangle {
+                                        height: 28
+                                        radius: 14
+                                        color: Qt.rgba(window.colAccentGreen.r, window.colAccentGreen.g, window.colAccentGreen.b, 0.15)
+                                        border.color: Qt.rgba(window.colAccentGreen.r, window.colAccentGreen.g, window.colAccentGreen.b, 0.3)
+                                        Layout.preferredWidth: heroBadgeRow.implicitWidth + 20
+
+                                        RowLayout {
+                                            id: heroBadgeRow
+                                            anchors.centerIn: parent
+                                            spacing: 6
+
+                                            SourceBadge {
+                                                sourceName: window.activeSourceFilter
+                                                badgeSize: 14
+                                            }
+
+                                            Text {
+                                                text: "ИЗБРАННАЯ КОЛЛЕКЦИЯ"
+                                                font.pixelSize: 10
+                                                font.bold: true
+                                                color: window.colAccentGreen
+                                            }
+                                        }
+                                    }
+
+                                    Item { Layout.fillWidth: true }
+
+                                    // Большая круглая кнопка воспроизведения
+                                    Rectangle {
+                                        width: 48
+                                        height: 48
+                                        radius: 24
+                                        color: window.colAccentGreen
+
+                                        ArgonIcon {
+                                            anchors.centerIn: parent
+                                            anchors.horizontalCenterOffset: 1.5
+                                            name: "play"
+                                            size: 20
+                                            color: "#09090C"
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    text: window.getSourceName(window.activeSourceFilter)
+                                    font.pixelSize: 22
+                                    font.bold: true
+                                    color: window.colTextPrimary
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                }
+
+                                Text {
+                                    text: window.activeSourceFilter === "Offline" ? "Скачанные треки, сохраненные локально на этом устройстве" :
+                                          (window.activeSourceFilter === "All" ? "Все сохраненные аудиозаписи из всех подключенных источников" : "Медиатека и любимые сохраненные треки")
+                                    font.pixelSize: 13
+                                    color: window.colTextSecondary
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    maximumLineCount: 2
+                                    elide: Text.ElideRight
+                                }
+
+                                Item { Layout.fillHeight: true }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 6
+
+                                    Text {
+                                        text: "Открыть коллекцию"
+                                        font.pixelSize: 12
+                                        font.bold: true
+                                        color: window.colAccentGreen
+                                    }
+
+                                    Text {
+                                        text: "→"
+                                        font.pixelSize: 14
+                                        font.bold: true
+                                        color: window.colAccentGreen
+                                    }
+                                }
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: {
+                                    player.openFavoritesForSource(window.activeSourceFilter)
+                                    subScreen.title = window.getSourceName(window.activeSourceFilter)
+                                    subScreen.subtitle = (window.activeSourceFilter === "Offline" ? "Скачанные треки" : (window.activeSourceFilter === "All" ? "Все источники" : "Избранное " + window.getSourceName(window.activeSourceFilter)))
+                                    subScreen.viewMode = "tracks"
+                                    subScreen.isOpen = true
                                 }
                             }
                         }
@@ -468,6 +705,8 @@ ApplicationWindow {
                                     subScreen.title = "Все альбомы"
                                     subScreen.subtitle = "Релизы (" + (window.activeSourceFilter === "All" ? "Все источники" : window.activeSourceFilter) + ")"
                                     subScreen.albumsList = window.getFilteredAlbums()
+                                    subScreen.customTracksList = []
+                                    subScreen.previousViewMode = ""
                                     subScreen.viewMode = "albums"
                                     subScreen.isOpen = true
                                 }
@@ -546,11 +785,23 @@ ApplicationWindow {
                                             radius: 10
                                             color: modelData.color
                                             border.color: window.colBorderShell
+                                            clip: true
+
+                                            Image {
+                                                anchors.fill: parent
+                                                source: modelData.coverUrl || ""
+                                                sourceSize: Qt.size(200, 200)
+                                                fillMode: Image.PreserveAspectCrop
+                                                asynchronous: true
+                                                visible: status === Image.Ready
+                                            }
 
                                             Item {
                                                 anchors.centerIn: parent
                                                 width: 44
                                                 height: 44
+                                                visible: !modelData.coverUrl
+
                                                 ArgonIcon {
                                                     anchors.centerIn: parent
                                                     name: "disc"
@@ -570,7 +821,9 @@ ApplicationWindow {
                                             MouseArea {
                                                 anchors.fill: parent
                                                 onClicked: {
-                                                    player.search(modelData.title)
+                                                    subScreen.previousViewMode = ""
+                                                    subScreen.customTracksList = []
+                                                    player.openAlbum(modelData.title, modelData.artist, modelData.source)
                                                     subScreen.title = modelData.title
                                                     subScreen.subtitle = modelData.artist + " • Альбом (" + modelData.source + ")"
                                                     subScreen.viewMode = "tracks"
@@ -625,6 +878,8 @@ ApplicationWindow {
                                 onClicked: {
                                     subScreen.title = "Все треки"
                                     subScreen.subtitle = "Рекомендации (" + (window.activeSourceFilter === "All" ? "Все источники" : window.activeSourceFilter) + ")"
+                                    subScreen.customTracksList = window.getFilteredTracks()
+                                    subScreen.previousViewMode = ""
                                     subScreen.viewMode = "tracks"
                                     subScreen.isOpen = true
                                 }
@@ -644,7 +899,7 @@ ApplicationWindow {
                                 Layout.fillWidth: true
 
                                 onTrackClicked: {
-                                    player.search(modelData.title + " " + modelData.artist)
+                                    player.playRecommendedTrack(modelData.title, modelData.artist, modelData.source, modelData.thumbnailUrl)
                                 }
                                 onLikeClicked: {
                                     modelData.isLibrary = !modelData.isLibrary
@@ -697,11 +952,24 @@ ApplicationWindow {
                         TextField {
                             id: searchTextInput
                             Layout.fillWidth: true
-                            placeholderText: "Треки, артисты, альбомы..."
-                            placeholderTextColor: window.colTextSubdued
+                            Layout.alignment: Qt.AlignVCenter
+                            verticalAlignment: TextInput.AlignVCenter
                             color: window.colTextPrimary
                             font.pixelSize: 14
                             background: Item {}
+                            leftPadding: 0
+                            rightPadding: 0
+                            topPadding: 0
+                            bottomPadding: 0
+
+                            Text {
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Треки, артисты, альбомы..."
+                                font.pixelSize: 14
+                                color: window.colTextSubdued
+                                visible: !searchTextInput.text && !searchTextInput.inputMethodComposing
+                            }
                             onAccepted: {
                                 searchDebounce.stop()
                                 focus = false
@@ -745,56 +1013,213 @@ ApplicationWindow {
                     }
                 }
 
-                // Заголовок результатов поиска
-                RowLayout {
+                // --- СОСТОЯНИЕ 1: ИСТОРИЯ ПОИСКА ("Недавнее", когда поле поиска пустое) ---
+                ColumnLayout {
                     Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    visible: searchTextInput.text.trim() === ""
+                    spacing: 12
 
-                    Text {
-                        text: searchTextInput.text !== "" ? ("Результаты для: " + searchTextInput.text) : "Поиск по каталогам"
-                        font.pixelSize: 14
-                        font.bold: true
-                        color: window.colTextSecondary
+                    // Заголовок "Недавнее" с кнопкой очистки всей истории (крестик) справа
+                    RowLayout {
                         Layout.fillWidth: true
+
+                        Text {
+                            text: "Недавнее"
+                            font.pixelSize: 16
+                            font.bold: true
+                            color: window.colTextPrimary
+                            Layout.fillWidth: true
+                        }
+
+                        // Крестик для очистки всей истории
+                        Rectangle {
+                            width: 32
+                            height: 32
+                            radius: 16
+                            color: "transparent"
+                            visible: player && player.searchHistory && player.searchHistory.length > 0
+
+                            ArgonIcon {
+                                anchors.centerIn: parent
+                                name: "close"
+                                size: 14
+                                color: window.colTextSecondary
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: player.clearSearchHistory()
+                            }
+                        }
                     }
 
-                    Text {
-                        text: "Сервис: " + player.searchSource
-                        font.pixelSize: 11
-                        color: window.colAccentGreen
+                    // Список недавних запросов
+                    ListView {
+                        id: searchHistoryList
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        clip: true
+                        spacing: 2
+                        boundsBehavior: Flickable.StopAtBounds
+                        visible: player && player.searchHistory && player.searchHistory.length > 0
+                        model: player ? player.searchHistory : []
+
+                        delegate: Rectangle {
+                            width: searchHistoryList.width
+                            height: 44
+                            radius: 8
+                            color: histItemMouse.pressed ? window.colBgHighlight : "transparent"
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 4
+                                anchors.rightMargin: 4
+                                spacing: 12
+
+                                ArgonIcon {
+                                    name: "search"
+                                    size: 15
+                                    color: window.colTextSubdued
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: modelData
+                                    font.pixelSize: 14
+                                    color: window.colTextPrimary
+                                    elide: Text.ElideRight
+                                }
+
+                                // Крестик для удаления конкретного запроса из истории
+                                Rectangle {
+                                    width: 32
+                                    height: 32
+                                    radius: 16
+                                    color: "transparent"
+
+                                    ArgonIcon {
+                                        anchors.centerIn: parent
+                                        name: "close"
+                                        size: 12
+                                        color: window.colTextSubdued
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: player.removeSearchHistoryItem(index)
+                                    }
+                                }
+                            }
+
+                            MouseArea {
+                                id: histItemMouse
+                                anchors.left: parent.left
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                anchors.right: parent.right
+                                anchors.rightMargin: 36
+                                onClicked: {
+                                    searchTextInput.text = modelData
+                                    player.search(modelData)
+                                }
+                            }
+                        }
+                    }
+
+                    // Заглушка, когда история поиска пуста
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        visible: !player || !player.searchHistory || player.searchHistory.length === 0
+                        spacing: 12
+
+                        Item { Layout.fillHeight: true }
+
+                        ArgonIcon {
+                            Layout.alignment: Qt.AlignHCenter
+                            name: "search"
+                            size: 44
+                            color: window.colTextSubdued
+                            opacity: 0.35
+                        }
+
+                        Text {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: "История поиска пуста"
+                            font.pixelSize: 15
+                            font.bold: true
+                            color: window.colTextSecondary
+                        }
+
+                        Text {
+                            Layout.alignment: Qt.AlignHCenter
+                            text: "Введите запрос для поиска треков, альбомов или артистов"
+                            font.pixelSize: 12
+                            color: window.colTextSubdued
+                        }
+
+                        Item { Layout.fillHeight: true }
                     }
                 }
 
-                // Список результатов
-                ListView {
-                    id: searchListView
+                // --- СОСТОЯНИЕ 2: РЕЗУЛЬТАТЫ ПОИСКА (когда введен поисковый запрос) ---
+                ColumnLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    model: trackModel
-                    clip: true
-                    spacing: 2
-                    boundsBehavior: Flickable.StopAtBounds
+                    visible: searchTextInput.text.trim() !== ""
+                    spacing: 8
 
-                    ScrollBar.vertical: ScrollBar { active: true }
+                    // Заголовок результатов поиска
+                    RowLayout {
+                        Layout.fillWidth: true
 
-                    delegate: TrackDelegate {
-                        width: searchListView.width
-
-                        onTrackClicked: {
-                            player.playTrackAtIndex(model.index)
+                        Text {
+                            text: "Результаты для: " + searchTextInput.text
+                            font.pixelSize: 14
+                            font.bold: true
+                            color: window.colTextSecondary
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
                         }
-                        onLikeClicked: {
-                            if (model.isLibrary) {
-                                player.removeTrackFromFavorites(model.index)
-                            } else {
-                                player.addTrackToFavorites(model.index)
+
+                        Text {
+                            text: "Сервис: " + player.searchSource
+                            font.pixelSize: 11
+                            color: window.colAccentGreen
+                        }
+                    }
+
+                    // Список результатов
+                    ListView {
+                        id: searchListView
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        model: trackModel
+                        clip: true
+                        spacing: 2
+                        boundsBehavior: Flickable.StopAtBounds
+
+                        delegate: TrackDelegate {
+                            width: searchListView.width
+
+                            onTrackClicked: {
+                                player.playTrackAtIndex(model.index)
                             }
-                        }
-                        onMoreClicked: {
-                            trackActionSheet.trackIndex = model.index
-                            trackActionSheet.trackTitle = model.title || "Трек"
-                            trackActionSheet.trackArtist = model.artist || ""
-                            trackActionSheet.isLibrary = model.isLibrary
-                            trackActionSheet.open()
+                            onLikeClicked: {
+                                if (model.isLibrary) {
+                                    player.removeTrackFromFavorites(model.index)
+                                } else {
+                                    player.addTrackToFavorites(model.index)
+                                }
+                            }
+                            onMoreClicked: {
+                                trackActionSheet.trackIndex = model.index
+                                trackActionSheet.trackTitle = model.title || "Трек"
+                                trackActionSheet.trackArtist = model.artist || ""
+                                trackActionSheet.isLibrary = model.isLibrary
+                                trackActionSheet.open()
+                            }
                         }
                     }
                 }
@@ -965,23 +1390,35 @@ ApplicationWindow {
                         }
 
                         Rectangle {
-                            width: 38
                             height: 38
+                            Layout.preferredWidth: btnShazamSearchRow.implicitWidth + 24
                             radius: 19
                             color: window.colAccentGreen
 
-                            ArgonIcon {
+                            RowLayout {
+                                id: btnShazamSearchRow
                                 anchors.centerIn: parent
-                                name: "play"
-                                size: 14
-                                color: "#09090C"
+                                spacing: 6
+
+                                ArgonIcon {
+                                    name: "search"
+                                    size: 14
+                                    color: "#09090C"
+                                }
+
+                                Text {
+                                    text: "Найти трек"
+                                    font.pixelSize: 12
+                                    font.bold: true
+                                    color: "#09090C"
+                                }
                             }
 
                             MouseArea {
                                 anchors.fill: parent
                                 onClicked: {
-                                    player.search(player.shazamResultTitle + " " + player.shazamResultArtist)
-                                    window.currentTab = 1
+                                    player.searchSource = "All"
+                                    window.activateSearchTab(player.shazamResultTitle + " " + player.shazamResultArtist)
                                 }
                             }
                         }
@@ -1187,7 +1624,11 @@ ApplicationWindow {
                 boundsBehavior: Flickable.StopAtBounds
                 clip: true
 
-                ScrollBar.vertical: ScrollBar { active: true }
+                onVisibleChanged: {
+                    if (visible && player) {
+                        player.refreshStorageInfo()
+                    }
+                }
 
                 ColumnLayout {
                     id: settingsCol
@@ -1218,32 +1659,57 @@ ApplicationWindow {
                             anchors.margins: 12
                             spacing: 12
 
-                            // VK
-                            RowLayout {
+                            // 1. VKontakte
+                            ColumnLayout {
                                 Layout.fillWidth: true
+                                spacing: 8
 
-                                SourceBadge { sourceName: "VK"; badgeSize: 14 }
-
-                                ColumnLayout {
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    spacing: 1
-                                    Text { text: "VKontakte"; font.pixelSize: 13; font.bold: true; color: window.colTextPrimary }
-                                    Text { text: player.isAuthorized ? "Авторизован • Синхронизировано" : "Не авторизован"; font.pixelSize: 11; color: window.colTextSecondary }
+                                    spacing: 8
+
+                                    SourceBadge { sourceName: "VK"; badgeSize: 14 }
+
+                                    Text {
+                                        text: "VKontakte"
+                                        font.pixelSize: 14
+                                        font.bold: true
+                                        color: window.colTextPrimary
+                                    }
+
+                                    Item { Layout.fillWidth: true }
+
+                                    Text {
+                                        text: player.isVkAuthorized ? "Авторизован • Синхронизировано" : "Не авторизован"
+                                        font.pixelSize: 11
+                                        font.bold: true
+                                        color: player.isVkAuthorized ? window.colAccentGreen : window.colTextSecondary
+                                    }
                                 }
 
-                                Text {
-                                    text: player.isAuthorized ? "ВЫЙТИ" : "ВОЙТИ"
-                                    font.pixelSize: 11
-                                    font.bold: true
-                                    color: player.isAuthorized ? "#E05D5D" : window.colAccentGreen
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    height: 38
+                                    radius: 8
+                                    color: player.isVkAuthorized ? Qt.rgba(0.9, 0.36, 0.36, 0.15) : Qt.rgba(window.colAccentGreen.r, window.colAccentGreen.g, window.colAccentGreen.b, 0.15)
+                                    border.color: player.isVkAuthorized ? "#E05D5D" : window.colAccentGreen
+                                    border.width: 1
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: player.isVkAuthorized ? "ВЫЙТИ ИЗ АККАУНТА" : "ВОЙТИ В АККАУНТ"
+                                        font.pixelSize: 12
+                                        font.bold: true
+                                        color: player.isVkAuthorized ? "#E05D5D" : window.colAccentGreen
+                                    }
 
                                     MouseArea {
                                         anchors.fill: parent
                                         onClicked: {
-                                            if (player.isAuthorized) {
+                                            if (player.isVkAuthorized) {
                                                 player.logout("VK")
                                             } else {
-                                                authDialog.open()
+                                                authDialog.openForService("VK")
                                             }
                                         }
                                     }
@@ -1252,91 +1718,431 @@ ApplicationWindow {
 
                             Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }
 
-                            // SoundCloud
-                            RowLayout {
+                            // 2. SoundCloud
+                            ColumnLayout {
                                 Layout.fillWidth: true
+                                spacing: 8
 
-                                SourceBadge { sourceName: "SoundCloud"; badgeSize: 14 }
-
-                                ColumnLayout {
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    spacing: 1
-                                    Text { text: "SoundCloud"; font.pixelSize: 13; font.bold: true; color: window.colTextPrimary }
-                                    Text { text: "Публичный API / OAuth"; font.pixelSize: 11; color: window.colTextSecondary }
+                                    spacing: 8
+
+                                    SourceBadge { sourceName: "SoundCloud"; badgeSize: 14 }
+
+                                    Text {
+                                        text: "SoundCloud"
+                                        font.pixelSize: 14
+                                        font.bold: true
+                                        color: window.colTextPrimary
+                                    }
+
+                                    Item { Layout.fillWidth: true }
+
+                                    Text {
+                                        text: player.isSoundCloudAuthorized ? "Авторизован • Синхронизировано" : "Публичный API / OAuth"
+                                        font.pixelSize: 11
+                                        font.bold: true
+                                        color: player.isSoundCloudAuthorized ? window.colAccentGreen : window.colTextSecondary
+                                    }
                                 }
 
-                                Text {
-                                    text: "ВХОД WEB"
-                                    font.pixelSize: 11
-                                    font.bold: true
-                                    color: window.colAccentGreen
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    height: 38
+                                    radius: 8
+                                    color: player.isSoundCloudAuthorized ? Qt.rgba(0.9, 0.36, 0.36, 0.15) : Qt.rgba(window.colAccentGreen.r, window.colAccentGreen.g, window.colAccentGreen.b, 0.15)
+                                    border.color: player.isSoundCloudAuthorized ? "#E05D5D" : window.colAccentGreen
+                                    border.width: 1
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: player.isSoundCloudAuthorized ? "ВЫЙТИ ИЗ АККАУНТА" : "ВХОД ЧЕРЕЗ WEB"
+                                        font.pixelSize: 12
+                                        font.bold: true
+                                        color: player.isSoundCloudAuthorized ? "#E05D5D" : window.colAccentGreen
+                                    }
 
                                     MouseArea {
                                         anchors.fill: parent
-                                        onClicked: player.startWebViewAuth("SoundCloud")
+                                        onClicked: {
+                                            if (player.isSoundCloudAuthorized) {
+                                                player.logout("SoundCloud")
+                                            } else {
+                                                player.startWebViewAuth("SoundCloud")
+                                            }
+                                        }
                                     }
                                 }
                             }
 
                             Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }
 
-                            // Yandex Music
-                            RowLayout {
+                            // 3. Yandex Music
+                            ColumnLayout {
                                 Layout.fillWidth: true
+                                spacing: 8
 
-                                SourceBadge { sourceName: "Yandex"; badgeSize: 14 }
-
-                                ColumnLayout {
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    spacing: 1
-                                    Text { text: "Яндекс Музыка"; font.pixelSize: 13; font.bold: true; color: window.colTextPrimary }
-                                    Text { text: "Токен авторизации"; font.pixelSize: 11; color: window.colTextSecondary }
+                                    spacing: 8
+
+                                    SourceBadge { sourceName: "Yandex"; badgeSize: 14 }
+
+                                    Text {
+                                        text: "Яндекс Музыка"
+                                        font.pixelSize: 14
+                                        font.bold: true
+                                        color: window.colTextPrimary
+                                    }
+
+                                    Item { Layout.fillWidth: true }
+
+                                    Text {
+                                        text: player.isYandexAuthorized ? "Авторизован • Синхронизировано" : "Токен авторизации"
+                                        font.pixelSize: 11
+                                        font.bold: true
+                                        color: player.isYandexAuthorized ? window.colAccentGreen : window.colTextSecondary
+                                    }
                                 }
 
-                                Text {
-                                    text: "НАСТРОИТЬ"
-                                    font.pixelSize: 11
-                                    font.bold: true
-                                    color: window.colAccentGreen
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    height: 38
+                                    radius: 8
+                                    color: player.isYandexAuthorized ? Qt.rgba(0.9, 0.36, 0.36, 0.15) : Qt.rgba(window.colAccentGreen.r, window.colAccentGreen.g, window.colAccentGreen.b, 0.15)
+                                    border.color: player.isYandexAuthorized ? "#E05D5D" : window.colAccentGreen
+                                    border.width: 1
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: player.isYandexAuthorized ? "ВЫЙТИ ИЗ АККАУНТА" : "ВХОД ЧЕРЕЗ WEB / ТОКЕН"
+                                        font.pixelSize: 12
+                                        font.bold: true
+                                        color: player.isYandexAuthorized ? "#E05D5D" : window.colAccentGreen
+                                    }
 
                                     MouseArea {
                                         anchors.fill: parent
-                                        onClicked: player.startWebViewAuth("Yandex")
+                                        onClicked: {
+                                            if (player.isYandexAuthorized) {
+                                                player.logout("Yandex")
+                                            } else {
+                                                player.startWebViewAuth("Yandex")
+                                            }
+                                        }
                                     }
                                 }
                             }
 
                             Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }
 
-                            // YouTube Music
-                            RowLayout {
+                            // 4. YouTube Music
+                            ColumnLayout {
                                 Layout.fillWidth: true
+                                spacing: 8
 
-                                SourceBadge { sourceName: "YouTube"; badgeSize: 14 }
-
-                                ColumnLayout {
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    spacing: 1
-                                    Text { text: "YouTube Music"; font.pixelSize: 13; font.bold: true; color: window.colTextPrimary }
-                                    Text { text: "Сессия и po_token"; font.pixelSize: 11; color: window.colTextSecondary }
+                                    spacing: 8
+
+                                    SourceBadge { sourceName: "YouTube"; badgeSize: 14 }
+
+                                    Text {
+                                        text: "YouTube Music"
+                                        font.pixelSize: 14
+                                        font.bold: true
+                                        color: window.colTextPrimary
+                                    }
+
+                                    Item { Layout.fillWidth: true }
+
+                                    Text {
+                                        text: player.isYouTubeAuthorized ? "Авторизован • Синхронизировано" : "Сессия и po_token"
+                                        font.pixelSize: 11
+                                        font.bold: true
+                                        color: player.isYouTubeAuthorized ? window.colAccentGreen : window.colTextSecondary
+                                    }
                                 }
 
-                                Text {
-                                    text: "НАСТРОИТЬ"
-                                    font.pixelSize: 11
-                                    font.bold: true
-                                    color: window.colAccentGreen
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    height: 38
+                                    radius: 8
+                                    color: player.isYouTubeAuthorized ? Qt.rgba(0.9, 0.36, 0.36, 0.15) : Qt.rgba(window.colAccentGreen.r, window.colAccentGreen.g, window.colAccentGreen.b, 0.15)
+                                    border.color: player.isYouTubeAuthorized ? "#E05D5D" : window.colAccentGreen
+                                    border.width: 1
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: player.isYouTubeAuthorized ? "ВЫЙТИ ИЗ АККАУНТА" : "ВХОД ЧЕРЕЗ WEB"
+                                        font.pixelSize: 12
+                                        font.bold: true
+                                        color: player.isYouTubeAuthorized ? "#E05D5D" : window.colAccentGreen
+                                    }
 
                                     MouseArea {
                                         anchors.fill: parent
-                                        onClicked: player.startWebViewAuth("YouTube")
+                                        onClicked: {
+                                            if (player.isYouTubeAuthorized) {
+                                                player.logout("YouTube")
+                                            } else {
+                                                player.startWebViewAuth("YouTube")
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
 
-                    // Секция 2: Воспроизведение и Аудио
+                    // Секция 2: Оформление и Тема
+                    Text {
+                        text: "Оформление интерфейса"
+                        font.pixelSize: 14
+                        font.bold: true
+                        color: window.colTextSecondary
+                        Layout.topMargin: 4
+                    }
+
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: themeSettingsCol.implicitHeight + 20
+                        radius: 12
+                        color: window.colBgSurfaceElevated
+                        border.color: window.colBorderShell
+
+                        ColumnLayout {
+                            id: themeSettingsCol
+                            anchors.fill: parent
+                            anchors.margins: 12
+                            spacing: 12
+
+                            // 1. Основной фон приложения
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+
+                                    Text {
+                                        text: "Основной фон приложения"
+                                        font.pixelSize: 13
+                                        font.bold: true
+                                        color: window.colTextPrimary
+                                    }
+
+                                    Text {
+                                        text: "Фоновый цвет всех экранов, верхней и нижней панели"
+                                        font.pixelSize: 11
+                                        color: window.colTextSecondary
+                                    }
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    height: 40
+                                    radius: 8
+                                    color: window.colBgHighlight
+                                    border.color: window.colBorderInner
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 12
+                                        anchors.rightMargin: 12
+                                        spacing: 10
+
+                                        Rectangle {
+                                            width: 22
+                                            height: 22
+                                            radius: 6
+                                            color: window.colBgBase
+                                            border.color: "#33FFFFFF"
+                                            border.width: 1
+                                        }
+
+                                        Text {
+                                            text: player.themeBaseColor
+                                            font.pixelSize: 13
+                                            font.family: "JetBrains Mono"
+                                            font.bold: true
+                                            color: window.colTextPrimary
+                                        }
+
+                                        Item { Layout.fillWidth: true }
+
+                                        Text {
+                                            text: "Выбрать цвет →"
+                                            font.pixelSize: 12
+                                            font.bold: true
+                                            color: window.colAccentGreen
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: {
+                                            colorPickerSheet.currentTargetKey = "base"
+                                            colorPickerSheet.open("Основной фон", player.themeBaseColor, "#09090C")
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }
+
+                            // 2. Поверхность блоков
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+
+                                    Text {
+                                        text: "Поверхность блоков"
+                                        font.pixelSize: 13
+                                        font.bold: true
+                                        color: window.colTextPrimary
+                                    }
+
+                                    Text {
+                                        text: "Цвет карточек, панелей и элементов интерфейса"
+                                        font.pixelSize: 11
+                                        color: window.colTextSecondary
+                                    }
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    height: 40
+                                    radius: 8
+                                    color: window.colBgHighlight
+                                    border.color: window.colBorderInner
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 12
+                                        anchors.rightMargin: 12
+                                        spacing: 10
+
+                                        Rectangle {
+                                            width: 22
+                                            height: 22
+                                            radius: 6
+                                            color: window.colBgSurfaceElevated
+                                            border.color: "#33FFFFFF"
+                                            border.width: 1
+                                        }
+
+                                        Text {
+                                            text: player.themeSurfaceColor
+                                            font.pixelSize: 13
+                                            font.family: "JetBrains Mono"
+                                            font.bold: true
+                                            color: window.colTextPrimary
+                                        }
+
+                                        Item { Layout.fillWidth: true }
+
+                                        Text {
+                                            text: "Выбрать цвет →"
+                                            font.pixelSize: 12
+                                            font.bold: true
+                                            color: window.colAccentGreen
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: {
+                                            colorPickerSheet.currentTargetKey = "surface"
+                                            colorPickerSheet.open("Поверхность блоков", player.themeSurfaceColor, "#16161D")
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }
+
+                            // 3. Цвет акцента и выделения
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+
+                                    Text {
+                                        text: "Цвет акцента и выделения"
+                                        font.pixelSize: 13
+                                        font.bold: true
+                                        color: window.colTextPrimary
+                                    }
+
+                                    Text {
+                                        text: "Цвет кнопок, ползунков и активных состояний"
+                                        font.pixelSize: 11
+                                        color: window.colTextSecondary
+                                    }
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    height: 40
+                                    radius: 8
+                                    color: window.colBgHighlight
+                                    border.color: window.colBorderInner
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 12
+                                        anchors.rightMargin: 12
+                                        spacing: 10
+
+                                        Rectangle {
+                                            width: 22
+                                            height: 22
+                                            radius: 6
+                                            color: window.colAccentGreen
+                                            border.color: "#33FFFFFF"
+                                            border.width: 1
+                                        }
+
+                                        Text {
+                                            text: player.themeAccentColor
+                                            font.pixelSize: 13
+                                            font.family: "JetBrains Mono"
+                                            font.bold: true
+                                            color: window.colTextPrimary
+                                        }
+
+                                        Item { Layout.fillWidth: true }
+
+                                        Text {
+                                            text: "Выбрать цвет →"
+                                            font.pixelSize: 12
+                                            font.bold: true
+                                            color: window.colAccentGreen
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: {
+                                            colorPickerSheet.currentTargetKey = "accent"
+                                            colorPickerSheet.open("Цвет акцента", player.themeAccentColor, "#47B881")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Секция 3: Воспроизведение и Аудио
                     Text {
                         text: "Воспроизведение и Аудио"
                         font.pixelSize: 14
@@ -1428,17 +2234,365 @@ ApplicationWindow {
                                 Text { text: "12с"; font.pixelSize: 10; color: window.colTextSubdued }
                             }
 
-                            Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }
+                        }
+                    }
 
-                            // Кэширование аудио
+                    // Секция 4: Память и кэш
+                    Text {
+                        text: "Память и кэш"
+                        font.pixelSize: 14
+                        font.bold: true
+                        color: window.colTextSecondary
+                        Layout.topMargin: 4
+                    }
+
+                    // Карточка 1: Обзор хранилища устройства
+                    Rectangle {
+                        id: storageOverviewCard
+                        Layout.fillWidth: true
+                        implicitHeight: storageOverviewCol.implicitHeight + 24
+                        radius: 12
+                        color: window.colBgSurfaceElevated
+                        border.color: window.colBorderShell
+
+                        ColumnLayout {
+                            id: storageOverviewCol
+                            anchors.fill: parent
+                            anchors.margins: 14
+                            spacing: 12
+
+                            // Заголовок: иконка + память устройства + кнопка обновления
                             RowLayout {
                                 Layout.fillWidth: true
+                                spacing: 10
+
+                                Rectangle {
+                                    width: 34
+                                    height: 34
+                                    radius: 8
+                                    color: window.colAccentGreenDim
+
+                                    ArgonIcon {
+                                        anchors.centerIn: parent
+                                        name: "hard-drive"
+                                        size: 16
+                                        color: window.colAccentGreen
+                                    }
+                                }
 
                                 ColumnLayout {
                                     Layout.fillWidth: true
                                     spacing: 2
-                                    Text { text: "Оффлайн кэш треков"; font.pixelSize: 13; font.bold: true; color: window.colTextPrimary }
-                                    Text { text: player.isAudioCacheEnabled ? (player.audioCacheUsedMb + " МБ / " + player.audioCacheMaxMb + " МБ") : "Выключено"; font.pixelSize: 11; color: window.colTextSecondary }
+
+                                    Text {
+                                        text: "Память устройства"
+                                        font.pixelSize: 14
+                                        font.bold: true
+                                        color: window.colTextPrimary
+                                    }
+
+                                    Text {
+                                        text: "Свободно: " + player.availableDiskSpaceFormatted + " из " + player.totalDiskSpaceFormatted
+                                        font.pixelSize: 11
+                                        color: window.colTextSecondary
+                                    }
+                                }
+
+                                Rectangle {
+                                    width: 32
+                                    height: 32
+                                    radius: 16
+                                    color: storageRefreshMa.pressed ? window.colAccentGreenDim : window.colBgHighlight
+                                    border.color: window.colBorderShell
+
+                                    ArgonIcon {
+                                        id: storageRefreshIcon
+                                        anchors.centerIn: parent
+                                        name: "refresh"
+                                        size: 14
+                                        color: storageRefreshMa.pressed ? window.colAccentGreen : window.colTextSecondary
+
+                                        RotationAnimation on rotation {
+                                            id: storageSpinAnim
+                                            running: false
+                                            from: 0
+                                            to: 360
+                                            duration: 500
+                                            loops: 1
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: storageRefreshMa
+                                        anchors.fill: parent
+                                        onClicked: {
+                                            storageSpinAnim.restart()
+                                            player.refreshStorageInfo()
+                                            window.showToast("Данные хранилища обновлены")
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Горизонтальный прогресс-бар использования памяти
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text {
+                                        text: "Занято хранилища"
+                                        font.pixelSize: 11
+                                        color: window.colTextSecondary
+                                    }
+                                    Item { Layout.fillWidth: true }
+                                    Text {
+                                        text: player.storageUsagePercent.toFixed(1) + "%"
+                                        font.pixelSize: 11
+                                        font.bold: true
+                                        color: player.storageUsagePercent > 90 ? "#E05D5D" : (player.storageUsagePercent > 75 ? "#F2994A" : window.colAccentGreen)
+                                    }
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    height: 6
+                                    radius: 3
+                                    color: window.colBgHighlight
+
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.top: parent.top
+                                        anchors.bottom: parent.bottom
+                                        radius: 3
+                                        width: Math.max(4, parent.width * Math.min(1.0, Math.max(0.0, player.storageUsagePercent / 100.0)))
+                                        color: player.storageUsagePercent > 90 ? "#E05D5D" : (player.storageUsagePercent > 75 ? "#F2994A" : window.colAccentGreen)
+
+                                        Behavior on width {
+                                            NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Карточка 2: Кеш обложек
+                    Rectangle {
+                        id: coversCacheCard
+                        Layout.fillWidth: true
+                        implicitHeight: coversCacheCol.implicitHeight + 24
+                        radius: 12
+                        color: window.colBgSurfaceElevated
+                        border.color: window.colBorderShell
+
+                        ColumnLayout {
+                            id: coversCacheCol
+                            anchors.fill: parent
+                            anchors.margins: 14
+                            spacing: 12
+
+                            // Заголовок карточки
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 10
+
+                                Rectangle {
+                                    width: 34
+                                    height: 34
+                                    radius: 8
+                                    color: window.colAccentGreenDim
+
+                                    ArgonIcon {
+                                        anchors.centerIn: parent
+                                        name: "image"
+                                        size: 16
+                                        color: window.colAccentGreen
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+
+                                    Text {
+                                        text: "Кеш обложек"
+                                        font.pixelSize: 14
+                                        font.bold: true
+                                        color: window.colTextPrimary
+                                    }
+
+                                    Text {
+                                        text: "Занято на диске: " + player.coversCacheSizeMb.toFixed(1) + " МБ"
+                                        font.pixelSize: 11
+                                        color: window.colTextSecondary
+                                    }
+                                }
+                            }
+
+                            Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }
+
+                            // Слайдер лимита кеша обложек (20 до 200 МБ)
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text {
+                                        text: "Лимит кеша обложек"
+                                        font.pixelSize: 12
+                                        font.bold: true
+                                        color: window.colTextPrimary
+                                    }
+                                    Item { Layout.fillWidth: true }
+                                    Text {
+                                        text: "Лимит: " + Math.round(coversLimitSlider.value) + " МБ"
+                                        font.pixelSize: 12
+                                        font.bold: true
+                                        color: window.colAccentGreen
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    Text { text: "20 МБ"; font.pixelSize: 10; color: window.colTextSubdued }
+
+                                    Slider {
+                                        id: coversLimitSlider
+                                        Layout.fillWidth: true
+                                        from: 20
+                                        to: 200
+                                        stepSize: 10
+                                        value: player.coversCacheLimitMb > 0 ? player.coversCacheLimitMb : 50
+
+                                        onMoved: {
+                                            player.setCoversCacheLimitMb(Math.round(value))
+                                        }
+
+                                        background: Rectangle {
+                                            x: coversLimitSlider.leftPadding
+                                            y: coversLimitSlider.topPadding + coversLimitSlider.availableHeight / 2 - 2
+                                            width: coversLimitSlider.availableWidth
+                                            height: 4
+                                            radius: 2
+                                            color: window.colBgHighlight
+
+                                            Rectangle {
+                                                width: coversLimitSlider.visualPosition * parent.width
+                                                height: parent.height
+                                                color: window.colAccentGreen
+                                                radius: 2
+                                            }
+                                        }
+
+                                        handle: Rectangle {
+                                            x: coversLimitSlider.leftPadding + coversLimitSlider.visualPosition * (coversLimitSlider.availableWidth - width)
+                                            y: coversLimitSlider.topPadding + coversLimitSlider.availableHeight / 2 - height / 2
+                                            width: coversLimitSlider.pressed ? 16 : 12
+                                            height: width
+                                            radius: width / 2
+                                            color: "#FFFFFF"
+                                            border.color: window.colAccentGreen
+                                            border.width: coversLimitSlider.pressed ? 2 : 1
+                                        }
+                                    }
+
+                                    Text { text: "200 МБ"; font.pixelSize: 10; color: window.colTextSubdued }
+                                }
+                            }
+
+                            // Кнопка очистки кеша обложек
+                            Rectangle {
+                                Layout.fillWidth: true
+                                height: 38
+                                radius: 8
+                                color: clearCoversMa.pressed ? window.colAccentGreenDim : window.colBgHighlight
+                                border.color: clearCoversMa.pressed ? window.colAccentGreen : window.colBorderShell
+
+                                RowLayout {
+                                    anchors.centerIn: parent
+                                    spacing: 8
+
+                                    ArgonIcon {
+                                        name: "trash"
+                                        size: 14
+                                        color: window.colTextPrimary
+                                    }
+
+                                    Text {
+                                        text: "Очистить обложки"
+                                        font.pixelSize: 12
+                                        font.bold: true
+                                        color: window.colTextPrimary
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: clearCoversMa
+                                    anchors.fill: parent
+                                    onClicked: {
+                                        player.clearCoversCache()
+                                        window.showToast("Кеш обложек очищен")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Карточка 3: Кеш аудиотреков
+                    Rectangle {
+                        id: audioCacheCard
+                        Layout.fillWidth: true
+                        implicitHeight: audioCacheCol.implicitHeight + 24
+                        radius: 12
+                        color: window.colBgSurfaceElevated
+                        border.color: window.colBorderShell
+
+                        ColumnLayout {
+                            id: audioCacheCol
+                            anchors.fill: parent
+                            anchors.margins: 14
+                            spacing: 12
+
+                            // Заголовок карточки со свитчем
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 10
+
+                                Rectangle {
+                                    width: 34
+                                    height: 34
+                                    radius: 8
+                                    color: player.isAudioCacheEnabled ? window.colAccentGreenDim : window.colBgHighlight
+
+                                    ArgonIcon {
+                                        anchors.centerIn: parent
+                                        name: "music"
+                                        size: 16
+                                        color: player.isAudioCacheEnabled ? window.colAccentGreen : window.colTextSecondary
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+
+                                    Text {
+                                        text: "Кеш аудиотреков"
+                                        font.pixelSize: 14
+                                        font.bold: true
+                                        color: window.colTextPrimary
+                                    }
+
+                                    Text {
+                                        text: "Занято на диске: " + player.audioCacheSizeMb.toFixed(1) + " МБ"
+                                        font.pixelSize: 11
+                                        color: window.colTextSecondary
+                                    }
                                 }
 
                                 Switch {
@@ -1447,31 +2601,126 @@ ApplicationWindow {
                                 }
                             }
 
-                            // Очистка кэша
+                            Text {
+                                text: "Кешировать треки на диск"
+                                font.pixelSize: 12
+                                color: player.isAudioCacheEnabled ? window.colTextSecondary : window.colTextSubdued
+                            }
+
+                            // Настройки лимита кеша аудио (100 МБ до 2000 МБ / 2 ГБ)
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                visible: player.isAudioCacheEnabled
+                                spacing: 6
+
+                                Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text {
+                                        text: "Лимит кеша треков"
+                                        font.pixelSize: 12
+                                        font.bold: true
+                                        color: window.colTextPrimary
+                                    }
+                                    Item { Layout.fillWidth: true }
+                                    Text {
+                                        text: "Лимит: " + (audioLimitSlider.value >= 1024 ? (audioLimitSlider.value / 1024).toFixed(1) + " ГБ" : Math.round(audioLimitSlider.value) + " МБ")
+                                        font.pixelSize: 12
+                                        font.bold: true
+                                        color: window.colAccentGreen
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 8
+
+                                    Text { text: "100 МБ"; font.pixelSize: 10; color: window.colTextSubdued }
+
+                                    Slider {
+                                        id: audioLimitSlider
+                                        Layout.fillWidth: true
+                                        from: 100
+                                        to: 2000
+                                        stepSize: 50
+                                        value: player.audioCacheLimitMb > 0 ? player.audioCacheLimitMb : 300
+
+                                        onMoved: {
+                                            player.setAudioCacheLimitMb(Math.round(value))
+                                        }
+
+                                        background: Rectangle {
+                                            x: audioLimitSlider.leftPadding
+                                            y: audioLimitSlider.topPadding + audioLimitSlider.availableHeight / 2 - 2
+                                            width: audioLimitSlider.availableWidth
+                                            height: 4
+                                            radius: 2
+                                            color: window.colBgHighlight
+
+                                            Rectangle {
+                                                width: audioLimitSlider.visualPosition * parent.width
+                                                height: parent.height
+                                                color: window.colAccentGreen
+                                                radius: 2
+                                            }
+                                        }
+
+                                        handle: Rectangle {
+                                            x: audioLimitSlider.leftPadding + audioLimitSlider.visualPosition * (audioLimitSlider.availableWidth - width)
+                                            y: audioLimitSlider.topPadding + audioLimitSlider.availableHeight / 2 - height / 2
+                                            width: audioLimitSlider.pressed ? 16 : 12
+                                            height: width
+                                            radius: width / 2
+                                            color: "#FFFFFF"
+                                            border.color: window.colAccentGreen
+                                            border.width: audioLimitSlider.pressed ? 2 : 1
+                                        }
+                                    }
+
+                                    Text { text: "2 ГБ"; font.pixelSize: 10; color: window.colTextSubdued }
+                                }
+                            }
+
+                            // Кнопка очистки кеша треков
                             Rectangle {
                                 Layout.fillWidth: true
-                                height: 32
+                                height: 38
                                 radius: 8
-                                color: window.colBgHighlight
-                                visible: player.audioCacheUsedMb > 0
+                                color: clearAudioMa.pressed ? window.colAccentGreenDim : window.colBgHighlight
+                                border.color: clearAudioMa.pressed ? window.colAccentGreen : window.colBorderShell
 
-                                Text {
+                                RowLayout {
                                     anchors.centerIn: parent
-                                    text: "Очистить кэш (" + player.audioCacheUsedMb + " МБ)"
-                                    font.pixelSize: 11
-                                    font.bold: true
-                                    color: window.colTextPrimary
+                                    spacing: 8
+
+                                    ArgonIcon {
+                                        name: "trash"
+                                        size: 14
+                                        color: window.colTextPrimary
+                                    }
+
+                                    Text {
+                                        text: "Очистить треки"
+                                        font.pixelSize: 12
+                                        font.bold: true
+                                        color: window.colTextPrimary
+                                    }
                                 }
 
                                 MouseArea {
+                                    id: clearAudioMa
                                     anchors.fill: parent
-                                    onClicked: player.clearAudioCache()
+                                    onClicked: {
+                                        player.clearAudioCache()
+                                        window.showToast("Кеш треков очищен")
+                                    }
                                 }
                             }
                         }
                     }
 
-                    // Секция 3: Система и Диагностика
+                    // Секция 5: Система и Диагностика
                     Text {
                         text: "Система и Диагностика"
                         font.pixelSize: 14
@@ -1620,6 +2869,21 @@ ApplicationWindow {
                         color: window.colTextSecondary
                         elide: Text.ElideRight
                         Layout.fillWidth: true
+
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -4
+                            z: 10
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (player.currentArtist !== "") {
+                                    player.searchSource = "All"
+                                    window.activateSearchTab(player.currentArtist)
+                                } else {
+                                    nowPlayingSheet.open()
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1721,7 +2985,7 @@ ApplicationWindow {
             anchors.left: parent.left
             anchors.right: parent.right
             height: 60
-            color: window.colBgSurface
+            color: window.colBgBase
             z: 20
 
             Rectangle {
@@ -1795,7 +3059,7 @@ ApplicationWindow {
 
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: window.currentTab = 1
+                        onClicked: window.activateSearchTab()
                     }
                 }
 
@@ -1960,9 +3224,7 @@ ApplicationWindow {
                         onClicked: {
                             if (window.currentTab === 0) {
                                 window.activeSourceFilter = modelData.id
-                                if (modelData.id !== "All") {
-                                    player.switchSource(modelData.id)
-                                }
+                                player.switchSource(modelData.id)
                                 window.showToast("Источник: " + modelData.name)
                             } else {
                                 player.searchSource = modelData.id
@@ -2023,9 +3285,10 @@ ApplicationWindow {
             addToPlaylistDialog.open()
         }
         onGoToAlbumRequested: function(index, title, artist) {
-            player.search(title)
+            var src = (index >= 0) ? player.getTrackSource(index) : player.currentTrackSource
+            player.openAlbum(title, artist, src)
             subScreen.title = title
-            subScreen.subtitle = artist + " • Альбом"
+            subScreen.subtitle = artist + " • Альбом (" + src + ")"
             subScreen.viewMode = "tracks"
             subScreen.isOpen = true
         }
@@ -2224,13 +3487,22 @@ ApplicationWindow {
     // -------------------------------------------------------------------------
     NowPlayingSheet {
         id: nowPlayingSheet
-        onOpenEqualizer: equalizerSheet.open()
+        onOpenEqualizer: {
+            equalizerSheet.z = 5000
+            equalizerSheet.open()
+        }
         onOpenMoreActions: {
             trackActionSheet.trackIndex = -1
             trackActionSheet.trackTitle = player.currentTitle
             trackActionSheet.trackArtist = player.currentArtist
             trackActionSheet.isLibrary = player.isCurrentFavorite
+            trackActionSheet.z = 5000
             trackActionSheet.open()
+        }
+        onOpenArtistSearch: function(artist) {
+            nowPlayingSheet.close()
+            player.searchSource = "All"
+            window.activateSearchTab(artist)
         }
     }
 
@@ -2292,6 +3564,31 @@ ApplicationWindow {
                     return;
                 }
                 window.showToast(msg)
+            }
+        }
+    }
+
+    // Полноценный выбор любого цвета для 3 объектов интерфейса
+    ColorPickerSheet {
+        id: colorPickerSheet
+        anchors.fill: parent
+        z: 300
+
+        property string currentTargetKey: "accent"
+
+        onColorAccepted: function(hexColor) {
+            if (currentTargetKey === "base") {
+                player.themeBaseColor = hexColor
+                player.setThemeBaseColor(hexColor)
+                window.showToast("Основной фон изменен: " + hexColor)
+            } else if (currentTargetKey === "surface") {
+                player.themeSurfaceColor = hexColor
+                player.setThemeSurfaceColor(hexColor)
+                window.showToast("Цвет блоков изменен: " + hexColor)
+            } else if (currentTargetKey === "accent") {
+                player.themeAccentColor = hexColor
+                player.setThemeAccentColor(hexColor)
+                window.showToast("Цвет акцента изменен: " + hexColor)
             }
         }
     }

@@ -53,6 +53,7 @@ class AndroidPlayerBridge : public QObject {
     // Audio Cache properties
     Q_PROPERTY(bool isAudioCacheEnabled READ isAudioCacheEnabled WRITE setAudioCacheEnabled NOTIFY audioCacheChanged)
     Q_PROPERTY(int audioCacheMaxMb READ audioCacheMaxMb WRITE setAudioCacheMaxMb NOTIFY audioCacheChanged)
+    Q_PROPERTY(int audioCacheLimitMb READ audioCacheLimitMb WRITE setAudioCacheLimitMb NOTIFY audioCacheChanged)
     Q_PROPERTY(int audioCacheUsedMb READ audioCacheUsedMb NOTIFY audioCacheChanged)
 
     // Storage & Cache Info properties
@@ -61,6 +62,7 @@ class AndroidPlayerBridge : public QObject {
     Q_PROPERTY(double storageUsagePercent READ storageUsagePercent NOTIFY storageInfoChanged)
     Q_PROPERTY(double coversCacheSizeMb READ coversCacheSizeMb NOTIFY cacheStatsChanged)
     Q_PROPERTY(double audioCacheSizeMb READ audioCacheSizeMb NOTIFY cacheStatsChanged)
+    Q_PROPERTY(int coversCacheLimitMb READ coversCacheLimitMb WRITE setCoversCacheLimitMb NOTIFY coversCacheLimitChanged)
 
     // Shazam properties
     Q_PROPERTY(bool isShazamRecognizing READ isShazamRecognizing NOTIFY shazamStateChanged)
@@ -169,6 +171,7 @@ public:
     // Audio Cache getters
     bool isAudioCacheEnabled() const;
     int audioCacheMaxMb() const;
+    int audioCacheLimitMb() const { return audioCacheMaxMb(); }
     int audioCacheUsedMb() const;
 
     // Storage & Cache Info getters
@@ -177,6 +180,7 @@ public:
     double storageUsagePercent() const { return m_storageUsagePercent; }
     double coversCacheSizeMb() const { return m_coversCacheSizeMb; }
     double audioCacheSizeMb() const { return m_audioCacheSizeMb; }
+    int coversCacheLimitMb() const;
 
     // Shazam getters
     bool isShazamRecognizing() const { return m_isShazamRecognizing; }
@@ -352,6 +356,7 @@ signals:
     void audioCacheChanged();
     void storageInfoChanged();
     void cacheStatsChanged();
+    void coversCacheLimitChanged();
     void shazamStateChanged();
     void equalizerChanged();
     void themeChanged();
