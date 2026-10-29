@@ -36,10 +36,13 @@ public:
     std::vector<float> GetSpectrumData() override;
 
     // Метод, куда NetworkStreamer будет пушить скачанные байты AAC
-    void PushNetworkData(const uint8_t* data, size_t size);
+    void PushNetworkData(const uint8_t* data, size_t size) override;
     void ClearBuffers(bool crossfade = false, int nextDurationSec = 0) override;
     void PollEvents() override;
     size_t GetNetworkBufferSize() const override;
+    void SetBufferPaused(bool paused) override {
+        m_wasBufferPaused.store(paused, std::memory_order_release);
+    }
 
     void SetNetworkSkipSeconds(double seconds) override {
         m_networkDiscardFrames = static_cast<ma_uint64>(seconds * SAMPLE_RATE);
@@ -64,6 +67,9 @@ public:
     std::vector<float> GetEqualizerBands() const override;
     void SetEqualizerPreset(const std::string& presetName) override;
     std::string GetEqualizerPreset() const override;
+
+    void SetNormalizationEnabled(bool enabled) override;
+    bool IsNormalizationEnabled() const override;
 
     static constexpr int SAMPLE_RATE = 44100;
 
@@ -154,6 +160,7 @@ private:
     std::atomic<ma_uint64> m_networkDiscardFrames{0};
 
     std::atomic<bool> m_isNetworkFinished{false};
+    std::atomic<bool> m_wasBufferPaused{false};
 
     FastFourierTransform m_fft{FFT_SIZE};
     
@@ -173,4 +180,8 @@ private:
     std::array<float, EQ_NUM_BANDS> m_eqGains{};
     std::array<ma_peak2, EQ_NUM_BANDS> m_eqFilters{};
     bool m_eqFiltersInitialized = false;
+
+    // --- ПЕРЕМЕННЫЕ ВЫРАВНИВАНИЯ ГРОМКОСТИ (НОРМАЛИЗАЦИЯ) ---
+    std::atomic<bool> m_isNormalizationEnabled{true};
+    float m_normGain{1.0f};
 };

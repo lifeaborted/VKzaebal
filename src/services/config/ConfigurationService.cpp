@@ -15,6 +15,7 @@ void ConfigurationService::EnsureDefaultConfig() {
     if (!fileExisted && settings.allKeys().isEmpty()) {
         settings.setValue("Audio/CrossfadeDurationMs", 3000);
         settings.setValue("Audio/CrossfadePlayback", false);
+        settings.setValue("Audio/LoudnessNormalizationEnabled", true);
         settings.setValue("Session/Volume", 1.0f);
         settings.setValue("Session/Shuffle", false);
         settings.setValue("Session/AutoPlay", false);
@@ -56,6 +57,9 @@ void ConfigurationService::EnsureDefaultConfig() {
         }
         if (!settings.contains("Audio/CrossfadePlayback")) {
             settings.setValue("Audio/CrossfadePlayback", false);
+        }
+        if (!settings.contains("Audio/LoudnessNormalizationEnabled")) {
+            settings.setValue("Audio/LoudnessNormalizationEnabled", true);
         }
         if (!settings.contains("UI/HapticFeedbackEnabled")) {
             settings.setValue("UI/HapticFeedbackEnabled", true);
@@ -149,6 +153,17 @@ bool ConfigurationService::GetAutoPlay() const {
 void ConfigurationService::SetAutoPlay(bool autoPlay) {
     QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
     settings.setValue("Session/AutoPlay", autoPlay);
+    settings.sync();
+}
+
+bool ConfigurationService::GetLoudnessNormalizationEnabled() const {
+    QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
+    return settings.value("Audio/LoudnessNormalizationEnabled", true).toBool();
+}
+
+void ConfigurationService::SetLoudnessNormalizationEnabled(bool enabled) {
+    QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
+    settings.setValue("Audio/LoudnessNormalizationEnabled", enabled);
     settings.sync();
 }
 

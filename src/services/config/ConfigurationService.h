@@ -25,6 +25,9 @@ public:
     bool GetAutoPlay() const;
     void SetAutoPlay(bool autoPlay);
 
+    bool GetLoudnessNormalizationEnabled() const;
+    void SetLoudnessNormalizationEnabled(bool enabled);
+
     bool GetCrossfadeEnabled() const;
     void SetCrossfadeEnabled(bool enabled);
 

@@ -217,6 +217,7 @@ std::vector<float> MiniaudioEngine::GetSpectrumData() {
 bool MiniaudioEngine::Init() {
     QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
     m_crossfadeDurationMs.store(settings.value("Audio/CrossfadeDurationMs", 3000).toInt(), std::memory_order_relaxed);
+    m_isNormalizationEnabled.store(settings.value("Audio/LoudnessNormalizationEnabled", true).toBool(), std::memory_order_relaxed);
 
     m_pcmBuffer.Init(SAMPLE_RATE * 2 * sizeof(int16_t) * 12);
     ma_device_config deviceConfig = ma_device_config_init(ma_device_type_playback);
@@ -350,6 +351,45 @@ void MiniaudioEngine::DataCallback(ma_device* pDevice, void* pOutput, const void
             for (size_t b = 0; b < EQ_NUM_BANDS; ++b) {
                 ma_peak2_process_pcm_frames(&engine->m_eqFilters[b], engine->m_mixBuffer.data(), engine->m_mixBuffer.data(), frameCount);
             }
+        }
+
+        // --- ВЫРАВНИВАНИЕ ГРОМКОСТИ / RMS NORMALIZATION & SOFT LIMITER ---
+        const ma_uint32 totalSamples = frameCount * 2;
+        if (engine->m_isNormalizationEnabled.load(std::memory_order_acquire)) {
+            if (totalSamples > 0) {
+                float sumSq = 0.0f;
+                for (ma_uint32 i = 0; i < totalSamples; ++i) {
+                    sumSq += engine->m_mixBuffer[i] * engine->m_mixBuffer[i];
+                }
+                float blockRms = std::sqrt(sumSq / static_cast<float>(totalSamples));
+
+                // Target RMS ~0.20f (approx -14 dBFS / LUFS)
+                constexpr float targetRms = 0.20f;
+                constexpr float alpha = 0.03f;
+
+                if (blockRms > 0.005f) {
+                    float targetGain = targetRms / std::max(blockRms, 0.02f);
+                    targetGain = std::clamp(targetGain, 0.4f, 2.5f);
+                    engine->m_normGain += alpha * (targetGain - engine->m_normGain);
+                } else {
+                    // Silence or quiet pause: gradually return towards neutral gain
+                    constexpr float alphaSilence = 0.01f;
+                    engine->m_normGain += alphaSilence * (1.0f - engine->m_normGain);
+                }
+
+                // Apply smoothed gain and soft-clip peak limiter
+                for (ma_uint32 i = 0; i < totalSamples; ++i) {
+                    float s = engine->m_mixBuffer[i] * engine->m_normGain;
+                    if (s > 0.95f) {
+                        s = 0.95f + 0.05f * std::tanh((s - 0.95f) / 0.05f);
+                    } else if (s < -0.95f) {
+                        s = -0.95f + 0.05f * std::tanh((s + 0.95f) / 0.05f);
+                    }
+                    engine->m_mixBuffer[i] = s;
+                }
+            }
+        } else {
+            engine->m_normGain = 1.0f;
         }
 
         int16_t* pOut = static_cast<int16_t*>(pOutput);
@@ -557,6 +597,10 @@ void MiniaudioEngine::DecodeLoop() {
             }
 
             if (!m_aacBuffer.empty()) {
+                if (!m_demuxer.IsTsStreamDetermined()) {
+                    m_demuxer.DetermineStreamType(m_aacBuffer.data(), m_aacBuffer.size());
+                }
+
                 size_t take = std::min(m_aacBuffer.size(), static_cast<size_t>(65536));
                 if (m_demuxer.IsTsStream() && m_aacBuffer.size() > take) {
                     take -= (take % 188);
@@ -612,9 +656,7 @@ void MiniaudioEngine::DecodeLoop() {
                 }
 
                 if (m_seekGeneration.load(std::memory_order_acquire) == chunkGen) {
-                    if (!m_demuxer.IsTsStream() && bytesConsumed < localChunk.size()) {
-                        m_demuxer.ProcessBytes(localChunk.data() + bytesConsumed, localChunk.size() - bytesConsumed);
-                    } else if (m_isNetworkFinished && bytesConsumed < localChunk.size()) {
+                    if (bytesConsumed < localChunk.size()) {
                         m_demuxer.ProcessBytes(localChunk.data() + bytesConsumed, localChunk.size() - bytesConsumed);
                     }
                 }
@@ -875,6 +917,7 @@ void MiniaudioEngine::DecodeMp3Payload(const uint8_t* payload, size_t payloadSiz
 void MiniaudioEngine::ClearBuffers(bool crossfade, int nextDurationSec) {
     m_seekGeneration.fetch_add(1, std::memory_order_release);
     m_isNetworkFinished = false;
+    m_wasBufferPaused.store(false, std::memory_order_release);
     m_isPrebuffering.store(true, std::memory_order_release);
 
     {
@@ -888,6 +931,7 @@ void MiniaudioEngine::ClearBuffers(bool crossfade, int nextDurationSec) {
         m_seekedNearEnd.store(false, std::memory_order_release);
         m_playbackFrameCount = 0;
         m_networkDiscardFrames = 0;
+        m_normGain = 1.0f;
 
         if (crossfade && m_crossfadeDurationMs > 0) {
             InitiateCrossfade();
@@ -981,6 +1025,16 @@ void MiniaudioEngine::PollEvents() {
     if (m_finishedSignaled.exchange(false, std::memory_order_acq_rel)) {
         if (OnTrackFinished) {
             OnTrackFinished();
+        }
+    }
+
+    if (m_wasBufferPaused.load(std::memory_order_relaxed)) {
+        size_t currentBuf = m_atomicNetworkBufferSize.load(std::memory_order_relaxed);
+        if (currentBuf < 512 * 1024) {
+            m_wasBufferPaused.store(false, std::memory_order_release);
+            if (OnBufferLowWatermark) {
+                OnBufferLowWatermark();
+            }
         }
     }
 }
@@ -1106,4 +1160,15 @@ void MiniaudioEngine::LoadEqualizerConfig() {
     } else {
         m_eqGains.fill(0.0f);
     }
+}
+
+void MiniaudioEngine::SetNormalizationEnabled(bool enabled) {
+    m_isNormalizationEnabled.store(enabled, std::memory_order_release);
+    if (!enabled) {
+        m_normGain = 1.0f;
+    }
+}
+
+bool MiniaudioEngine::IsNormalizationEnabled() const {
+    return m_isNormalizationEnabled.load(std::memory_order_acquire);
 }

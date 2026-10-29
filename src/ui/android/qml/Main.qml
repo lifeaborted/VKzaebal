@@ -2429,6 +2429,31 @@ ApplicationWindow {
 
                             Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }
 
+                            // Выравнивание громкости (Нормализация)
+                            RowLayout {
+                                Layout.fillWidth: true
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Text { text: "Выравнивание громкости (Нормализация)"; font.pixelSize: 13; font.bold: true; color: window.colTextPrimary }
+                                    Text {
+                                        text: "Автоматически сглаживает разницу громкости между тихими и громкими треками"
+                                        font.pixelSize: 11
+                                        color: window.colTextSecondary
+                                        wrapMode: Text.WordWrap
+                                        Layout.fillWidth: true
+                                    }
+                                }
+
+                                Switch {
+                                    checked: player.isNormalizationEnabled
+                                    onToggled: player.setNormalizationEnabled(checked)
+                                }
+                            }
+
+                            Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }
+
                             // Тактильный виброотклик (Haptic Feedback)
                             RowLayout {
                                 Layout.fillWidth: true

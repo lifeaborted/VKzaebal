@@ -79,6 +79,7 @@ AndroidPlayerBridge::AndroidPlayerBridge(ApplicationCore& core, TrackListModel& 
         m_core.GetAudio().SetCrossfadeEnabled(m_core.GetConfigService()->GetCrossfadeEnabled());
         m_core.GetAudio().SetCrossfadeDurationMs(m_core.GetConfigService()->GetCrossfadeDurationMs());
         m_core.GetPlaybackCtrl().SetCrossfadeEnabled(m_core.GetConfigService()->GetCrossfadeEnabled());
+        m_core.GetAudio().SetNormalizationEnabled(m_core.GetConfigService()->GetLoudnessNormalizationEnabled());
         m_isHapticEnabled = m_core.GetConfigService()->GetHapticFeedbackEnabled();
         m_isOnboardingCompleted = m_core.GetConfigService()->GetOnboardingCompleted();
         std::string savedSrc = m_core.GetConfigService()->GetActiveSource();
@@ -1491,6 +1492,22 @@ void AndroidPlayerBridge::pollAudioState() {
 // =========================================================================
 // Crossfade Implementation
 // =========================================================================
+
+bool AndroidPlayerBridge::isNormalizationEnabled() const {
+    if (m_core.GetConfigService()) {
+        return m_core.GetConfigService()->GetLoudnessNormalizationEnabled();
+    }
+    return m_core.GetAudio().IsNormalizationEnabled();
+}
+
+void AndroidPlayerBridge::setNormalizationEnabled(bool enabled) {
+    if (m_core.GetConfigService()) {
+        m_core.GetConfigService()->SetLoudnessNormalizationEnabled(enabled);
+    }
+    m_core.GetAudio().SetNormalizationEnabled(enabled);
+    Logger::Log(LogLevel::INFO, "AndroidPlayerBridge: setNormalizationEnabled -> " + std::string(enabled ? "ON" : "OFF"));
+    emit normalizationChanged(enabled);
+}
 
 bool AndroidPlayerBridge::isCrossfade() const {
     if (m_core.GetConfigService()) {

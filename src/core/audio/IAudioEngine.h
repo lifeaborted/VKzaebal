@@ -24,6 +24,7 @@ public:
     virtual void ClearBuffers(bool crossfade = false, int nextDurationSec = 0) = 0;
     virtual void SetNetworkSkipSeconds(double seconds) {}
 
+    virtual void PushNetworkData(const uint8_t* data, size_t size) { (void)data; (void)size; }
     virtual void SetNetworkStreamFinished() {}
     virtual size_t GetNetworkBufferSize() const { return 0; }
     virtual void PollEvents() {}
@@ -45,8 +46,15 @@ public:
     virtual void SetEqualizerPreset(const std::string& presetName) { (void)presetName; }
     virtual std::string GetEqualizerPreset() const { return "Flat"; }
 
+    // Выравнивание громкости (Нормализация)
+    virtual void SetNormalizationEnabled(bool enabled) { (void)enabled; }
+    virtual bool IsNormalizationEnabled() const { return false; }
+
+    virtual void SetBufferPaused(bool paused) { (void)paused; }
+
     std::function<void()> OnTrackNearEnd;
     std::function<void()> OnTrackFinished;
+    std::function<void()> OnBufferLowWatermark;
     std::function<void(double)> OnNetworkSeekRequested;
 
     std::function<void(const std::string&)> OnPlaybackError;

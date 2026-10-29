@@ -49,6 +49,9 @@ class AndroidPlayerBridge : public QObject {
     Q_PROPERTY(bool isCurrentFavorite READ isCurrentFavorite NOTIFY currentTrackChanged)
     Q_PROPERTY(QVariantList upNextTracks READ upNextTracks NOTIFY upNextChanged)
 
+    // Loudness Normalization properties
+    Q_PROPERTY(bool isNormalizationEnabled READ isNormalizationEnabled WRITE setNormalizationEnabled NOTIFY normalizationChanged)
+
     // Crossfade properties
     Q_PROPERTY(bool isCrossfade READ isCrossfade WRITE setCrossfade NOTIFY crossfadeChanged)
     Q_PROPERTY(int crossfadeDuration READ crossfadeDuration WRITE setCrossfadeDuration NOTIFY crossfadeDurationChanged)
@@ -185,6 +188,9 @@ public:
     QStringList customPlaylists() const;
     bool isCurrentFavorite() const;
 
+    // Loudness Normalization getter
+    bool isNormalizationEnabled() const;
+
     // Crossfade getters
     bool isCrossfade() const;
     int crossfadeDuration() const;
@@ -227,6 +233,7 @@ public slots:
     void setAuthDialogOpen(bool open);
     void setWebViewAuthOpen(bool open);
     void setSearchSource(const QString& src);
+    void setNormalizationEnabled(bool enabled);
     void setCrossfade(bool enabled);
     void setCrossfadeDuration(int seconds);
     void setAudioCacheEnabled(bool enabled);
@@ -391,6 +398,7 @@ signals:
     void upNextChanged();
 
     // Crossfade, Cache & Shazam signals
+    void normalizationChanged(bool enabled);
     void crossfadeChanged(bool enabled);
     void crossfadeDurationChanged(int seconds);
     void hapticEnabledChanged(bool enabled);

@@ -47,6 +47,7 @@ public:
 
     // --- Service Getters (DI / UiFactory) ---
     IAudioEngine& GetAudio() const;
+    IAudioEngine& GetAudioEngine() const { return GetAudio(); }
     PlaylistManager& GetPlaylist() const;
     SourceRouter& GetRouter() const;
     OAuthManager* GetAuthManager() const;

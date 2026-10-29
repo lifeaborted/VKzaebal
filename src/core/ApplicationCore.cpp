@@ -107,6 +107,7 @@ bool ApplicationCore::Initialize() {
 
     m_audio = std::make_unique<MiniaudioEngine>();
     if (!m_audio->Init()) return false;
+    m_audio->SetNormalizationEnabled(m_configService->GetLoudnessNormalizationEnabled());
 
     m_playlist = std::make_unique<PlaylistManager>();
     m_downloader = std::make_unique<TrackDownloader>(this, m_networkManager.get());
