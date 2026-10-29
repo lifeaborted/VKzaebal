@@ -6,55 +6,301 @@ Popup {
     id: authPopup
     anchors.centerIn: parent
     width: Math.min(parent.width * 0.92, 420)
-    height: Math.min(parent.height * 0.88, 620)
+    height: Math.min(parent.height * 0.88, 640)
     modal: true
     focus: true
+    padding: 0
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
+    Overlay.modal: Rectangle {
+        color: "#99000000"
+    }
+
+    enter: Transition {
+        ParallelAnimation {
+            NumberAnimation { property: "scale"; from: 0.92; to: 1.0; duration: 220; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 200 }
+        }
+    }
+    exit: Transition {
+        ParallelAnimation {
+            NumberAnimation { property: "scale"; from: 1.0; to: 0.94; duration: 160; easing.type: Easing.InCubic }
+            NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 150 }
+        }
+    }
+
     background: Rectangle {
-        color: "#212124"
-        radius: 16
-        border.color: "#303034"
+        color: (typeof window !== "undefined" && window.colBgSurfaceElevated) ? window.colBgSurfaceElevated : "#16161D"
+        radius: 20
+        border.color: (typeof window !== "undefined" && window.colBorderShell) ? window.colBorderShell : "#2A2A38"
         border.width: 1
+        clip: true
+
+        // Subtle gradient highlight at top for polished glassmorphic feel
+        Rectangle {
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: 110
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.04) }
+                GradientStop { position: 1.0; color: "transparent" }
+            }
+        }
     }
 
     property int vkAuthMode: 0 // 0 = По логину и паролю, 1 = По токену
+    property string targetService: "VK"
+    property bool spotifyDisclaimerAccepted: false
 
+    readonly property string effectiveService: {
+        if (targetService && targetService !== "" && targetService !== "All") return targetService;
+        if (player && player.currentSource && player.currentSource !== "" && player.currentSource !== "All") return player.currentSource;
+        return "VK";
+    }
+
+    readonly property string serviceDisplayName: {
+        switch (effectiveService) {
+            case "VK": return "ВКонтакте"
+            case "Yandex": return "Яндекс Музыка"
+            case "SoundCloud": return "SoundCloud"
+            case "YouTube": return "YouTube Music"
+            case "Spotify": return "Spotify"
+            default: return effectiveService
+        }
+    }
+
+    readonly property color brandColor: {
+        switch (effectiveService) {
+            case "VK": return "#2787F5";
+            case "Yandex": return "#FFCC00";
+            case "SoundCloud": return "#FF5500";
+            case "YouTube": return "#FF3333";
+            case "Spotify": return "#1DB954";
+            default: return (typeof window !== "undefined" && window.colAccentActive) ? window.colAccentActive : "#47B881";
+        }
+    }
+
+    readonly property bool isServiceAuthorized: {
+        var _vk = player ? player.isVkAuthorized : false;
+        var _sc = player ? player.isSoundCloudAuthorized : false;
+        var _ya = player ? player.isYandexAuthorized : false;
+        var _yt = player ? player.isYouTubeAuthorized : false;
+        var _sp = player ? player.isSpotifyAuthorized : false;
+        var _auth = player ? player.isAuthorized : false;
+        return (typeof player !== "undefined" && player && effectiveService) ? player.isSourceAuthorized(effectiveService) : false;
+    }
+
+    function openForService(serviceName) {
+        targetService = (serviceName && serviceName !== "All") ? serviceName : "VK"
+        if (player && player.currentSource !== targetService) {
+            player.switchSource(targetService)
+        }
+        open()
+    }
+
+    onClosed: {
+        if (player && (player.authStep === "authenticating" || player.authStep === "need_code" || player.authStep === "need_captcha")) {
+            player.cancelAuth()
+        }
+    }
+
+    // =========================================================================
+    // Внутренние компоненты Argon для полей ввода и кнопок
+    // =========================================================================
+    component ArgonInputField: Rectangle {
+        id: fieldRoot
+        property alias text: innerInput.text
+        property string placeholderText: ""
+        property string leftIconName: ""
+        property bool isPassword: false
+        property bool showPasswordToggle: false
+        property var inputMethodHints: Qt.ImhNone
+        property alias innerField: innerInput
+        signal accepted()
+
+        property bool showPassword: false
+
+        Layout.fillWidth: true
+        height: 46
+        radius: 12
+        color: "#121218"
+        border.width: 1
+        border.color: innerInput.activeFocus ? authPopup.brandColor : (typeof window !== "undefined" && window.colBorderInner ? window.colBorderInner : "#242432")
+
+        Behavior on border.color {
+            ColorAnimation { duration: 150 }
+        }
+
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 14
+            anchors.rightMargin: 12
+            spacing: 10
+
+            ArgonIcon {
+                visible: fieldRoot.leftIconName !== ""
+                name: fieldRoot.leftIconName
+                size: 18
+                color: innerInput.activeFocus ? authPopup.brandColor : "#6B7280"
+                Layout.alignment: Qt.AlignVCenter
+            }
+
+            TextField {
+                id: innerInput
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                verticalAlignment: TextInput.AlignVCenter
+                background: null
+                color: (typeof window !== "undefined" && window.colTextPrimary) ? window.colTextPrimary : "#FFFFFF"
+                placeholderText: fieldRoot.placeholderText
+                placeholderTextColor: "#5C5C66"
+                font.pixelSize: 14
+                selectionColor: authPopup.brandColor
+                selectedTextColor: (authPopup.brandColor === "#FFCC00") ? "#121218" : "#FFFFFF"
+                echoMode: (fieldRoot.isPassword && !fieldRoot.showPassword) ? TextInput.Password : TextInput.Normal
+                inputMethodHints: fieldRoot.inputMethodHints
+                onAccepted: fieldRoot.accepted()
+            }
+
+            // Кнопка очистки текста
+            Rectangle {
+                visible: innerInput.text.length > 0 && !fieldRoot.isPassword
+                width: 24
+                height: 24
+                radius: 12
+                color: clearMouse.containsMouse ? "#2E2E38" : "transparent"
+                Layout.alignment: Qt.AlignVCenter
+
+                ArgonIcon {
+                    anchors.centerIn: parent
+                    name: "x"
+                    size: 12
+                    color: clearMouse.containsMouse ? "#FFFFFF" : "#6B7280"
+                }
+
+                MouseArea {
+                    id: clearMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: {
+                        innerInput.text = ""
+                        innerInput.forceActiveFocus()
+                    }
+                }
+            }
+
+            // Кнопка показа/скрытия пароля
+            Rectangle {
+                visible: fieldRoot.isPassword
+                width: 26
+                height: 26
+                radius: 13
+                color: eyeMouse.containsMouse ? "#2E2E38" : "transparent"
+                Layout.alignment: Qt.AlignVCenter
+
+                ArgonIcon {
+                    anchors.centerIn: parent
+                    name: fieldRoot.showPassword ? "eye" : "eye-off"
+                    size: 16
+                    color: fieldRoot.showPassword ? authPopup.brandColor : (eyeMouse.containsMouse ? "#FFFFFF" : "#6B7280")
+                }
+
+                MouseArea {
+                    id: eyeMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: fieldRoot.showPassword = !fieldRoot.showPassword
+                }
+            }
+        }
+    }
+
+    component ArgonActionButton: Button {
+        id: btnRoot
+        property color btnColor: authPopup.brandColor
+        property color textColor: (btnColor === "#FFCC00") ? "#121218" : "#FFFFFF"
+        property string iconName: ""
+        property bool isSecondary: false
+
+        Layout.fillWidth: true
+        implicitHeight: 46
+
+        background: Rectangle {
+            radius: 12
+            color: !btnRoot.enabled ? "#1E1E26" :
+                   btnRoot.isSecondary ? (btnRoot.down ? "#2C2C36" : (btnRoot.hovered ? "#242430" : "#1A1A22")) :
+                   (btnRoot.down ? Qt.darker(btnRoot.btnColor, 1.25) : (btnRoot.hovered ? Qt.lighter(btnRoot.btnColor, 1.08) : btnRoot.btnColor))
+            border.width: btnRoot.isSecondary ? 1 : 0
+            border.color: !btnRoot.enabled ? "transparent" : (btnRoot.isSecondary ? (btnRoot.hovered ? btnRoot.btnColor : "#2E2E3A") : "transparent")
+
+            Behavior on color { ColorAnimation { duration: 120 } }
+        }
+
+        contentItem: RowLayout {
+            spacing: 8
+            anchors.centerIn: parent
+
+            ArgonIcon {
+                visible: btnRoot.iconName !== ""
+                name: btnRoot.iconName
+                size: 18
+                color: !btnRoot.enabled ? "#555560" : (btnRoot.isSecondary ? btnRoot.btnColor : btnRoot.textColor)
+            }
+
+            Text {
+                text: btnRoot.text
+                font.bold: true
+                font.pixelSize: 14
+                color: !btnRoot.enabled ? "#555560" : (btnRoot.isSecondary ? (btnRoot.hovered ? "#FFFFFF" : btnRoot.btnColor) : btnRoot.textColor)
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+            }
+        }
+    }
+
+    // =========================================================================
+    // Основной макет
+    // =========================================================================
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 18
         spacing: 12
 
         // =====================================================================
-        // Заголовок и кнопка закрытия
+        // Row 1: Заголовок, значок сервиса и круглая кнопка закрытия
         // =====================================================================
         RowLayout {
             Layout.fillWidth: true
+            spacing: 10
 
             SourceBadge {
-                sourceName: player.currentSource
-                badgeSize: 18
+                sourceName: authPopup.effectiveService
+                badgeSize: 22
             }
 
             Text {
-                text: "Авторизация: " + player.currentSource
+                text: "Авторизация: " + authPopup.serviceDisplayName
                 font.pixelSize: 18
                 font.bold: true
-                color: "#FFFFFF"
+                color: (typeof window !== "undefined" && window.colTextPrimary) ? window.colTextPrimary : "#FFFFFF"
                 Layout.fillWidth: true
+                elide: Text.ElideRight
             }
 
             Rectangle {
                 width: 32
                 height: 32
                 radius: 16
-                color: closeMouse.containsMouse ? "#36363B" : "#2A2A2E"
+                color: closeMouse.containsMouse ? "#2E2E38" : "#202028"
+                border.color: (typeof window !== "undefined" && window.colBorderShell) ? window.colBorderShell : "#2A2A38"
+                border.width: 1
 
-                Text {
+                ArgonIcon {
                     anchors.centerIn: parent
-                    text: "✕"
-                    font.pixelSize: 16
-                    color: "#909499"
+                    name: "x"
+                    size: 14
+                    color: closeMouse.containsMouse ? "#FFFFFF" : "#9E9EA8"
                 }
 
                 MouseArea {
@@ -70,152 +316,286 @@ Popup {
         }
 
         // =====================================================================
-        // Текущий статус авторизации
+        // Статус текущей авторизации сервиса
         // =====================================================================
         Rectangle {
             Layout.fillWidth: true
-            height: 36
-            radius: 8
-            color: player.isAuthorized ? "#1B3B2B" : "#3B261B"
-            border.color: player.isAuthorized ? "#4BB34B" : "#FFA000"
+            height: 48
+            radius: 12
+            color: authPopup.isServiceAuthorized ? "#143825" : "#332412"
+            border.color: authPopup.isServiceAuthorized ? "#28A745" : "#D97706"
             border.width: 1
 
             RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 12
                 anchors.rightMargin: 12
+                spacing: 10
 
-                Text {
-                    text: player.isAuthorized ? "✅" : "⚠️"
-                    font.pixelSize: 14
+                ArgonIcon {
+                    name: authPopup.isServiceAuthorized ? "check" : "alert-triangle"
+                    size: 18
+                    color: authPopup.isServiceAuthorized ? "#28A745" : "#F59E0B"
                 }
 
-                Text {
-                    text: player.isAuthorized ? "Аккаунт авторизован" : "Требуется вход в аккаунт"
-                    font.pixelSize: 13
-                    font.bold: true
-                    color: player.isAuthorized ? "#4BB34B" : "#FFA000"
+                ColumnLayout {
+                    spacing: 1
                     Layout.fillWidth: true
+
+                    Text {
+                        text: authPopup.isServiceAuthorized ? "Авторизован" : "Требуется авторизация"
+                        font.pixelSize: 13
+                        font.bold: true
+                        color: authPopup.isServiceAuthorized ? "#4ADE80" : "#FBBF24"
+                    }
+
+                    Text {
+                        text: authPopup.isServiceAuthorized ? "Синхронизация треков активна" : "Войдите для доступа к личной медиатеке"
+                        font.pixelSize: 10
+                        color: authPopup.isServiceAuthorized ? "#86EFAC" : "#FCD34D"
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                    }
                 }
 
+                // Sleek red logout button
                 Button {
-                    text: "Выйти"
-                    visible: player.isAuthorized
-                    flat: true
-                    onClicked: player.logout(player.currentSource)
-                    contentItem: Text {
-                        text: "Выйти"
-                        color: "#FF5C5C"
-                        font.pixelSize: 12
-                        font.bold: true
+                    visible: authPopup.isServiceAuthorized
+                    implicitHeight: 32
+                    padding: 8
+                    onClicked: player.logout(authPopup.effectiveService)
+                    background: Rectangle {
+                        radius: 8
+                        color: parent.down ? "#451B1E" : (parent.hovered ? "#361619" : "#261214")
+                        border.color: "#EF4444"
+                        border.width: 1
+                    }
+                    contentItem: RowLayout {
+                        spacing: 5
+                        ArgonIcon {
+                            name: "log-out"
+                            size: 13
+                            color: "#EF4444"
+                        }
+                        Text {
+                            text: "Выйти"
+                            color: "#EF4444"
+                            font.pixelSize: 12
+                            font.bold: true
+                        }
                     }
                 }
             }
         }
 
         // =====================================================================
-        // Плашка ошибки или процесса
+        // Плашка процесса входа (BusyIndicator + Статус)
         // =====================================================================
         Rectangle {
             Layout.fillWidth: true
-            height: statusCol.implicitHeight + 16
-            radius: 8
-            visible: player.authStep === "authenticating" || player.authStep === "error" || (player.authStatusMessage !== "" && !player.isAuthorized)
-            color: player.authStep === "error" ? "#3A1B1B" : "#1B283A"
-            border.color: player.authStep === "error" ? "#E64646" : "#2688EB"
+            implicitHeight: authProgCol.implicitHeight + 20
+            radius: 12
+            visible: player && player.authStep === "authenticating"
+            color: "#111D30"
+            border.color: "#2563EB"
+            border.width: 1
+
+            RowLayout {
+                id: authProgCol
+                anchors.fill: parent
+                anchors.margins: 10
+                spacing: 10
+
+                BusyIndicator {
+                    running: player && player.authStep === "authenticating"
+                    Layout.preferredWidth: 22
+                    Layout.preferredHeight: 22
+                }
+
+                ColumnLayout {
+                    spacing: 2
+                    Layout.fillWidth: true
+
+                    Text {
+                        text: "Выполняется вход..."
+                        font.bold: true
+                        font.pixelSize: 12
+                        color: "#60A5FA"
+                    }
+
+                    Text {
+                        text: (player && player.authStatusMessage !== "") ? player.authStatusMessage : "Проверка учетных данных"
+                        font.pixelSize: 12
+                        color: "#BFDBFE"
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                    }
+                }
+
+                Rectangle {
+                    width: 26
+                    height: 26
+                    radius: 13
+                    color: cancelAuthArea.containsMouse ? "#1E2D48" : "transparent"
+                    ArgonIcon {
+                        anchors.centerIn: parent
+                        name: "x"
+                        size: 14
+                        color: "#93C5FD"
+                    }
+                    MouseArea {
+                        id: cancelAuthArea
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: player.cancelAuth()
+                    }
+                }
+            }
+        }
+
+        // =====================================================================
+        // Плашка ошибки авторизации (с сообщением и кнопкой сброса)
+        // =====================================================================
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: errCol.implicitHeight + 20
+            radius: 12
+            visible: player && (player.authStep === "error" || (player.authError && player.authError !== "" && !authPopup.isServiceAuthorized))
+            color: "#2E1416"
+            border.color: "#DC3545"
             border.width: 1
 
             ColumnLayout {
-                id: statusCol
+                id: errCol
                 anchors.fill: parent
-                anchors.margins: 8
-                spacing: 4
+                anchors.margins: 10
+                spacing: 6
 
                 RowLayout {
+                    Layout.fillWidth: true
                     spacing: 8
-                    BusyIndicator {
-                        visible: player.authStep === "authenticating"
-                        running: player.authStep === "authenticating"
-                        Layout.preferredWidth: 20
-                        Layout.preferredHeight: 20
+
+                    ArgonIcon {
+                        name: "alert-triangle"
+                        size: 16
+                        color: "#EF4444"
                     }
+
                     Text {
-                        text: player.authStep === "error" ? "❌ Ошибка" : "ℹ️ Статус"
+                        text: "Ошибка авторизации"
                         font.bold: true
-                        font.pixelSize: 12
-                        color: player.authStep === "error" ? "#FF5C5C" : "#5181B8"
+                        font.pixelSize: 13
+                        color: "#EF4444"
+                        Layout.fillWidth: true
+                    }
+
+                    Rectangle {
+                        width: 24
+                        height: 24
+                        radius: 12
+                        color: cancelErrArea.containsMouse ? "#451B1E" : "transparent"
+                        ArgonIcon {
+                            anchors.centerIn: parent
+                            name: "x"
+                            size: 12
+                            color: "#EF4444"
+                        }
+                        MouseArea {
+                            id: cancelErrArea
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: player.cancelAuth()
+                        }
                     }
                 }
 
                 Text {
-                    text: player.authStep === "error" ? player.authError : player.authStatusMessage
+                    text: (player && player.authError !== "") ? player.authError : "Не удалось выполнить авторизацию. Проверьте данные и повторите попытку."
                     font.pixelSize: 12
-                    color: "#D0D2D6"
+                    color: "#FCA5A5"
                     wrapMode: Text.Wrap
                     Layout.fillWidth: true
                 }
             }
         }
 
+        // =====================================================================
+        // Прокручиваемая область формы входа
+        // =====================================================================
         ScrollView {
+            id: scrollContainer
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
+            contentWidth: availableWidth
+            ScrollBar.horizontal: ScrollBar { visible: false; policy: ScrollBar.AlwaysOff }
+            ScrollBar.vertical: ScrollBar { visible: false; policy: ScrollBar.AlwaysOff }
+            Flickable.boundsBehavior: Flickable.StopAtBounds
 
             ColumnLayout {
-                width: parent.width
-                spacing: 12
+                width: scrollContainer.availableWidth
+                spacing: 14
 
                 // =============================================================
-                // ФОРМА ВХОДА VK
+                // 1. ФОРМА ВХОДА VKONTAKTE
                 // =============================================================
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 10
-                    visible: player.currentSource === "VK"
+                    spacing: 12
+                    visible: authPopup.effectiveService === "VK"
 
-                    // Переключатель режима: Логин / Токен
-                    RowLayout {
+                    // Переключатель режима: Логин и пароль / По токену
+                    Rectangle {
                         Layout.fillWidth: true
-                        spacing: 8
+                        height: 40
+                        radius: 10
+                        color: "#121218"
+                        border.color: (typeof window !== "undefined" && window.colBorderInner) ? window.colBorderInner : "#242432"
+                        border.width: 1
 
-                        Rectangle {
-                            Layout.fillWidth: true
-                            height: 34
-                            radius: 8
-                            color: vkAuthMode === 0 ? "#2688EB" : "#2A2A2D"
+                        RowLayout {
+                            anchors.fill: parent
+                            anchors.margins: 3
+                            spacing: 4
 
-                            Text {
-                                anchors.centerIn: parent
-                                text: "По логину и паролю"
-                                font.pixelSize: 13
-                                font.bold: vkAuthMode === 0
-                                color: vkAuthMode === 0 ? "#FFFFFF" : "#909499"
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                radius: 8
+                                color: vkAuthMode === 0 ? "#2787F5" : "transparent"
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "Логин и пароль"
+                                    font.pixelSize: 13
+                                    font.bold: vkAuthMode === 0
+                                    color: vkAuthMode === 0 ? "#FFFFFF" : "#9E9EA8"
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: vkAuthMode = 0
+                                }
                             }
 
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: vkAuthMode = 0
-                            }
-                        }
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                radius: 8
+                                color: vkAuthMode === 1 ? "#2787F5" : "transparent"
 
-                        Rectangle {
-                            Layout.fillWidth: true
-                            height: 34
-                            radius: 8
-                            color: vkAuthMode === 1 ? "#2688EB" : "#2A2A2D"
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "По токену"
+                                    font.pixelSize: 13
+                                    font.bold: vkAuthMode === 1
+                                    color: vkAuthMode === 1 ? "#FFFFFF" : "#9E9EA8"
+                                }
 
-                            Text {
-                                anchors.centerIn: parent
-                                text: "По токену"
-                                font.pixelSize: 13
-                                font.bold: vkAuthMode === 1
-                                color: vkAuthMode === 1 ? "#FFFFFF" : "#909499"
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: vkAuthMode = 1
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: vkAuthMode = 1
+                                }
                             }
                         }
                     }
@@ -230,48 +610,36 @@ Popup {
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 8
-                            visible: player.authStep === "need_code"
+                            visible: player && player.authStep === "need_code"
 
                             Text {
-                                text: "Код подтверждения (SMS / Push / 2FA):"
-                                font.pixelSize: 13
-                                color: "#E1E3E6"
+                                text: "Двухфакторная аутентификация"
+                                font.pixelSize: 14
+                                font.bold: true
+                                color: "#FFFFFF"
                             }
 
-                            TextField {
+                            Text {
+                                text: "Введите код подтверждения (SMS / Push / Authenticator):"
+                                font.pixelSize: 12
+                                color: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9E9EA8"
+                            }
+
+                            ArgonInputField {
                                 id: vkCodeField
-                                Layout.fillWidth: true
-                                height: 44
+                                leftIconName: "shield"
                                 placeholderText: "Введите 6-значный код"
-                                placeholderTextColor: "#76787A"
-                                color: "#FFFFFF"
-                                font.pixelSize: 15
                                 inputMethodHints: Qt.ImhDigitsOnly
-                                background: Rectangle {
-                                    color: "#2C2D30"
-                                    radius: 8
-                                    border.color: vkCodeField.activeFocus ? "#2688EB" : "#38393D"
+                                onAccepted: {
+                                    if (text.trim().length > 0) player.submitVkCode(text.trim())
                                 }
                             }
 
-                            Button {
-                                Layout.fillWidth: true
-                                height: 44
+                            ArgonActionButton {
                                 text: "Подтвердить код"
+                                iconName: "check"
                                 enabled: vkCodeField.text.trim().length > 0
                                 onClicked: player.submitVkCode(vkCodeField.text.trim())
-                                background: Rectangle {
-                                    color: parent.enabled ? "#2688EB" : "#1F4E79"
-                                    radius: 8
-                                }
-                                contentItem: Text {
-                                    text: "Подтвердить код"
-                                    color: "#FFFFFF"
-                                    font.bold: true
-                                    font.pixelSize: 14
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                }
                             }
                         }
 
@@ -279,127 +647,139 @@ Popup {
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 8
-                            visible: player.authStep === "need_captcha"
+                            visible: player && player.authStep === "need_captcha"
+
+                            Text {
+                                text: "Проверка безопасности"
+                                font.pixelSize: 14
+                                font.bold: true
+                                color: "#FFFFFF"
+                            }
 
                             Text {
                                 text: "Введите символы с картинки:"
-                                font.pixelSize: 13
-                                color: "#E1E3E6"
+                                font.pixelSize: 12
+                                color: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9E9EA8"
                             }
 
-                            Image {
-                                source: player.authCaptchaImg
+                            Rectangle {
                                 Layout.alignment: Qt.AlignHCenter
-                                Layout.preferredHeight: 70
-                                Layout.preferredWidth: 200
-                                fillMode: Image.PreserveAspectFit
-                            }
+                                Layout.preferredWidth: 220
+                                Layout.preferredHeight: 76
+                                radius: 10
+                                color: "#121218"
+                                border.color: "#2E2E3A"
+                                border.width: 1
+                                clip: true
 
-                            TextField {
-                                id: vkCaptchaField
-                                Layout.fillWidth: true
-                                height: 44
-                                placeholderText: "Текст с картинки"
-                                placeholderTextColor: "#76787A"
-                                color: "#FFFFFF"
-                                font.pixelSize: 15
-                                background: Rectangle {
-                                    color: "#2C2D30"
-                                    radius: 8
-                                    border.color: vkCaptchaField.activeFocus ? "#2688EB" : "#38393D"
+                                Image {
+                                    anchors.centerIn: parent
+                                    source: player ? player.authCaptchaImg : ""
+                                    height: 70
+                                    width: 210
+                                    fillMode: Image.PreserveAspectFit
                                 }
                             }
 
-                            Button {
-                                Layout.fillWidth: true
-                                height: 44
+                            ArgonInputField {
+                                id: vkCaptchaField
+                                leftIconName: "image"
+                                placeholderText: "Текст с картинки"
+                                onAccepted: {
+                                    if (text.trim().length > 0) player.submitVkCaptcha(text.trim())
+                                }
+                            }
+
+                            ArgonActionButton {
                                 text: "Отправить капчу"
+                                iconName: "check"
                                 enabled: vkCaptchaField.text.trim().length > 0
                                 onClicked: player.submitVkCaptcha(vkCaptchaField.text.trim())
-                                background: Rectangle {
-                                    color: parent.enabled ? "#2688EB" : "#1F4E79"
-                                    radius: 8
+                            }
+                        }
+
+                        // Шаг: Запрос пароля отдельно (need_password)
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            visible: player && player.authStep === "need_password"
+
+                            Text {
+                                text: "Ввод пароля"
+                                font.pixelSize: 14
+                                font.bold: true
+                                color: "#FFFFFF"
+                            }
+
+                            Text {
+                                text: "Введите пароль от вашей учетной записи VK ID:"
+                                font.pixelSize: 12
+                                color: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9E9EA8"
+                            }
+
+                            ArgonInputField {
+                                id: vkPasswordOnlyField
+                                leftIconName: "lock"
+                                placeholderText: "Пароль от аккаунта VK"
+                                isPassword: true
+                                onAccepted: {
+                                    if (text.length > 0) player.submitVkPassword(text)
                                 }
-                                contentItem: Text {
-                                    text: "Отправить капчу"
-                                    color: "#FFFFFF"
-                                    font.bold: true
-                                    font.pixelSize: 14
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                }
+                            }
+
+                            ArgonActionButton {
+                                text: "Подтвердить пароль"
+                                iconName: "lock"
+                                enabled: vkPasswordOnlyField.text.length > 0
+                                onClicked: player.submitVkPassword(vkPasswordOnlyField.text)
                             }
                         }
 
                         // Шаг: Обычный ввод логина и пароля
                         ColumnLayout {
                             Layout.fillWidth: true
-                            spacing: 8
-                            visible: player.authStep !== "need_code" && player.authStep !== "need_captcha"
+                            spacing: 10
+                            visible: !player || (player.authStep !== "need_code" && player.authStep !== "need_captcha" && player.authStep !== "need_password")
 
                             Text {
                                 text: "Телефон или Email:"
-                                font.pixelSize: 13
-                                color: "#E1E3E6"
+                                font.pixelSize: 12
+                                font.bold: true
+                                color: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9E9EA8"
                             }
 
-                            TextField {
+                            ArgonInputField {
                                 id: vkLoginField
-                                Layout.fillWidth: true
-                                height: 44
-                                placeholderText: "+79991234567 или user@mail.ru"
-                                placeholderTextColor: "#76787A"
-                                color: "#FFFFFF"
-                                font.pixelSize: 14
+                                leftIconName: "user"
+                                placeholderText: "+7 (999) 123-45-67 или email@domain.ru"
                                 inputMethodHints: Qt.ImhEmailCharactersOnly | Qt.ImhDialableCharactersOnly
-                                background: Rectangle {
-                                    color: "#2C2D30"
-                                    radius: 8
-                                    border.color: vkLoginField.activeFocus ? "#2688EB" : "#38393D"
-                                }
+                                onAccepted: vkPasswordField.innerField.forceActiveFocus()
                             }
 
                             Text {
-                                text: "Пароль:"
-                                font.pixelSize: 13
-                                color: "#E1E3E6"
+                                text: "Пароль от аккаунта:"
+                                font.pixelSize: 12
+                                font.bold: true
+                                color: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9E9EA8"
                             }
 
-                            TextField {
+                            ArgonInputField {
                                 id: vkPasswordField
-                                Layout.fillWidth: true
-                                height: 44
+                                leftIconName: "lock"
                                 placeholderText: "Пароль от аккаунта VK"
-                                placeholderTextColor: "#76787A"
-                                color: "#FFFFFF"
-                                font.pixelSize: 14
-                                echoMode: TextInput.Password
-                                background: Rectangle {
-                                    color: "#2C2D30"
-                                    radius: 8
-                                    border.color: vkPasswordField.activeFocus ? "#2688EB" : "#38393D"
+                                isPassword: true
+                                onAccepted: {
+                                    if (vkLoginField.text.trim().length > 0) {
+                                        player.startVkLogin(vkLoginField.text.trim(), vkPasswordField.text)
+                                    }
                                 }
                             }
 
-                            Button {
-                                Layout.fillWidth: true
+                            ArgonActionButton {
                                 Layout.topMargin: 4
-                                height: 44
-                                text: player.authStep === "authenticating" ? "Выполняется вход..." : "Войти в ВКонтакте"
-                                enabled: vkLoginField.text.trim().length > 0 && player.authStep !== "authenticating"
+                                text: (player && player.authStep === "authenticating") ? "Выполняется вход..." : "Войти в ВКонтакте"
+                                enabled: vkLoginField.text.trim().length > 0 && (!player || player.authStep !== "authenticating")
                                 onClicked: player.startVkLogin(vkLoginField.text.trim(), vkPasswordField.text)
-                                background: Rectangle {
-                                    color: parent.enabled ? "#2688EB" : "#1F4E79"
-                                    radius: 8
-                                }
-                                contentItem: Text {
-                                    text: player.authStep === "authenticating" ? "Выполняется вход..." : "Войти в ВКонтакте"
-                                    color: "#FFFFFF"
-                                    font.bold: true
-                                    font.pixelSize: 14
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                }
                             }
                         }
                     }
@@ -407,439 +787,485 @@ Popup {
                     // --- Режим 2: По токену ---
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 8
+                        spacing: 10
                         visible: vkAuthMode === 1
 
                         Text {
                             text: "Access Token (Kate Mobile / VK Admin / OAuth):"
-                            font.pixelSize: 13
-                            color: "#E1E3E6"
+                            font.pixelSize: 12
+                            font.bold: true
+                            color: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9E9EA8"
                         }
 
-                        TextField {
+                        ArgonInputField {
                             id: vkTokenField
-                            Layout.fillWidth: true
-                            height: 44
+                            leftIconName: "key"
                             placeholderText: "vk1.a... или токен приложения"
-                            placeholderTextColor: "#76787A"
-                            color: "#FFFFFF"
-                            font.pixelSize: 13
-                            background: Rectangle {
-                                color: "#2C2D30"
-                                radius: 8
-                                border.color: vkTokenField.activeFocus ? "#2688EB" : "#38393D"
-                            }
+                            onAccepted: vkSecretField.innerField.forceActiveFocus()
                         }
 
                         Text {
                             text: "Secret (необязательно):"
-                            font.pixelSize: 13
-                            color: "#E1E3E6"
+                            font.pixelSize: 12
+                            font.bold: true
+                            color: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9E9EA8"
                         }
 
-                        TextField {
+                        ArgonInputField {
                             id: vkSecretField
-                            Layout.fillWidth: true
-                            height: 44
+                            leftIconName: "lock"
                             placeholderText: "Секретный ключ (если требуется)"
-                            placeholderTextColor: "#76787A"
-                            color: "#FFFFFF"
-                            font.pixelSize: 13
-                            background: Rectangle {
-                                color: "#2C2D30"
-                                radius: 8
-                                border.color: vkSecretField.activeFocus ? "#2688EB" : "#38393D"
+                            onAccepted: {
+                                if (vkTokenField.text.trim().length > 0) {
+                                    player.saveToken("VK", vkTokenField.text.trim(), vkSecretField.text.trim())
+                                }
                             }
                         }
 
-                        Button {
-                            Layout.fillWidth: true
-                            height: 44
+                        ArgonActionButton {
+                            Layout.topMargin: 4
                             text: "Сохранить токен VK"
+                            iconName: "check"
                             enabled: vkTokenField.text.trim().length > 0
                             onClicked: player.saveToken("VK", vkTokenField.text.trim(), vkSecretField.text.trim())
-                            background: Rectangle {
-                                color: parent.enabled ? "#2688EB" : "#1F4E79"
-                                radius: 8
-                            }
-                            contentItem: Text {
-                                text: "Сохранить токен VK"
-                                color: "#FFFFFF"
-                                font.bold: true
-                                font.pixelSize: 14
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                            }
                         }
                     }
                 }
 
                 // =============================================================
-                // ФОРМА ВХОДА YANDEX
+                // 2. ФОРМА ВХОДА YANDEX
                 // =============================================================
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 12
-                    visible: player.currentSource === "Yandex"
+                    visible: authPopup.effectiveService === "Yandex"
 
-                    // Основной способ: Авторизация через WebView
-                    Button {
+                    // Service Name on one line
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        height: 48
+                        spacing: 2
+
+                        Text {
+                            text: "Яндекс Музыка"
+                            font.pixelSize: 15
+                            font.bold: true
+                            color: "#FFFFFF"
+                        }
+
+                        Text {
+                            text: "Быстрый вход через браузер или сохранение токена"
+                            font.pixelSize: 12
+                            color: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9E9EA8"
+                        }
+                    }
+
+                    // Action button on the subsequent row
+                    ArgonActionButton {
+                        text: "Войти через Яндекс ID (WebView)"
+                        iconName: "globe"
+                        btnColor: "#FFCC00"
+                        textColor: "#121218"
                         onClicked: {
                             authPopup.close()
                             player.startWebViewAuth("Yandex")
                         }
-                        background: Rectangle {
-                            color: "#FFCC00"
-                            radius: 8
-                        }
-                        contentItem: RowLayout {
-                            spacing: 8
-                            anchors.centerIn: parent
-                            ArgonIcon { name: "globe"; size: 16; color: "#19191A" }
-                            Text {
-                                text: "Войти через Яндекс ID (WebView)"
-                                color: "#19191A"
-                                font.bold: true
-                                font.pixelSize: 14
-                            }
-                        }
                     }
 
                     Text {
-                        text: "Браузер откроет форму входа Яндекса и автоматически перехватит ваш OAuth-токен."
+                        text: "Откроется окно входа Яндекс. Браузерный перехватчик автоматически сохранит ваш OAuth-токен."
                         font.pixelSize: 11
-                        color: "#909499"
+                        color: (typeof window !== "undefined" && window.colTextSubdued) ? window.colTextSubdued : "#5C5C66"
                         wrapMode: Text.Wrap
                         Layout.fillWidth: true
                     }
 
-                    Rectangle {
+                    // Divider with "ИЛИ"
+                    RowLayout {
                         Layout.fillWidth: true
-                        height: 1
-                        color: "#303034"
                         Layout.topMargin: 4
                         Layout.bottomMargin: 4
+                        spacing: 10
+
+                        Rectangle { Layout.fillWidth: true; height: 1; color: (typeof window !== "undefined" && window.colBorderInner) ? window.colBorderInner : "#242432" }
+                        Text { text: "ИЛИ РУЧНОЙ ВВОД"; font.pixelSize: 10; font.bold: true; color: (typeof window !== "undefined" && window.colTextSubdued) ? window.colTextSubdued : "#5C5C66" }
+                        Rectangle { Layout.fillWidth: true; height: 1; color: (typeof window !== "undefined" && window.colBorderInner) ? window.colBorderInner : "#242432" }
                     }
 
                     Text {
-                        text: "Или введите токен вручную (y0_...):"
+                        text: "OAuth-токен Яндекса (y0_...):"
                         font.pixelSize: 12
-                        color: "#B0B2B6"
+                        font.bold: true
+                        color: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9E9EA8"
                     }
 
-                    TextField {
+                    ArgonInputField {
                         id: yaTokenField
-                        Layout.fillWidth: true
-                        height: 42
+                        leftIconName: "key"
                         placeholderText: "y0_AQAAA..."
-                        placeholderTextColor: "#76787A"
-                        color: "#FFFFFF"
-                        font.pixelSize: 13
-                        background: Rectangle {
-                            color: "#2C2D30"
-                            radius: 8
-                            border.color: yaTokenField.activeFocus ? "#FFCC00" : "#38393D"
+                        onAccepted: {
+                            if (text.trim().length > 0) player.saveToken("Yandex", text.trim())
                         }
                     }
 
-                    Button {
-                        Layout.fillWidth: true
-                        height: 40
+                    ArgonActionButton {
                         text: "Сохранить токен Яндекс"
+                        isSecondary: true
+                        btnColor: "#FFCC00"
                         enabled: yaTokenField.text.trim().length > 0
                         onClicked: player.saveToken("Yandex", yaTokenField.text.trim())
-                        background: Rectangle {
-                            color: parent.enabled ? "#36363B" : "#242426"
-                            radius: 8
-                            border.color: parent.enabled ? "#FFCC00" : "transparent"
-                        }
-                        contentItem: Text {
-                            text: "Сохранить токен"
-                            color: parent.parent.enabled ? "#FFCC00" : "#808080"
-                            font.bold: true
-                            font.pixelSize: 13
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
                     }
                 }
 
                 // =============================================================
-                // ФОРМА ВХОДА SOUNDCLOUD
+                // 3. ФОРМА ВХОДА SOUNDCLOUD
                 // =============================================================
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 12
-                    visible: player.currentSource === "SoundCloud"
+                    visible: authPopup.effectiveService === "SoundCloud"
 
-                    // Основной способ: Авторизация через WebView
-                    Button {
+                    // Service Name on one line
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        height: 48
+                        spacing: 2
+
+                        Text {
+                            text: "SoundCloud"
+                            font.pixelSize: 15
+                            font.bold: true
+                            color: "#FFFFFF"
+                        }
+
+                        Text {
+                            text: "Авторизация через веб-браузер или ввод токена сессии"
+                            font.pixelSize: 12
+                            color: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9E9EA8"
+                        }
+                    }
+
+                    // Action button on the subsequent row
+                    ArgonActionButton {
+                        text: "Войти в SoundCloud (WebView)"
+                        iconName: "globe"
+                        btnColor: "#FF5500"
+                        textColor: "#FFFFFF"
                         onClicked: {
                             authPopup.close()
                             player.startWebViewAuth("SoundCloud")
                         }
-                        background: Rectangle {
-                            color: "#FF5500"
-                            radius: 8
-                        }
-                        contentItem: RowLayout {
-                            spacing: 8
-                            anchors.centerIn: parent
-                            ArgonIcon { name: "globe"; size: 16; color: "#FFFFFF" }
-                            Text {
-                                text: "Войти в SoundCloud (WebView)"
-                                color: "#FFFFFF"
-                                font.bold: true
-                                font.pixelSize: 14
-                            }
-                        }
                     }
 
                     Text {
-                        text: "Откроется окно входа SoundCloud. Встроенный JS-снайпер автоматически перехватит токен сессии."
+                        text: "Откроется окно входа SoundCloud. Токен сессии (oauth_token) будет перехвачен автоматически."
                         font.pixelSize: 11
-                        color: "#909499"
+                        color: (typeof window !== "undefined" && window.colTextSubdued) ? window.colTextSubdued : "#5C5C66"
                         wrapMode: Text.Wrap
                         Layout.fillWidth: true
                     }
 
-                    Rectangle {
+                    // Divider with "ИЛИ"
+                    RowLayout {
                         Layout.fillWidth: true
-                        height: 1
-                        color: "#303034"
                         Layout.topMargin: 4
                         Layout.bottomMargin: 4
+                        spacing: 10
+
+                        Rectangle { Layout.fillWidth: true; height: 1; color: (typeof window !== "undefined" && window.colBorderInner) ? window.colBorderInner : "#242432" }
+                        Text { text: "ИЛИ РУЧНОЙ ВВОД"; font.pixelSize: 10; font.bold: true; color: (typeof window !== "undefined" && window.colTextSubdued) ? window.colTextSubdued : "#5C5C66" }
+                        Rectangle { Layout.fillWidth: true; height: 1; color: (typeof window !== "undefined" && window.colBorderInner) ? window.colBorderInner : "#242432" }
                     }
 
                     Text {
-                        text: "Или введите токен вручную:"
+                        text: "Токен сессии (oauth_token):"
                         font.pixelSize: 12
-                        color: "#B0B2B6"
+                        font.bold: true
+                        color: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9E9EA8"
                     }
 
-                    TextField {
+                    ArgonInputField {
                         id: scTokenField
-                        Layout.fillWidth: true
-                        height: 42
+                        leftIconName: "key"
                         placeholderText: "2-293... или oauth_token"
-                        placeholderTextColor: "#76787A"
-                        color: "#FFFFFF"
-                        font.pixelSize: 13
-                        background: Rectangle {
-                            color: "#2C2D30"
-                            radius: 8
-                            border.color: scTokenField.activeFocus ? "#FF5500" : "#38393D"
+                        onAccepted: {
+                            if (text.trim().length > 0) player.saveToken("SoundCloud", text.trim())
                         }
                     }
 
-                    Button {
-                        Layout.fillWidth: true
-                        height: 40
+                    ArgonActionButton {
                         text: "Сохранить токен SoundCloud"
+                        isSecondary: true
+                        btnColor: "#FF5500"
                         enabled: scTokenField.text.trim().length > 0
                         onClicked: player.saveToken("SoundCloud", scTokenField.text.trim())
-                        background: Rectangle {
-                            color: parent.enabled ? "#36363B" : "#242426"
-                            radius: 8
-                            border.color: parent.enabled ? "#FF5500" : "transparent"
-                        }
-                        contentItem: Text {
-                            text: "Сохранить токен"
-                            color: parent.parent.enabled ? "#FF5500" : "#808080"
-                            font.bold: true
-                            font.pixelSize: 13
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
                     }
                 }
 
                 // =============================================================
-                // ФОРМА ВХОДА YOUTUBE
+                // 4. ФОРМА ВХОДА YOUTUBE MUSIC
                 // =============================================================
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 12
-                    visible: player.currentSource === "YouTube"
+                    visible: authPopup.effectiveService === "YouTube"
 
-                    // Основной способ: Авторизация через WebView
-                    Button {
+                    // Service Name on one line
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        height: 48
+                        spacing: 2
+
+                        Text {
+                            text: "YouTube Music"
+                            font.pixelSize: 15
+                            font.bold: true
+                            color: "#FFFFFF"
+                        }
+
+                        Text {
+                            text: "Вход через аккаунт Google или ввод сессионных кук"
+                            font.pixelSize: 12
+                            color: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9E9EA8"
+                        }
+                    }
+
+                    // Action button on the subsequent row
+                    ArgonActionButton {
+                        text: "Войти через Google (WebView)"
+                        iconName: "globe"
+                        btnColor: "#FF3333"
+                        textColor: "#FFFFFF"
                         onClicked: {
                             authPopup.close()
                             player.startWebViewAuth("YouTube")
                         }
-                        background: Rectangle {
-                            color: "#FF0000"
-                            radius: 8
-                        }
-                        contentItem: RowLayout {
-                            spacing: 8
-                            anchors.centerIn: parent
-                            ArgonIcon { name: "globe"; size: 16; color: "#FFFFFF" }
-                            Text {
-                                text: "Войти через Google (WebView)"
-                                color: "#FFFFFF"
-                                font.bold: true
-                                font.pixelSize: 14
-                            }
-                        }
                     }
 
                     Text {
-                        text: "Откроется страница Google. После входа сессионные куки YouTube Music (SAPISID) перехватятся автоматически."
+                        text: "Откроется страница авторизации Google. Сессионные куки YouTube Music (SAPISID) будут перехвачены автоматически."
                         font.pixelSize: 11
-                        color: "#909499"
+                        color: (typeof window !== "undefined" && window.colTextSubdued) ? window.colTextSubdued : "#5C5C66"
                         wrapMode: Text.Wrap
                         Layout.fillWidth: true
                     }
 
-                    Rectangle {
+                    // Divider with "ИЛИ"
+                    RowLayout {
                         Layout.fillWidth: true
-                        height: 1
-                        color: "#303034"
                         Layout.topMargin: 4
                         Layout.bottomMargin: 4
+                        spacing: 10
+
+                        Rectangle { Layout.fillWidth: true; height: 1; color: (typeof window !== "undefined" && window.colBorderInner) ? window.colBorderInner : "#242432" }
+                        Text { text: "ИЛИ РУЧНОЙ ВВОД"; font.pixelSize: 10; font.bold: true; color: (typeof window !== "undefined" && window.colTextSubdued) ? window.colTextSubdued : "#5C5C66" }
+                        Rectangle { Layout.fillWidth: true; height: 1; color: (typeof window !== "undefined" && window.colBorderInner) ? window.colBorderInner : "#242432" }
                     }
 
                     Text {
-                        text: "Или вставьте куки вручную (SID=...; SAPISID=...):"
+                        text: "Сессионные куки (SID=...; SAPISID=...):"
                         font.pixelSize: 12
-                        color: "#B0B2B6"
+                        font.bold: true
+                        color: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9E9EA8"
                     }
 
-                    TextField {
+                    ArgonInputField {
                         id: ytCookieField
-                        Layout.fillWidth: true
-                        height: 42
-                        placeholderText: "Вставьте куки сессии Google/YouTube"
-                        placeholderTextColor: "#76787A"
-                        color: "#FFFFFF"
-                        font.pixelSize: 13
-                        background: Rectangle {
-                            color: "#2C2D30"
-                            radius: 8
-                            border.color: ytCookieField.activeFocus ? "#FF0000" : "#38393D"
+                        leftIconName: "key"
+                        placeholderText: "Вставьте куки сессии Google / YouTube"
+                        onAccepted: {
+                            if (text.trim().length > 0) player.saveToken("YouTube", text.trim())
                         }
                     }
 
-                    Button {
-                        Layout.fillWidth: true
-                        height: 40
+                    ArgonActionButton {
                         text: "Сохранить куки YouTube"
+                        isSecondary: true
+                        btnColor: "#FF3333"
                         enabled: ytCookieField.text.trim().length > 0
                         onClicked: player.saveToken("YouTube", ytCookieField.text.trim())
-                        background: Rectangle {
-                            color: parent.enabled ? "#36363B" : "#242426"
-                            radius: 8
-                            border.color: parent.enabled ? "#FF0000" : "transparent"
-                        }
-                        contentItem: Text {
-                            text: "Сохранить куки"
-                            color: parent.parent.enabled ? "#FF5555" : "#808080"
-                            font.bold: true
-                            font.pixelSize: 13
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
                     }
                 }
 
                 // =============================================================
-                // ФОРМА ВХОДА SPOTIFY
+                // 5. ФОРМА ВХОДА SPOTIFY
                 // =============================================================
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 12
-                    visible: player.currentSource === "Spotify"
+                    visible: authPopup.effectiveService === "Spotify"
 
-                    // Основной способ: Авторизация через WebView
-                    Button {
+                    // Service Name on one line
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        height: 48
+                        spacing: 2
+
+                        Text {
+                            text: "Spotify"
+                            font.pixelSize: 15
+                            font.bold: true
+                            color: "#FFFFFF"
+                        }
+
+                        Text {
+                            text: "Авторизация PKCE или ввод сессионного SP_DC токена"
+                            font.pixelSize: 12
+                            color: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9E9EA8"
+                        }
+                    }
+
+                    // Disclaimer & Caution Box for Spotify
+                    Rectangle {
+                        Layout.fillWidth: true
+                        radius: 12
+                        color: "#261909"
+                        border.color: "#D97706"
+                        border.width: 1
+
+                        ColumnLayout {
+                            anchors.fill: parent
+                            anchors.margins: 12
+                            spacing: 8
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                ArgonIcon {
+                                    name: "alert-triangle"
+                                    size: 16
+                                    color: "#F59E0B"
+                                }
+
+                                Text {
+                                    text: "Внимание: Сторонний клиент Spotify"
+                                    font.bold: true
+                                    font.pixelSize: 13
+                                    color: "#F59E0B"
+                                    Layout.fillWidth: true
+                                }
+                            }
+
+                            Text {
+                                text: "Spotify может временно ограничивать доступ сторонним приложениям или запрашивать сброс пароля. Рекомендуется использовать неосновной аккаунт."
+                                font.pixelSize: 11
+                                color: "#FDE68A"
+                                wrapMode: Text.Wrap
+                                Layout.fillWidth: true
+                            }
+
+                            // Interactive confirmation box
+                            Rectangle {
+                                Layout.fillWidth: true
+                                height: 38
+                                radius: 8
+                                color: authPopup.spotifyDisclaimerAccepted ? "#14301D" : "#1B140B"
+                                border.color: authPopup.spotifyDisclaimerAccepted ? "#1DB954" : "#78350F"
+                                border.width: 1
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
+                                    spacing: 8
+
+                                    Rectangle {
+                                        width: 18
+                                        height: 18
+                                        radius: 4
+                                        color: authPopup.spotifyDisclaimerAccepted ? "#1DB954" : "transparent"
+                                        border.color: authPopup.spotifyDisclaimerAccepted ? "#1DB954" : "#9CA3AF"
+                                        border.width: 1.5
+
+                                        ArgonIcon {
+                                            visible: authPopup.spotifyDisclaimerAccepted
+                                            anchors.centerIn: parent
+                                            name: "check"
+                                            size: 12
+                                            color: "#FFFFFF"
+                                        }
+                                    }
+
+                                    Text {
+                                        text: "Я понимаю риски и принимаю условия"
+                                        font.pixelSize: 12
+                                        font.bold: true
+                                        color: authPopup.spotifyDisclaimerAccepted ? "#4ADE80" : "#D1D5DB"
+                                        Layout.fillWidth: true
+                                    }
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: authPopup.spotifyDisclaimerAccepted = !authPopup.spotifyDisclaimerAccepted
+                                }
+                            }
+                        }
+                    }
+
+                    // Action button on the subsequent row
+                    ArgonActionButton {
+                        text: "Войти через Spotify (WebView)"
+                        iconName: "globe"
+                        btnColor: "#1DB954"
+                        textColor: "#FFFFFF"
+                        enabled: authPopup.spotifyDisclaimerAccepted
                         onClicked: {
                             authPopup.close()
                             player.startWebViewAuth("Spotify")
-                        }
-                        background: Rectangle {
-                            color: "#1DB954"
-                            radius: 8
-                        }
-                        contentItem: RowLayout {
-                            spacing: 8
-                            anchors.centerIn: parent
-                            ArgonIcon { name: "globe"; size: 16; color: "#FFFFFF" }
-                            Text {
-                                text: "Войти через Spotify (WebView)"
-                                color: "#FFFFFF"
-                                font.bold: true
-                                font.pixelSize: 14
-                            }
                         }
                     }
 
                     Text {
                         text: "Вход с авторизацией по протоколу PKCE. Токен сохранится автоматически."
                         font.pixelSize: 11
-                        color: "#909499"
+                        color: (typeof window !== "undefined" && window.colTextSubdued) ? window.colTextSubdued : "#5C5C66"
                         wrapMode: Text.Wrap
                         Layout.fillWidth: true
                     }
 
-                    Rectangle {
+                    // Divider with "ИЛИ"
+                    RowLayout {
                         Layout.fillWidth: true
-                        height: 1
-                        color: "#303034"
                         Layout.topMargin: 4
                         Layout.bottomMargin: 4
+                        spacing: 10
+
+                        Rectangle { Layout.fillWidth: true; height: 1; color: (typeof window !== "undefined" && window.colBorderInner) ? window.colBorderInner : "#242432" }
+                        Text { text: "ИЛИ РУЧНОЙ ВВОД"; font.pixelSize: 10; font.bold: true; color: (typeof window !== "undefined" && window.colTextSubdued) ? window.colTextSubdued : "#5C5C66" }
+                        Rectangle { Layout.fillWidth: true; height: 1; color: (typeof window !== "undefined" && window.colBorderInner) ? window.colBorderInner : "#242432" }
                     }
 
                     Text {
-                        text: "Или введите SP_DC cookie / токен вручную:"
+                        text: "SP_DC cookie или токен сессии вручную:"
                         font.pixelSize: 12
-                        color: "#B0B2B6"
+                        font.bold: true
+                        color: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9E9EA8"
                     }
 
-                    TextField {
+                    ArgonInputField {
                         id: spTokenField
-                        Layout.fillWidth: true
-                        height: 42
+                        leftIconName: "key"
                         placeholderText: "AQD... или токен сессии"
-                        placeholderTextColor: "#76787A"
-                        color: "#FFFFFF"
-                        font.pixelSize: 13
-                        background: Rectangle {
-                            color: "#2C2D30"
-                            radius: 8
-                            border.color: spTokenField.activeFocus ? "#1DB954" : "#38393D"
+                        enabled: authPopup.spotifyDisclaimerAccepted
+                        onAccepted: {
+                            if (text.trim().length > 0 && authPopup.spotifyDisclaimerAccepted) {
+                                player.saveToken("Spotify", text.trim())
+                            }
                         }
                     }
 
-                    Button {
-                        Layout.fillWidth: true
-                        height: 40
+                    ArgonActionButton {
                         text: "Сохранить токен Spotify"
-                        enabled: spTokenField.text.trim().length > 0
+                        isSecondary: true
+                        btnColor: "#1DB954"
+                        enabled: authPopup.spotifyDisclaimerAccepted && spTokenField.text.trim().length > 0
                         onClicked: player.saveToken("Spotify", spTokenField.text.trim())
-                        background: Rectangle {
-                            color: parent.enabled ? "#36363B" : "#242426"
-                            radius: 8
-                            border.color: parent.enabled ? "#1DB954" : "transparent"
-                        }
-                        contentItem: Text {
-                            text: "Сохранить токен"
-                            color: parent.parent.enabled ? "#1DB954" : "#808080"
-                            font.bold: true
-                            font.pixelSize: 13
-                            horizontalAlignment: Text.AlignHCenter
-                            verticalAlignment: Text.AlignVCenter
-                        }
                     }
+                }
+
+                // Нижний отступ для комфортной прокрутки на мобильных устройствах
+                Item {
+                    Layout.fillWidth: true
+                    height: 16
                 }
             }
         }
