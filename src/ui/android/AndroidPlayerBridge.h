@@ -9,6 +9,10 @@
 #include <mutex>
 #include "models/Track.h"
 
+#if defined(Q_OS_ANDROID)
+#include <QJniObject>
+#endif
+
 class ApplicationCore;
 class AudioCaptureService;
 
@@ -71,14 +75,43 @@ class AndroidPlayerBridge : public QObject {
     Q_PROPERTY(QString webViewAuthUrl READ webViewAuthUrl NOTIFY webViewAuthUrlChanged)
     Q_PROPERTY(QString webViewAuthService READ webViewAuthService NOTIFY webViewAuthServiceChanged)
     Q_PROPERTY(QString searchSource READ searchSource WRITE setSearchSource NOTIFY searchSourceChanged)
+    Q_PROPERTY(QStringList searchHistory READ searchHistory NOTIFY searchHistoryChanged)
 
     // Equalizer properties
     Q_PROPERTY(bool isEqualizerEnabled READ isEqualizerEnabled WRITE setEqualizerEnabled NOTIFY equalizerChanged)
     Q_PROPERTY(QString equalizerPreset READ equalizerPreset WRITE setEqualizerPreset NOTIFY equalizerChanged)
 
+    // Theme properties
+    Q_PROPERTY(QString themeBaseColor READ themeBaseColor WRITE setThemeBaseColor NOTIFY themeChanged)
+    Q_PROPERTY(QString themeSurfaceColor READ themeSurfaceColor WRITE setThemeSurfaceColor NOTIFY themeChanged)
+    Q_PROPERTY(QString themeAccentColor READ themeAccentColor WRITE setThemeAccentColor NOTIFY themeChanged)
+
+    // Per-Source Auth properties
+    Q_PROPERTY(bool isVkAuthorized READ isVkAuthorized NOTIFY sourceAuthChanged)
+    Q_PROPERTY(bool isSoundCloudAuthorized READ isSoundCloudAuthorized NOTIFY sourceAuthChanged)
+    Q_PROPERTY(bool isYandexAuthorized READ isYandexAuthorized NOTIFY sourceAuthChanged)
+    Q_PROPERTY(bool isYouTubeAuthorized READ isYouTubeAuthorized NOTIFY sourceAuthChanged)
+    Q_PROPERTY(bool isSpotifyAuthorized READ isSpotifyAuthorized NOTIFY sourceAuthChanged)
+
 public:
     explicit AndroidPlayerBridge(ApplicationCore& core, TrackListModel& trackModel, QObject* parent = nullptr);
     ~AndroidPlayerBridge() override;
+
+    Q_INVOKABLE QString themeBaseColor() const;
+    Q_INVOKABLE void setThemeBaseColor(const QString& color);
+    Q_INVOKABLE QString themeSurfaceColor() const;
+    Q_INVOKABLE void setThemeSurfaceColor(const QString& color);
+    Q_INVOKABLE QString themeAccentColor() const;
+    Q_INVOKABLE void setThemeAccentColor(const QString& color);
+
+    bool isVkAuthorized() const { return m_isVkAuthorized; }
+    bool isSoundCloudAuthorized() const { return m_isSoundCloudAuthorized; }
+    bool isYandexAuthorized() const { return m_isYandexAuthorized; }
+    bool isYouTubeAuthorized() const { return m_isYouTubeAuthorized; }
+    bool isSpotifyAuthorized() const { return m_isSpotifyAuthorized; }
+
+    Q_INVOKABLE bool isSourceAuthorized(const QString& source) const;
+    Q_INVOKABLE void refreshAllSourceAuth();
 
     bool isPlaying() const { return m_isPlaying; }
     qint64 positionMs() const { return m_positionMs; }
@@ -111,6 +144,7 @@ public:
     QString webViewAuthUrl() const { return m_webViewAuthUrl; }
     QString webViewAuthService() const { return m_webViewAuthService; }
     QString searchSource() const { return m_searchSource; }
+    QStringList searchHistory() const { return m_searchHistory; }
 
     // Shuffle & Logs getters
     bool isShuffle() const;
@@ -162,6 +196,9 @@ public slots:
     void nextTrack();
     void prevTrack();
     void search(const QString& query);
+    void addSearchHistory(const QString& query);
+    void clearSearchHistory();
+    void removeSearchHistoryItem(int index);
     void playTrackAtIndex(int index);
     void switchSource(const QString& sourceName);
     void loadMyTracks();
@@ -202,6 +239,10 @@ public slots:
     void onWebViewUrlChanged(const QString& url);
     void onScTokenIntercepted(const QString& token);
     void onYtAuthIntercepted(const QString& cookies);
+    Q_INVOKABLE QString getWebViewCookies(const QString& url);
+    Q_INVOKABLE void playRecommendedTrack(const QString& title, const QString& artist, const QString& source, const QString& coverUrl = "");
+    Q_INVOKABLE void openAlbum(const QString& albumTitle, const QString& artist, const QString& source);
+    Q_INVOKABLE void minimizeApp();
 
     // Native Auth slots
     void startVkLogin(const QString& login, const QString& password = "");
@@ -237,12 +278,17 @@ public slots:
     Q_INVOKABLE void openFavoritesForSource(const QString& source);
     Q_INVOKABLE void addTrackToQueue(int index);
     Q_INVOKABLE bool isTrackInQueue(int index) const;
+    Q_INVOKABLE QString getTrackSource(int index) const;
 
     // Network Playlist Import
     Q_INVOKABLE void importNetworkPlaylist(const QString& url);
 
     // Cover Cache
     Q_INVOKABLE QString getCoverUrl(const QString& remoteUrl, bool isThumbnail = false);
+
+    // Audio Becoming Noisy Receiver (Auto-pause on headphone disconnect)
+    Q_INVOKABLE void registerNoisyReceiver();
+    Q_INVOKABLE void unregisterNoisyReceiver();
 
     // Backward-compatible alias
     void loginVk(const QString& login, const QString& password, const QString& code2fa = "");
@@ -271,6 +317,7 @@ signals:
     void webViewAuthUrlChanged(const QString& url);
     void webViewAuthServiceChanged(const QString& service);
     void searchSourceChanged(const QString& src);
+    void searchHistoryChanged();
 
     // Shuffle & Logs signals
     void shuffleChanged(bool shuffle);
@@ -286,6 +333,8 @@ signals:
     void audioCacheChanged();
     void shazamStateChanged();
     void equalizerChanged();
+    void themeChanged();
+    void sourceAuthChanged();
 
 private slots:
     void pollAudioState();
@@ -319,6 +368,11 @@ private:
 
     // Auth state
     bool m_isAuthorized{false};
+    bool m_isVkAuthorized{false};
+    bool m_isSoundCloudAuthorized{false};
+    bool m_isYandexAuthorized{false};
+    bool m_isYouTubeAuthorized{false};
+    bool m_isSpotifyAuthorized{false};
     QString m_authStep{"idle"}; // "idle", "authenticating", "need_password", "need_code", "need_captcha", "success", "error"
     QString m_authStatusMessage{""};
     QString m_authMethod{""};
@@ -336,6 +390,7 @@ private:
 
     std::vector<Track> m_myTracks;
     std::string m_lastSearchQuery;
+    QStringList m_searchHistory;
 
     // Shazam state
     bool m_isShazamRecognizing{false};
@@ -352,6 +407,10 @@ private:
     int m_loadTracksGen{0};
     QStringList m_customPlaylistsCached;
     int m_audioCacheUsedMbCached{0};
+
+#if defined(Q_OS_ANDROID)
+    QJniObject m_noisyReceiver;
+#endif
 };
 
 } // namespace ui::android

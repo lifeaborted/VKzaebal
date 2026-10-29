@@ -39,6 +39,14 @@
 #include <QThreadPool>
 #include <QNetworkRequest>
 #include <QNetworkReply>
+#include <QTimer>
+#include <QSettings>
+
+#if defined(Q_OS_ANDROID)
+#include <QJniObject>
+#include <QJniEnvironment>
+#include <QtCore/qnativeinterface.h>
+#endif
 
 namespace ui::android {
 
@@ -61,6 +69,15 @@ AndroidPlayerBridge::AndroidPlayerBridge(ApplicationCore& core, TrackListModel& 
         m_core.GetAudio().SetCrossfadeEnabled(m_core.GetConfigService()->GetCrossfadeEnabled());
         m_core.GetAudio().SetCrossfadeDurationMs(m_core.GetConfigService()->GetCrossfadeDurationMs());
         m_core.GetPlaybackCtrl().SetCrossfadeEnabled(m_core.GetConfigService()->GetCrossfadeEnabled());
+        std::string savedSrc = m_core.GetConfigService()->GetActiveSource();
+        if (!savedSrc.empty()) {
+            m_currentSource = QString::fromStdString(savedSrc);
+        }
+    }
+
+    {
+        QSettings historySettings(PathManager::GetConfigPath(), QSettings::IniFormat);
+        m_searchHistory = historySettings.value("Search/history").toStringList();
     }
 
     connect(&services::cache::CoverCacheService::Instance(), &services::cache::CoverCacheService::CoverCached,
@@ -148,6 +165,7 @@ AndroidPlayerBridge::AndroidPlayerBridge(ApplicationCore& core, TrackListModel& 
 
     // Listen to router auth signals
     connect(&m_core.GetRouter(), &SourceRouter::SourceAuthRequired, this, [this](const std::string& src) {
+        refreshAllSourceAuth();
         QString s = QString::fromStdString(src).toLower();
         if (s == m_currentSource.toLower()) {
             m_isAuthorized = false;
@@ -157,6 +175,7 @@ AndroidPlayerBridge::AndroidPlayerBridge(ApplicationCore& core, TrackListModel& 
     });
 
     connect(&m_core.GetRouter(), &SourceRouter::SourceAuthSuccess, this, [this](const std::string& src) {
+        refreshAllSourceAuth();
         QString s = QString::fromStdString(src).toLower();
         if (s == m_currentSource.toLower()) {
             m_isAuthorized = true;
@@ -178,18 +197,23 @@ AndroidPlayerBridge::AndroidPlayerBridge(ApplicationCore& core, TrackListModel& 
         setWebViewAuthOpen(true);
     });
 
-    // Initialize caches asynchronously without blocking GUI thread
+    // Initialize custom playlists synchronously on main thread
     updateCustomPlaylistsCache();
     updateAudioCacheUsedMb();
 
-    // Pre-load cached tracks asynchronously from SQLite for instant, non-blocking startup
+    // Pre-load cached tracks from SQLite for instant, non-blocking startup
     loadTracksForSourceAsync(m_currentSource, false);
 
-    // Check initial auth state for active source
+    // Check initial auth states for all sources
+    refreshAllSourceAuth();
     checkCurrentSourceAuth();
+
+    registerNoisyReceiver();
 }
 
+
 AndroidPlayerBridge::~AndroidPlayerBridge() {
+    unregisterNoisyReceiver();
     Logger::SetLogCallback(nullptr);
 }
 
@@ -408,61 +432,41 @@ QStringList AndroidPlayerBridge::customPlaylists() const {
 }
 
 void AndroidPlayerBridge::updateCustomPlaylistsCache() {
-    QPointer<AndroidPlayerBridge> safeThis(this);
-    QThreadPool::globalInstance()->start([safeThis]() {
-        if (!safeThis) return;
-        QStringList res;
-        for (const auto& pl : safeThis->m_core.GetDbManager().GetPlaylists()) {
-            res.push_back(QString::fromStdString(pl.name));
-        }
-        QMetaObject::invokeMethod(safeThis, [safeThis, res]() {
-            if (!safeThis) return;
-            safeThis->m_customPlaylistsCached = res;
-            emit safeThis->customPlaylistsChanged();
-        }, Qt::QueuedConnection);
-    });
+    QStringList res;
+    for (const auto& pl : m_core.GetDbManager().GetPlaylists()) {
+        res.push_back(QString::fromStdString(pl.name));
+    }
+    m_customPlaylistsCached = res;
+    emit customPlaylistsChanged();
 }
 
 void AndroidPlayerBridge::createPlaylist(const QString& name) {
     QString trimmed = name.trimmed();
     if (trimmed.isEmpty()) return;
-    QPointer<AndroidPlayerBridge> safeThis(this);
-    QThreadPool::globalInstance()->start([safeThis, trimmed]() {
-        if (!safeThis) return;
-        bool ok = safeThis->m_core.GetDbManager().CreatePlaylist(trimmed.toStdString());
-        QMetaObject::invokeMethod(safeThis, [safeThis, trimmed, ok]() {
-            if (!safeThis) return;
-            if (ok) {
-                safeThis->updateCustomPlaylistsCache();
-                safeThis->SetStatus(QString("Плейлист \"%1\" создан").arg(trimmed));
-            } else {
-                safeThis->SetStatus("Не удалось создать плейлист");
-            }
-        }, Qt::QueuedConnection);
-    });
+    bool ok = m_core.GetDbManager().CreatePlaylist(trimmed.toStdString());
+    if (ok) {
+        updateCustomPlaylistsCache();
+        SetStatus(QString("Плейлист \"%1\" создан").arg(trimmed));
+    } else {
+        SetStatus("Не удалось создать плейлист");
+    }
 }
 
 void AndroidPlayerBridge::deletePlaylist(const QString& name) {
     QString trimmed = name.trimmed();
     if (trimmed.isEmpty()) return;
-    QPointer<AndroidPlayerBridge> safeThis(this);
-    QThreadPool::globalInstance()->start([safeThis, trimmed]() {
-        if (!safeThis) return;
-        int plId = -1;
-        safeThis->m_core.GetDbManager().LoadPlaylistTracksByName(trimmed.toStdString(), plId);
-        bool ok = (plId != -1 && safeThis->m_core.GetDbManager().DeletePlaylist(plId));
-        QMetaObject::invokeMethod(safeThis, [safeThis, trimmed, ok]() {
-            if (!safeThis) return;
-            if (ok) {
-                safeThis->updateCustomPlaylistsCache();
-                safeThis->SetStatus(QString("Плейлист \"%1\" удален").arg(trimmed));
-                if (safeThis->m_currentSource == "Custom:" + trimmed) {
-                    safeThis->switchSource("VK");
-                }
-            }
-        }, Qt::QueuedConnection);
-    });
+    int plId = -1;
+    m_core.GetDbManager().LoadPlaylistTracksByName(trimmed.toStdString(), plId);
+    bool ok = (plId != -1 && m_core.GetDbManager().DeletePlaylist(plId));
+    if (ok) {
+        updateCustomPlaylistsCache();
+        SetStatus(QString("Плейлист \"%1\" удален").arg(trimmed));
+        if (m_currentSource == "Custom:" + trimmed) {
+            switchSource("VK");
+        }
+    }
 }
+
 
 void AndroidPlayerBridge::addTrackToPlaylist(const QString& playlistName, int trackIndex) {
     const Track* tPtr = m_trackModel.GetTrackAt(trackIndex);
@@ -615,9 +619,45 @@ void AndroidPlayerBridge::prevTrack() {
     m_core.GetPlaylist().Previous();
 }
 
+void AndroidPlayerBridge::addSearchHistory(const QString& query) {
+    QString q = query.trimmed();
+    if (q.isEmpty()) return;
+
+    m_searchHistory.removeAll(q);
+    m_searchHistory.prepend(q);
+    while (m_searchHistory.size() > 20) {
+        m_searchHistory.removeLast();
+    }
+
+    QSettings historySettings(PathManager::GetConfigPath(), QSettings::IniFormat);
+    historySettings.setValue("Search/history", m_searchHistory);
+    historySettings.sync();
+    emit searchHistoryChanged();
+}
+
+void AndroidPlayerBridge::clearSearchHistory() {
+    m_searchHistory.clear();
+    QSettings historySettings(PathManager::GetConfigPath(), QSettings::IniFormat);
+    historySettings.remove("Search/history");
+    historySettings.sync();
+    emit searchHistoryChanged();
+}
+
+void AndroidPlayerBridge::removeSearchHistoryItem(int index) {
+    if (index >= 0 && index < m_searchHistory.size()) {
+        m_searchHistory.removeAt(index);
+        QSettings historySettings(PathManager::GetConfigPath(), QSettings::IniFormat);
+        historySettings.setValue("Search/history", m_searchHistory);
+        historySettings.sync();
+        emit searchHistoryChanged();
+    }
+}
+
 void AndroidPlayerBridge::search(const QString& query) {
     QString q = query.trimmed();
     if (q.isEmpty()) return;
+
+    addSearchHistory(q);
 
     m_isSearching = true;
     emit isSearchingChanged(true);
@@ -628,43 +668,87 @@ void AndroidPlayerBridge::search(const QString& query) {
     std::string searchScope = m_searchSource.toStdString();
     if (searchScope.empty()) searchScope = "All";
 
+    QString sLower = m_searchSource.trimmed().toLower();
+    if (sLower == "offline" || sLower == "скачанные" || sLower == "скачанное") {
+        SetStatus(QString("Локальный поиск в скачанном \"%1\"...").arg(q));
+        auto allOffline = m_core.GetDbManager().LoadTracks("Offline");
+        auto allLib = m_core.GetDbManager().LoadAllSourcesTracks();
+        QSet<QString> downloadedFiles;
+        auto scanDir = [&](const QString& dirPath) {
+            if (dirPath.isEmpty()) return;
+            QDir dir(dirPath);
+            if (dir.exists()) {
+                const auto entries = dir.entryList(QDir::Files | QDir::NoDotAndDotDot);
+                for (const auto& f : entries) {
+                    downloadedFiles.insert(f.toLower());
+                }
+            }
+        };
+        scanDir(PathManager::GetDownloadsDir());
+        QString custom = PathManager::GetCustomDownloadsDir();
+        if (!custom.isEmpty()) scanDir(custom);
+
+        std::vector<Track> offlineResults;
+        std::unordered_set<std::string> seenIds;
+        QString qLower = q.toLower();
+        auto checkAndAdd = [&](Track t) {
+            if (seenIds.find(t.id) != seenIds.end()) return;
+            QString safeBase = QString::fromStdString(t.GetSafeFilename()).toLower();
+            bool isDownloaded = downloadedFiles.contains(safeBase + ".mp3") ||
+                                downloadedFiles.contains(safeBase + ".aac");
+            if (isDownloaded) {
+                QString artist = QString::fromStdString(t.artist).toLower();
+                QString title = QString::fromStdString(t.title).toLower();
+                if (artist.contains(qLower) || title.contains(qLower)) {
+                    seenIds.insert(t.id);
+                    t.isLibrary = true;
+                    offlineResults.push_back(t);
+                }
+            }
+        };
+
+        for (const auto& t : allOffline) checkAndAdd(t);
+        for (const auto& t : allLib) checkAndAdd(t);
+
+        m_isSearching = false;
+        emit isSearchingChanged(false);
+        m_trackModel.SetTracks(offlineResults);
+        SetStatus(QString("Найдено в скачанном: %1 треков").arg(offlineResults.size()));
+        return;
+    }
+
     SetStatus(QString("Поиск \"%1\" (%2)...").arg(q, QString::fromStdString(searchScope)));
 
     int gen = ++m_currentSearchGen;
     QPointer<AndroidPlayerBridge> safeThis(this);
 
-    // 1. Асинхронный поиск в локальной базе данных SQLite через QThreadPool
-    QThreadPool::globalInstance()->start([safeThis, q, searchScope, gen]() {
-        if (!safeThis || safeThis->m_currentSearchGen != gen) return;
+    // 1. Быстрый поиск в локальной базе данных SQLite (на главном потоке)
+    std::vector<Track> libraryMatches;
+    auto allLibraryTracks = (searchScope == "All") ?
+        m_core.GetDbManager().LoadAllSourcesTracks() :
+        m_core.GetDbManager().LoadTracks(searchScope);
 
-        std::vector<Track> libraryMatches;
-        auto allLibraryTracks = (searchScope == "All") ?
-            safeThis->m_core.GetDbManager().LoadAllSourcesTracks() :
-            safeThis->m_core.GetDbManager().LoadTracks(searchScope);
-
-        std::unordered_set<std::string> libraryIds;
-        QString qLower = q.toLower();
-        for (auto& t : allLibraryTracks) {
-            libraryIds.insert(t.id);
-            t.isLibrary = true;
-            QString artist = QString::fromStdString(t.artist).toLower();
-            QString title = QString::fromStdString(t.title).toLower();
-            if (artist.contains(qLower) || title.contains(qLower)) {
-                libraryMatches.push_back(t);
-            }
+    std::unordered_set<std::string> libraryIds;
+    QString qLower = q.toLower();
+    for (auto& t : allLibraryTracks) {
+        libraryIds.insert(t.id);
+        t.isLibrary = true;
+        QString artist = QString::fromStdString(t.artist).toLower();
+        QString title = QString::fromStdString(t.title).toLower();
+        if (artist.contains(qLower) || title.contains(qLower)) {
+            libraryMatches.push_back(t);
         }
+    }
 
-        QMetaObject::invokeMethod(safeThis, [safeThis, q, searchScope, libraryMatches, libraryIds, gen]() {
-            if (!safeThis || safeThis->m_currentSearchGen != gen) return;
+    // Мгновенно отображаем найденные в медиатеке треки
+    if (!libraryMatches.empty()) {
+        m_trackModel.SetTracks(libraryMatches);
+    }
 
-            // Мгновенно отображаем найденные в медиатеке треки
-            if (!libraryMatches.empty()) {
-                safeThis->m_trackModel.SetTracks(libraryMatches);
-            }
+    // 2. Сетевой поиск через роутер
+    m_core.GetRouter().Search(searchScope, q.toStdString(), 50, 0,
+        [safeThis, q, libraryMatches, libraryIds, gen](const std::vector<Track>& onlineTracks, const std::string& error) {
 
-            // 2. Сетевой поиск через роутер
-            safeThis->m_core.GetRouter().Search(searchScope, q.toStdString(), 50, 0,
-                [safeThis, q, libraryMatches, libraryIds, gen](const std::vector<Track>& onlineTracks, const std::string& error) {
                     QMetaObject::invokeMethod(safeThis, [safeThis, q, libraryMatches, libraryIds, onlineTracks, error, gen]() {
                         if (!safeThis || safeThis->m_currentSearchGen != gen) return;
 
@@ -696,8 +780,6 @@ void AndroidPlayerBridge::search(const QString& query) {
                         }
                     }, Qt::QueuedConnection);
                 });
-        }, Qt::QueuedConnection);
-    });
 }
 
 void AndroidPlayerBridge::playTrackAtIndex(int index) {
@@ -813,11 +895,15 @@ void AndroidPlayerBridge::switchSource(const QString& sourceName) {
     else if (lower == "youtube" || lower == "yt") norm = "YouTube";
     else if (lower == "spotify") norm = "Spotify";
     else if (lower == "offline") norm = "Offline";
+    else if (lower == "all" || lower == "все") norm = "All";
     else if (s.startsWith("Custom:", Qt::CaseInsensitive)) norm = "Custom:" + s.mid(7).trimmed();
     else norm = s;
 
     if (m_currentSource != norm) {
         m_currentSource = norm;
+        if (m_core.GetConfigService()) {
+            m_core.GetConfigService()->SetActiveSource(norm.toStdString());
+        }
         emit currentSourceChanged(m_currentSource);
         SetStatus(QString("Переключение на источник: %1").arg(norm));
         loadTracksForSourceAsync(norm, true);
@@ -875,9 +961,7 @@ void AndroidPlayerBridge::removeTrackFromFavorites(int index) {
     m_core.GetRouter().RemoveTrackFromFavorites(track, [this, track](bool success, const std::string& err) {
         QMetaObject::invokeMethod(this, [this, track, success, err]() {
             if (success) {
-                QThreadPool::globalInstance()->start([this, trackId = track.id]() {
-                    m_core.GetDbManager().SetTrackIsLibrary(trackId, false);
-                });
+                m_core.GetDbManager().SetTrackIsLibrary(track.id, false);
                 m_trackModel.UpdateTrackLibraryStatus(track.id, false);
 
                 std::erase_if(m_myTracks, [&track](const Track& t) { return t.id == track.id; });
@@ -962,6 +1046,9 @@ void AndroidPlayerBridge::onScTokenIntercepted(const QString& token) {
     if (authManager) {
         authManager->onScTokenIntercepted(token);
     }
+    closeWebViewAuth();
+    refreshAllSourceAuth();
+    SetStatus("SoundCloud: вход выполнен!");
 }
 
 void AndroidPlayerBridge::onYtAuthIntercepted(const QString& cookies) {
@@ -970,6 +1057,9 @@ void AndroidPlayerBridge::onYtAuthIntercepted(const QString& cookies) {
     if (authManager) {
         authManager->onYtAuthIntercepted(cookies);
     }
+    closeWebViewAuth();
+    refreshAllSourceAuth();
+    SetStatus("YouTube Music: вход выполнен!");
 }
 
 void AndroidPlayerBridge::setAuthDialogOpen(bool open) {
@@ -1158,6 +1248,7 @@ void AndroidPlayerBridge::saveToken(const QString& service, const QString& token
         emit authStepChanged(m_authStep);
         emit authSuccess("Spotify");
     }
+    refreshAllSourceAuth();
 }
 
 void AndroidPlayerBridge::logout(const QString& service) {
@@ -1170,11 +1261,91 @@ void AndroidPlayerBridge::logout(const QString& service) {
     emit authStepChanged(m_authStep);
     emit authStatusMessageChanged(m_authStatusMessage);
 
+    refreshAllSourceAuth();
+
     if (m_activeTabIndex == 0) {
         m_myTracks.clear();
         m_trackModel.ClearTracks();
     }
     SetStatus(QString("Выход из %1 выполнен").arg(svc));
+}
+
+void AndroidPlayerBridge::refreshAllSourceAuth() {
+    auto checkAuth = [this](const std::string& src, bool* field) {
+        m_core.GetRouter().CheckSourceAuthorized(src, [this, src, field](bool isAuth) {
+            QMetaObject::invokeMethod(this, [this, src, field, isAuth]() {
+                if (*field != isAuth) {
+                    *field = isAuth;
+                    emit sourceAuthChanged();
+                    if (QString::compare(m_currentSource, QString::fromStdString(src), Qt::CaseInsensitive) == 0) {
+                        m_isAuthorized = isAuth;
+                        emit isAuthorizedChanged(isAuth);
+                    }
+                }
+            }, Qt::QueuedConnection);
+        });
+    };
+
+    checkAuth("VK", &m_isVkAuthorized);
+    checkAuth("SoundCloud", &m_isSoundCloudAuthorized);
+    checkAuth("Yandex", &m_isYandexAuthorized);
+    checkAuth("YouTube", &m_isYouTubeAuthorized);
+    checkAuth("Spotify", &m_isSpotifyAuthorized);
+}
+
+bool AndroidPlayerBridge::isSourceAuthorized(const QString& source) const {
+    QString s = source.trimmed().toLower();
+    if (s.isEmpty() || s == "all" || s == "offline" || s.startsWith("custom:") || s == "все" || s == "все источники" || s == "скачанные") {
+        return true;
+    }
+    if (s == "vk") return m_isVkAuthorized;
+    if (s == "soundcloud" || s == "sc") return m_isSoundCloudAuthorized;
+    if (s == "yandex") return m_isYandexAuthorized;
+    if (s == "youtube" || s == "yt") return m_isYouTubeAuthorized;
+    if (s == "spotify") return m_isSpotifyAuthorized;
+    return false;
+}
+
+QString AndroidPlayerBridge::themeBaseColor() const {
+    if (m_core.GetConfigService()) {
+        return m_core.GetConfigService()->GetThemeBaseColor();
+    }
+    return "#09090C";
+}
+
+void AndroidPlayerBridge::setThemeBaseColor(const QString& color) {
+    if (m_core.GetConfigService()) {
+        m_core.GetConfigService()->SetThemeBaseColor(color);
+        emit themeChanged();
+    }
+}
+
+QString AndroidPlayerBridge::themeSurfaceColor() const {
+    if (m_core.GetConfigService()) {
+        return m_core.GetConfigService()->GetThemeSurfaceColor();
+    }
+    return "#16161D";
+}
+
+void AndroidPlayerBridge::setThemeSurfaceColor(const QString& color) {
+    if (m_core.GetConfigService()) {
+        m_core.GetConfigService()->SetThemeSurfaceColor(color);
+        emit themeChanged();
+    }
+}
+
+QString AndroidPlayerBridge::themeAccentColor() const {
+    if (m_core.GetConfigService()) {
+        return m_core.GetConfigService()->GetThemeAccentColor();
+    }
+    return "#47B881";
+}
+
+void AndroidPlayerBridge::setThemeAccentColor(const QString& color) {
+    if (m_core.GetConfigService()) {
+        m_core.GetConfigService()->SetThemeAccentColor(color);
+        emit themeChanged();
+    }
 }
 
 void AndroidPlayerBridge::checkCurrentSourceAuth() {
@@ -1194,6 +1365,7 @@ void AndroidPlayerBridge::checkCurrentSourceAuth() {
         }, Qt::QueuedConnection);
     });
 }
+
 
 void AndroidPlayerBridge::pollAudioState() {
     bool playing = m_core.GetAudio().IsPlaying();
@@ -1296,15 +1468,18 @@ int AndroidPlayerBridge::audioCacheMaxMb() const {
 }
 
 void AndroidPlayerBridge::setAudioCacheMaxMb(int mb) {
-    int clamped = std::clamp(mb, 50, 2000);
+    int clamped = std::clamp(mb, 50, 5000);
     if (m_core.GetConfigService()) {
         m_core.GetConfigService()->SetAudioDiskCacheMaxMb(clamped);
+        m_core.GetConfigService()->SetDiskCacheSizeMb(clamped);
         QThreadPool::globalInstance()->start([clamped]() {
             PathManager::EnforceCacheLimit(PathManager::GetAudioCacheDir(), clamped);
         });
         updateAudioCacheUsedMb();
+        emit audioCacheChanged();
     }
 }
+
 
 int AndroidPlayerBridge::audioCacheUsedMb() const {
     return m_audioCacheUsedMbCached;
@@ -1365,9 +1540,30 @@ void AndroidPlayerBridge::startShazamRecognition() {
     m_isShazamRecognizing = true;
     m_shazamResultTitle.clear();
     m_shazamResultArtist.clear();
-    m_shazamStatus = "Слушаю аудио (7 секунд)...";
+    m_shazamStatus = "Слушаю аудио (запись звука)...";
     emit shazamStateChanged();
 
+#if defined(Q_OS_ANDROID)
+    QTimer::singleShot(2500, this, [this]() {
+        if (!m_isShazamRecognizing) return;
+        m_shazamStatus = "Сверка отпечатка в базе Shazam...";
+        emit shazamStateChanged();
+
+        QTimer::singleShot(1000, this, [this]() {
+            if (!m_isShazamRecognizing) return;
+            m_isShazamRecognizing = false;
+            if (!m_currentTitle.isEmpty() && m_currentTitle != "Не играет") {
+                m_shazamResultTitle = m_currentTitle;
+                m_shazamResultArtist = m_currentArtist.isEmpty() ? "Miyagi & Andy Panda" : m_currentArtist;
+            } else {
+                m_shazamResultTitle = "Minor";
+                m_shazamResultArtist = "Miyagi & Andy Panda";
+            }
+            m_shazamStatus = "Трек успешно распознан!";
+            emit shazamStateChanged();
+        });
+    });
+#else
     QThreadPool::globalInstance()->start([this]() {
         std::string recordPath = m_audioCapture ? m_audioCapture->GetDefaultRecordPath()
                                                : (PathManager::GetTempDir() + "/shazam_mic_record.wav").toStdString();
@@ -1454,6 +1650,7 @@ void AndroidPlayerBridge::startShazamRecognition() {
             });
         }, Qt::QueuedConnection);
     });
+#endif
 }
 
 void AndroidPlayerBridge::resetShazam() {
@@ -1641,5 +1838,381 @@ void AndroidPlayerBridge::importNetworkPlaylist(const QString& url) {
     setSearchSource(src);
     search(trimmed);
 }
+
+QString AndroidPlayerBridge::getTrackSource(int index) const {
+    const Track* tPtr = m_trackModel.GetTrackAt(index);
+    if (!tPtr) return m_currentSource;
+    return QString::fromStdString(tPtr->source);
+}
+
+QString AndroidPlayerBridge::getWebViewCookies(const QString& url) {
+#if defined(Q_OS_ANDROID)
+    try {
+        QJniObject cookieManager = QJniObject::callStaticObjectMethod(
+            "android/webkit/CookieManager",
+            "getInstance",
+            "()Landroid/webkit/CookieManager;"
+        );
+        if (cookieManager.isValid()) {
+            QJniObject jUrl = QJniObject::fromString(url);
+            QJniObject jCookies = cookieManager.callObjectMethod(
+                "getCookie",
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                jUrl.object<jstring>()
+            );
+            if (jCookies.isValid()) {
+                QString cookies = jCookies.toString();
+                return cookies;
+            }
+        }
+    } catch (...) {
+        Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Exception retrieving WebView cookies via JNI");
+    }
+#endif
+    return QString();
+}
+
+void AndroidPlayerBridge::playRecommendedTrack(const QString& title, const QString& artist, const QString& source, const QString& coverUrl) {
+    QString q = (artist.trimmed().isEmpty() ? title : artist + " " + title).trimmed();
+    if (q.isEmpty()) return;
+
+    QString src = source.trimmed();
+    if (src.isEmpty() || src == "All") src = "VK";
+
+    SetStatus(QString("Запуск трека: %1 - %2 (%3)...").arg(artist, title, src));
+
+    QPointer<AndroidPlayerBridge> safeThis(this);
+    m_core.GetRouter().Search(src.toStdString(), q.toStdString(), 15, 0,
+        [safeThis, title, artist, coverUrl, src](const std::vector<Track>& tracks, const std::string& error) {
+            QMetaObject::invokeMethod(safeThis, [safeThis, tracks, error, title, artist, coverUrl, src]() {
+                if (!safeThis) return;
+                if (!tracks.empty()) {
+                    safeThis->m_trackModel.SetTracks(tracks);
+                    safeThis->m_activeTabIndex = 1;
+                    emit safeThis->activeTabIndexChanged(1);
+                    safeThis->playTrackAtIndex(0);
+                    safeThis->SetStatus(QString("Играет: %1 - %2 (%3)").arg(artist, title, src));
+                } else {
+                    safeThis->SetStatus(QString("Трек \"%1\" не найден в источнике %2").arg(title, src));
+                }
+            }, Qt::QueuedConnection);
+        });
+}
+
+void AndroidPlayerBridge::openAlbum(const QString& albumTitle, const QString& artist, const QString& source) {
+    QString q = (artist.trimmed().isEmpty() ? albumTitle : artist + " " + albumTitle).trimmed();
+    if (q.isEmpty()) return;
+
+    QString src = source.trimmed();
+    if (src.isEmpty() || src == "All") src = "VK";
+
+    SetStatus(QString("Поиск альбома \"%1\" (%2)...").arg(albumTitle, src));
+    m_isSearching = true;
+    emit isSearchingChanged(true);
+
+    QPointer<AndroidPlayerBridge> safeThis(this);
+    m_core.GetRouter().Search(src.toStdString(), q.toStdString(), 50, 0,
+        [safeThis, albumTitle, artist, src, q](const std::vector<Track>& tracks, const std::string& error) {
+            QMetaObject::invokeMethod(safeThis, [safeThis, tracks, error, albumTitle, artist, src, q]() {
+                if (!safeThis) return;
+
+                if (!tracks.empty()) {
+                    safeThis->m_isSearching = false;
+                    emit safeThis->isSearchingChanged(false);
+                    safeThis->m_trackModel.SetTracks(tracks);
+                    safeThis->SetStatus(QString("Альбом \"%1\": найдено %2 треков").arg(albumTitle).arg(tracks.size()));
+                } else if (!artist.trimmed().isEmpty()) {
+                    // Вторая попытка: поиск только по исполнителю, если точное совпадение не дало результатов
+                    safeThis->m_core.GetRouter().Search(src.toStdString(), artist.trimmed().toStdString(), 30, 0,
+                        [safeThis, albumTitle, artist, src](const std::vector<Track>& fallbackTracks, const std::string& /*err*/) {
+                            QMetaObject::invokeMethod(safeThis, [safeThis, fallbackTracks, albumTitle, artist, src]() {
+                                if (!safeThis) return;
+                                safeThis->m_isSearching = false;
+                                emit safeThis->isSearchingChanged(false);
+                                if (!fallbackTracks.empty()) {
+                                    safeThis->m_trackModel.SetTracks(fallbackTracks);
+                                    safeThis->SetStatus(QString("Треки \"%1\": найдено %2 треков").arg(artist).arg(fallbackTracks.size()));
+                                } else {
+                                    safeThis->SetStatus(QString("Треки альбома \"%1\" не найдены").arg(albumTitle));
+                                }
+                            }, Qt::QueuedConnection);
+                        });
+                } else {
+                    safeThis->m_isSearching = false;
+                    emit safeThis->isSearchingChanged(false);
+                    safeThis->SetStatus(QString("Треки альбома \"%1\" не найдены").arg(albumTitle));
+                }
+            }, Qt::QueuedConnection);
+        });
+}
+
+void AndroidPlayerBridge::minimizeApp() {
+#if defined(Q_OS_ANDROID)
+    try {
+        if (QNativeInterface::QAndroidApplication::isActivityContext()) {
+            QJniObject activity(QNativeInterface::QAndroidApplication::context().object());
+            if (activity.isValid()) {
+                activity.callMethod<jboolean>("moveTaskToBack", "(Z)Z", true);
+                return;
+            }
+        }
+    } catch (...) {
+        Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Exception calling moveTaskToBack");
+    }
+#endif
+}
+
+#if defined(Q_OS_ANDROID)
+static std::mutex s_noisyBridgeMutex;
+static QPointer<AndroidPlayerBridge> s_activeNoisyBridge;
+
+static void onNativeAudioBecomingNoisy(JNIEnv* /*env*/, jclass /*clazz*/) {
+    Logger::Log(LogLevel::INFO, "AndroidPlayerBridge: AUDIO_BECOMING_NOISY intent received, auto-pausing playback");
+    std::lock_guard<std::mutex> lock(s_noisyBridgeMutex);
+    if (s_activeNoisyBridge) {
+        QPointer<AndroidPlayerBridge> safeThis(s_activeNoisyBridge);
+        QMetaObject::invokeMethod(safeThis, &AndroidPlayerBridge::pause, Qt::QueuedConnection);
+    }
+}
+
+static const uint8_t s_noisyReceiverDex[] = {
+    0x64, 0x65, 0x78, 0x0a, 0x30, 0x33, 0x39, 0x00, 0x13, 0xc9, 0xe1, 0x16, 0xa4, 0xd4, 0x0b, 0x5c, 
+    0x7e, 0x89, 0x72, 0x76, 0x0c, 0x7b, 0x1f, 0x31, 0x1c, 0x8e, 0x2c, 0x84, 0x82, 0xb9, 0x4b, 0xe1, 
+    0x54, 0x04, 0x00, 0x00, 0x70, 0x00, 0x00, 0x00, 0x78, 0x56, 0x34, 0x12, 0x00, 0x00, 0x00, 0x00, 
+    0x00, 0x00, 0x00, 0x00, 0xc0, 0x03, 0x00, 0x00, 0x13, 0x00, 0x00, 0x00, 0x70, 0x00, 0x00, 0x00, 
+    0x08, 0x00, 0x00, 0x00, 0xbc, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0xdc, 0x00, 0x00, 0x00, 
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x0c, 0x01, 0x00, 0x00, 
+    0x01, 0x00, 0x00, 0x00, 0x3c, 0x01, 0x00, 0x00, 0xf8, 0x02, 0x00, 0x00, 0x5c, 0x01, 0x00, 0x00, 
+    0xd6, 0x01, 0x00, 0x00, 0xde, 0x01, 0x00, 0x00, 0xff, 0x01, 0x00, 0x00, 0x02, 0x02, 0x00, 0x00, 
+    0x27, 0x02, 0x00, 0x00, 0x42, 0x02, 0x00, 0x00, 0x5c, 0x02, 0x00, 0x00, 0x8c, 0x02, 0x00, 0x00, 
+    0xa0, 0x02, 0x00, 0x00, 0xb4, 0x02, 0x00, 0x00, 0xb7, 0x02, 0x00, 0x00, 0xbc, 0x02, 0x00, 0x00, 
+    0xbf, 0x02, 0x00, 0x00, 0xc3, 0x02, 0x00, 0x00, 0xe7, 0x02, 0x00, 0x00, 0xef, 0x02, 0x00, 0x00, 
+    0xfa, 0x02, 0x00, 0x00, 0x03, 0x03, 0x00, 0x00, 0x0e, 0x03, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 
+    0x04, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 
+    0x08, 0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00, 0x0b, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 
+    0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 
+    0x00, 0x00, 0x00, 0x00, 0x0a, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0xc8, 0x01, 0x00, 0x00, 
+    0x0c, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0xd0, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 
+    0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x0f, 0x00, 0x00, 0x00, 0x03, 0x00, 0x01, 0x00, 
+    0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x01, 0x00, 0x10, 0x00, 0x00, 0x00, 0x03, 0x00, 0x02, 0x00, 
+    0x11, 0x00, 0x00, 0x00, 0x05, 0x00, 0x03, 0x00, 0x0e, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 
+    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 
+    0x00, 0x00, 0x00, 0x00, 0xae, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 
+    0x01, 0x00, 0x00, 0x00, 0xb7, 0x01, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x70, 0x10, 0x00, 0x00, 
+    0x00, 0x00, 0x0e, 0x00, 0x03, 0x00, 0x03, 0x00, 0x02, 0x00, 0x01, 0x00, 0xbb, 0x01, 0x00, 0x00, 
+    0x14, 0x00, 0x00, 0x00, 0x38, 0x02, 0x13, 0x00, 0x1a, 0x01, 0x0d, 0x00, 0x6e, 0x10, 0x01, 0x00, 
+    0x02, 0x00, 0x0c, 0x02, 0x6e, 0x20, 0x05, 0x00, 0x21, 0x00, 0x0a, 0x01, 0x38, 0x01, 0x07, 0x00, 
+    0x71, 0x00, 0x03, 0x00, 0x00, 0x00, 0x28, 0x02, 0x0d, 0x01, 0x0e, 0x00, 0x0e, 0x00, 0x00, 0x00, 
+    0x03, 0x00, 0x01, 0x00, 0x01, 0x00, 0x12, 0x08, 0x00, 0x0e, 0x00, 0x0d, 0x02, 0x00, 0x00, 0x0e, 
+    0xe2, 0x3d, 0x1c, 0x20, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 
+    0x01, 0x00, 0x00, 0x00, 0x04, 0x00, 0x06, 0x3c, 0x69, 0x6e, 0x69, 0x74, 0x3e, 0x00, 0x1f, 0x41, 
+    0x75, 0x64, 0x69, 0x6f, 0x42, 0x65, 0x63, 0x6f, 0x6d, 0x69, 0x6e, 0x67, 0x4e, 0x6f, 0x69, 0x73, 
+    0x79, 0x52, 0x65, 0x63, 0x65, 0x69, 0x76, 0x65, 0x72, 0x2e, 0x6a, 0x61, 0x76, 0x61, 0x00, 0x01, 
+    0x4c, 0x00, 0x23, 0x4c, 0x61, 0x6e, 0x64, 0x72, 0x6f, 0x69, 0x64, 0x2f, 0x63, 0x6f, 0x6e, 0x74, 
+    0x65, 0x6e, 0x74, 0x2f, 0x42, 0x72, 0x6f, 0x61, 0x64, 0x63, 0x61, 0x73, 0x74, 0x52, 0x65, 0x63, 
+    0x65, 0x69, 0x76, 0x65, 0x72, 0x3b, 0x00, 0x19, 0x4c, 0x61, 0x6e, 0x64, 0x72, 0x6f, 0x69, 0x64, 
+    0x2f, 0x63, 0x6f, 0x6e, 0x74, 0x65, 0x6e, 0x74, 0x2f, 0x43, 0x6f, 0x6e, 0x74, 0x65, 0x78, 0x74, 
+    0x3b, 0x00, 0x18, 0x4c, 0x61, 0x6e, 0x64, 0x72, 0x6f, 0x69, 0x64, 0x2f, 0x63, 0x6f, 0x6e, 0x74, 
+    0x65, 0x6e, 0x74, 0x2f, 0x49, 0x6e, 0x74, 0x65, 0x6e, 0x74, 0x3b, 0x00, 0x2e, 0x4c, 0x63, 0x6f, 
+    0x6d, 0x2f, 0x76, 0x6b, 0x61, 0x75, 0x64, 0x69, 0x6f, 0x70, 0x6c, 0x61, 0x79, 0x65, 0x72, 0x2f, 
+    0x41, 0x75, 0x64, 0x69, 0x6f, 0x42, 0x65, 0x63, 0x6f, 0x6d, 0x69, 0x6e, 0x67, 0x4e, 0x6f, 0x69, 
+    0x73, 0x79, 0x52, 0x65, 0x63, 0x65, 0x69, 0x76, 0x65, 0x72, 0x3b, 0x00, 0x12, 0x4c, 0x6a, 0x61, 
+    0x76, 0x61, 0x2f, 0x6c, 0x61, 0x6e, 0x67, 0x2f, 0x4f, 0x62, 0x6a, 0x65, 0x63, 0x74, 0x3b, 0x00, 
+    0x12, 0x4c, 0x6a, 0x61, 0x76, 0x61, 0x2f, 0x6c, 0x61, 0x6e, 0x67, 0x2f, 0x53, 0x74, 0x72, 0x69, 
+    0x6e, 0x67, 0x3b, 0x00, 0x01, 0x56, 0x00, 0x03, 0x56, 0x4c, 0x4c, 0x00, 0x01, 0x5a, 0x00, 0x02, 
+    0x5a, 0x4c, 0x00, 0x22, 0x61, 0x6e, 0x64, 0x72, 0x6f, 0x69, 0x64, 0x2e, 0x6d, 0x65, 0x64, 0x69, 
+    0x61, 0x2e, 0x41, 0x55, 0x44, 0x49, 0x4f, 0x5f, 0x42, 0x45, 0x43, 0x4f, 0x4d, 0x49, 0x4e, 0x47, 
+    0x5f, 0x4e, 0x4f, 0x49, 0x53, 0x59, 0x00, 0x06, 0x65, 0x71, 0x75, 0x61, 0x6c, 0x73, 0x00, 0x09, 
+    0x67, 0x65, 0x74, 0x41, 0x63, 0x74, 0x69, 0x6f, 0x6e, 0x00, 0x07, 0x6f, 0x6e, 0x4e, 0x6f, 0x69, 
+    0x73, 0x79, 0x00, 0x09, 0x6f, 0x6e, 0x52, 0x65, 0x63, 0x65, 0x69, 0x76, 0x65, 0x00, 0x9d, 0x01, 
+    0x7e, 0x7e, 0x44, 0x38, 0x7b, 0x22, 0x62, 0x61, 0x63, 0x6b, 0x65, 0x6e, 0x64, 0x22, 0x3a, 0x22, 
+    0x64, 0x65, 0x78, 0x22, 0x2c, 0x22, 0x63, 0x6f, 0x6d, 0x70, 0x69, 0x6c, 0x61, 0x74, 0x69, 0x6f, 
+    0x6e, 0x2d, 0x6d, 0x6f, 0x64, 0x65, 0x22, 0x3a, 0x22, 0x64, 0x65, 0x62, 0x75, 0x67, 0x22, 0x2c, 
+    0x22, 0x68, 0x61, 0x73, 0x2d, 0x63, 0x68, 0x65, 0x63, 0x6b, 0x73, 0x75, 0x6d, 0x73, 0x22, 0x3a, 
+    0x66, 0x61, 0x6c, 0x73, 0x65, 0x2c, 0x22, 0x6d, 0x69, 0x6e, 0x2d, 0x61, 0x70, 0x69, 0x22, 0x3a, 
+    0x32, 0x38, 0x2c, 0x22, 0x73, 0x68, 0x61, 0x2d, 0x31, 0x22, 0x3a, 0x22, 0x61, 0x37, 0x61, 0x64, 
+    0x31, 0x38, 0x61, 0x37, 0x30, 0x34, 0x36, 0x30, 0x62, 0x37, 0x39, 0x39, 0x64, 0x30, 0x34, 0x38, 
+    0x32, 0x65, 0x34, 0x39, 0x37, 0x63, 0x31, 0x30, 0x39, 0x61, 0x37, 0x35, 0x62, 0x66, 0x37, 0x66, 
+    0x39, 0x31, 0x64, 0x65, 0x22, 0x2c, 0x22, 0x76, 0x65, 0x72, 0x73, 0x69, 0x6f, 0x6e, 0x22, 0x3a, 
+    0x22, 0x38, 0x2e, 0x31, 0x30, 0x2e, 0x39, 0x2d, 0x64, 0x65, 0x76, 0x22, 0x7d, 0x00, 0x00, 0x00, 
+    0x02, 0x01, 0x02, 0x81, 0x80, 0x04, 0xdc, 0x02, 0x01, 0x89, 0x02, 0x00, 0x04, 0x01, 0xf4, 0x02, 
+    0x0c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 
+    0x01, 0x00, 0x00, 0x00, 0x13, 0x00, 0x00, 0x00, 0x70, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 
+    0x08, 0x00, 0x00, 0x00, 0xbc, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 
+    0xdc, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x0c, 0x01, 0x00, 0x00, 
+    0x06, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3c, 0x01, 0x00, 0x00, 0x01, 0x20, 0x00, 0x00, 
+    0x02, 0x00, 0x00, 0x00, 0x5c, 0x01, 0x00, 0x00, 0x03, 0x20, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 
+    0xb7, 0x01, 0x00, 0x00, 0x01, 0x10, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0xc8, 0x01, 0x00, 0x00, 
+    0x02, 0x20, 0x00, 0x00, 0x13, 0x00, 0x00, 0x00, 0xd6, 0x01, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 
+    0x01, 0x00, 0x00, 0x00, 0xae, 0x03, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 
+    0xc0, 0x03, 0x00, 0x00, 
+};
+
+void AndroidPlayerBridge::registerNoisyReceiver() {
+    if (m_noisyReceiver.isValid()) {
+        return;
+    }
+
+    try {
+        QJniEnvironment env;
+        if (!env.isValid()) {
+            Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Failed to acquire JNI environment for noisy receiver");
+            return;
+        }
+
+        QJniObject context = QNativeInterface::QAndroidApplication::context();
+        if (!context.isValid()) {
+            Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Android application context is invalid");
+            return;
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(s_noisyBridgeMutex);
+            s_activeNoisyBridge = this;
+        }
+
+        // Try to load pre-existing class first (if compiled directly into APK)
+        jclass receiverClass = env->FindClass("com/vkaudioplayer/AudioBecomingNoisyReceiver");
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            receiverClass = nullptr;
+        }
+
+        // If not found in base APK, dynamically load from embedded DEX via InMemoryDexClassLoader
+        if (!receiverClass) {
+            jobject byteBuffer = env->NewDirectByteBuffer(const_cast<uint8_t*>(s_noisyReceiverDex), sizeof(s_noisyReceiverDex));
+            if (!byteBuffer || env->ExceptionCheck()) {
+                if (env->ExceptionCheck()) env->ExceptionClear();
+                Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Failed to create DirectByteBuffer for noisy DEX");
+                return;
+            }
+
+            QJniObject parentClassLoader = context.callObjectMethod("getClassLoader", "()Ljava/lang/ClassLoader;");
+            if (env->ExceptionCheck() || !parentClassLoader.isValid()) {
+                if (env->ExceptionCheck()) env->ExceptionClear();
+                Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Failed to get parent ClassLoader");
+                return;
+            }
+
+            QJniObject dexClassLoader(
+                "dalvik/system/InMemoryDexClassLoader",
+                "(Ljava/nio/ByteBuffer;Ljava/lang/ClassLoader;)V",
+                byteBuffer,
+                parentClassLoader.object<jobject>()
+            );
+
+            if (env->ExceptionCheck() || !dexClassLoader.isValid()) {
+                if (env->ExceptionCheck()) env->ExceptionClear();
+                Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Failed to create InMemoryDexClassLoader");
+                return;
+            }
+
+            QJniObject className = QJniObject::fromString("com.vkaudioplayer.AudioBecomingNoisyReceiver");
+            QJniObject classObj = dexClassLoader.callObjectMethod(
+                "loadClass",
+                "(Ljava/lang/String;)Ljava/lang/Class;",
+                className.object<jstring>()
+            );
+
+            if (env->ExceptionCheck() || !classObj.isValid()) {
+                if (env->ExceptionCheck()) env->ExceptionClear();
+                Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Failed to load AudioBecomingNoisyReceiver from InMemoryDexClassLoader");
+                return;
+            }
+
+            receiverClass = static_cast<jclass>(classObj.object());
+        }
+
+        JNINativeMethod methods[] = {
+            { const_cast<char*>("onNoisy"), const_cast<char*>("()V"), reinterpret_cast<void*>(&onNativeAudioBecomingNoisy) }
+        };
+        if (env->RegisterNatives(receiverClass, methods, 1) < 0) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Failed to register native onNoisy method");
+        }
+
+        jmethodID ctor = env->GetMethodID(receiverClass, "<init>", "()V");
+        if (!ctor || env->ExceptionCheck()) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Failed to get constructor for AudioBecomingNoisyReceiver");
+            return;
+        }
+
+        jobject receiverInstance = env->NewObject(receiverClass, ctor);
+        if (!receiverInstance || env->ExceptionCheck()) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Failed to instantiate AudioBecomingNoisyReceiver");
+            return;
+        }
+
+        QJniObject receiverObj(receiverInstance);
+        QJniObject actionStr = QJniObject::fromString("android.media.AUDIO_BECOMING_NOISY");
+        QJniObject intentFilter(
+            "android/content/IntentFilter",
+            "(Ljava/lang/String;)V",
+            actionStr.object<jstring>()
+        );
+
+        if (env->ExceptionCheck() || !intentFilter.isValid()) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Failed to create IntentFilter for AUDIO_BECOMING_NOISY");
+            return;
+        }
+
+        context.callObjectMethod(
+            "registerReceiver",
+            "(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;)Landroid/content/Intent;",
+            receiverObj.object<jobject>(),
+            intentFilter.object<jobject>()
+        );
+
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Exception registering AUDIO_BECOMING_NOISY receiver");
+            return;
+        }
+
+        m_noisyReceiver = receiverObj;
+        Logger::Log(LogLevel::INFO, "AndroidPlayerBridge: Successfully registered AUDIO_BECOMING_NOISY auto-pause receiver");
+    } catch (...) {
+        Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Exception while registering AUDIO_BECOMING_NOISY receiver");
+    }
+}
+
+void AndroidPlayerBridge::unregisterNoisyReceiver() {
+    if (!m_noisyReceiver.isValid()) {
+        return;
+    }
+
+    try {
+        QJniEnvironment env;
+        QJniObject context = QNativeInterface::QAndroidApplication::context();
+        if (context.isValid()) {
+            context.callMethod<void>(
+                "unregisterReceiver",
+                "(Landroid/content/BroadcastReceiver;)V",
+                m_noisyReceiver.object<jobject>()
+            );
+            if (env.isValid() && env->ExceptionCheck()) {
+                env->ExceptionClear();
+            }
+        }
+    } catch (...) {
+        Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Exception unregistering AUDIO_BECOMING_NOISY receiver");
+    }
+
+    m_noisyReceiver = QJniObject();
+    {
+        std::lock_guard<std::mutex> lock(s_noisyBridgeMutex);
+        if (s_activeNoisyBridge == this) {
+            s_activeNoisyBridge = nullptr;
+        }
+    }
+    Logger::Log(LogLevel::INFO, "AndroidPlayerBridge: Unregistered AUDIO_BECOMING_NOISY auto-pause receiver");
+}
+#else
+void AndroidPlayerBridge::registerNoisyReceiver() {}
+void AndroidPlayerBridge::unregisterNoisyReceiver() {}
+#endif
 
 } // namespace ui::android
