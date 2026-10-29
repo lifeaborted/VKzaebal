@@ -1,6 +1,8 @@
 #pragma once
 #include <QObject>
 #include <QTimer>
+#include <QByteArray>
+#include <QPointer>
 #include <atomic>
 #include <string>
 #include <functional>
@@ -10,12 +12,14 @@ class IAudioEngine;
 class PlaylistManager;
 class IAudioProvider;
 class NetworkStreamer;
+class QNetworkAccessManager;
+class QNetworkReply;
 
 class PlaybackController : public QObject {
     Q_OBJECT
 public:
-    PlaybackController(IAudioEngine& audio, PlaylistManager& playlist, NetworkStreamer& streamer, QObject* parent = nullptr);
-    ~PlaybackController() override = default;
+    PlaybackController(IAudioEngine& audio, PlaylistManager& playlist, NetworkStreamer& streamer, QNetworkAccessManager* nam = nullptr, QObject* parent = nullptr);
+    ~PlaybackController() override;
 
     void SetCurrentProvider(IAudioProvider* provider);
     void SetProviderResolver(std::function<IAudioProvider*(const std::string& source)> resolver);
@@ -33,14 +37,19 @@ public:
     void ClearState();
     void CancelPlaybackAndRetries();
 
+    const QByteArray& GetPreloadedAudioChunk() const { return m_preloadedAudioChunk; }
+
 private:
     void ExecuteAttemptPlay(const Track& track, int attempt, int expectedGen);
     void CancelProviderFetch();
+    void StartPreload(const Track& track, const std::string& url);
+    void CancelPreload();
     void MaybeCacheTrack(const Track& track, const std::string& url);
 
     IAudioEngine& m_audio;
     PlaylistManager& m_playlist;
     NetworkStreamer& m_streamer;
+    QPointer<QNetworkAccessManager> m_nam;
     IAudioProvider* m_currentProvider = nullptr;
     std::function<IAudioProvider*(const std::string& source)> m_providerResolver;
     class TrackDownloader* m_downloader = nullptr;
@@ -55,8 +64,18 @@ private:
 
     Track m_preloadedTrack;
     std::string m_cachedNextUrl = "";
+    QByteArray m_preloadedAudioChunk;
+    QPointer<QNetworkReply> m_preloadReply;
+    std::string m_preloadUrl = "";
+
     Track m_currentPlayingTrack;
     std::string m_currentPlayingUrl;
+
+    // RAM cache for Track i-1
+    QByteArray m_prevTrackData;
+    Track m_prevTrack;
+    QByteArray m_currentStreamBuffer;
+    Track m_currentStreamTrack;
 
     bool m_startPaused = false;
 

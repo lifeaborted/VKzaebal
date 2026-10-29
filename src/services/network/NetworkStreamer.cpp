@@ -11,6 +11,8 @@
 #include <QThreadPool>
 #include <QPointer>
 #include <QCoreApplication>
+#include <QSslError>
+
 
 NetworkStreamer::NetworkStreamer(QObject* parent, QNetworkAccessManager* manager)
     : QObject(parent), m_manager(manager ? manager : new QNetworkAccessManager(this)), m_reply(nullptr) {
@@ -23,7 +25,12 @@ NetworkStreamer::~NetworkStreamer() {
 }
 
 void NetworkStreamer::StartDownload(const std::string& urlString) {
-    Logger::Log(LogLevel::INFO, "Starting network stream from: " + urlString);
+    StartDownloadWithOffset(urlString, 0);
+}
+
+void NetworkStreamer::StartDownloadWithOffset(const std::string& urlString, qint64 startByteOffset) {
+    Logger::Log(LogLevel::INFO, "Starting network stream from: " + urlString +
+                (startByteOffset > 0 ? " (offset=" + std::to_string(startByteOffset) + ")" : ""));
     StopDownload();
     uint64_t currentGen = m_streamGeneration.load(std::memory_order_relaxed);
     m_pendingSeekPos = -1.0;
@@ -38,15 +45,27 @@ void NetworkStreamer::StartDownload(const std::string& urlString) {
     // Включаем поддержку редиректов
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
 
+    bool isHls = (urlString.find(".m3u8") != std::string::npos);
+    if (!isHls && startByteOffset > 0) {
+        request.setRawHeader("Range", QString("bytes=%1-").arg(startByteOffset).toUtf8());
+        m_bytesToSkip = startByteOffset;
+        m_downloadedBytes = startByteOffset;
+    } else {
+        m_bytesToSkip = 0;
+        m_downloadedBytes = 0;
+    }
+
     m_reply = m_manager->get(request);
+    connect(m_reply, &QNetworkReply::sslErrors, this, [this](const QList<QSslError>&) {
+        if (m_reply) m_reply->ignoreSslErrors();
+    });
     m_reply->setReadBufferSize(512 * 1024);
     m_isPaused = false;
     m_downloadedPositionSec = 0.0;
     m_currentPlaybackSec = 0.0;
-    m_downloadedBytes = 0;
     m_seekStartSec = 0.0;
 
-    if (urlString.find(".m3u8") != std::string::npos) {
+    if (isHls) {
         connect(m_reply, &QNetworkReply::finished, this, [this, url, currentGen]() {
             if (m_streamGeneration.load(std::memory_order_relaxed) != currentGen) {
                 if (m_reply) {
@@ -85,6 +104,7 @@ void NetworkStreamer::StopDownload() {
     m_hlsChunks.clear();
     m_currentChunk = HlsChunk();
     m_isPaused = false;
+    m_bytesToSkip = 0;
     m_readyChunks.clear();
     m_chunksInFlight = 0;
     m_currentChunkData.clear();
@@ -107,6 +127,7 @@ void NetworkStreamer::AbortInFlightChunks() {
     m_chunkQueue.clear();
     m_currentChunk = HlsChunk();
     m_isPaused = false;
+    m_bytesToSkip = 0;
     m_readyChunks.clear();
     m_chunksInFlight = 0;
     m_currentChunkData.clear();
@@ -232,6 +253,9 @@ void NetworkStreamer::DownloadKey(const QUrl& keyUrl) {
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
 
     m_reply = m_manager->get(request);
+    connect(m_reply, &QNetworkReply::sslErrors, this, [this](const QList<QSslError>&) {
+        if (m_reply) m_reply->ignoreSslErrors();
+    });
 
     uint64_t currentGen = m_streamGeneration.load(std::memory_order_relaxed);
     connect(m_reply, &QNetworkReply::finished, this, [this, currentGen]() {
@@ -295,6 +319,9 @@ void NetworkStreamer::StartChunkDownload() {
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
 
     m_reply = m_manager->get(request);
+    connect(m_reply, &QNetworkReply::sslErrors, this, [this](const QList<QSslError>&) {
+        if (m_reply) m_reply->ignoreSslErrors();
+    });
     m_reply->setReadBufferSize(512 * 1024);
 
     connect(m_reply, &QNetworkReply::readyRead, this, &NetworkStreamer::OnReadyRead);
@@ -304,9 +331,23 @@ void NetworkStreamer::StartChunkDownload() {
 
 void NetworkStreamer::OnReadyRead() {
     if (!m_reply) return;
+    if (m_isPaused) return;
 
     if (m_streamType == StreamType::DirectHttp && m_totalFileSize == 0) {
-        m_totalFileSize = m_reply->header(QNetworkRequest::ContentLengthHeader).toLongLong();
+        int statusCode = m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (statusCode == 206) {
+            m_bytesToSkip = 0; // Range header was respected by server
+            QByteArray cr = m_reply->rawHeader("Content-Range");
+            if (!cr.isEmpty()) {
+                int slashIdx = cr.lastIndexOf('/');
+                if (slashIdx != -1) {
+                    m_totalFileSize = cr.mid(slashIdx + 1).toLongLong();
+                }
+            }
+        }
+        if (m_totalFileSize == 0) {
+            m_totalFileSize = m_reply->header(QNetworkRequest::ContentLengthHeader).toLongLong();
+        }
 
         if (m_pendingSeekPos > 0.0 && m_totalFileSize > 0 && m_trackDurationSec > 0) {
             double pos = m_pendingSeekPos;
@@ -321,6 +362,12 @@ void NetworkStreamer::OnReadyRead() {
     if (m_streamType != StreamType::DirectHttp) {
         m_currentChunkData.append(newData);
     } else {
+        if (m_bytesToSkip > 0) {
+            qint64 skipNow = std::min<qint64>(static_cast<qint64>(newData.size()), m_bytesToSkip);
+            newData.remove(0, skipNow);
+            m_bytesToSkip -= skipNow;
+        }
+
         if (!newData.isEmpty()) {
             emit DataReceived(newData);
         }
@@ -354,6 +401,11 @@ void NetworkStreamer::OnChunkFinished() {
 
     QByteArray newData = reply->readAll();
     if (m_streamType == StreamType::DirectHttp) {
+        if (m_bytesToSkip > 0) {
+            qint64 skipNow = std::min<qint64>(static_cast<qint64>(newData.size()), m_bytesToSkip);
+            newData.remove(0, skipNow);
+            m_bytesToSkip -= skipNow;
+        }
         if (!newData.isEmpty()) {
             emit DataReceived(newData);
         }
@@ -565,9 +617,6 @@ void NetworkStreamer::UpdatePlaybackPosition(double currentSeconds) {
 }
 
 void NetworkStreamer::PauseDownload() {
-    if (m_streamType == StreamType::DirectHttp) {
-        return;
-    }
     if (!m_isPaused) {
         m_isPaused = true;
         Logger::Log(LogLevel::INFO, "Buffer window limit reached (downloaded=" +
@@ -626,6 +675,9 @@ void NetworkStreamer::SeekTo(double targetSeconds) {
             request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
 
             m_reply = m_manager->get(request);
+            connect(m_reply, &QNetworkReply::sslErrors, this, [this](const QList<QSslError>&) {
+                if (m_reply) m_reply->ignoreSslErrors();
+            });
             m_reply->setReadBufferSize(512 * 1024);
             connect(m_reply, &QNetworkReply::readyRead, this, &NetworkStreamer::OnReadyRead);
             connect(m_reply, &QNetworkReply::finished, this, &NetworkStreamer::OnChunkFinished);

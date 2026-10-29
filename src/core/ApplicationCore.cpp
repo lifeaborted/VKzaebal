@@ -4,6 +4,7 @@
 #include <QTimer>
 #include <QNetworkAccessManager>
 #include <QNetworkDiskCache>
+#include <QSslError>
 #include <QThreadPool>
 #include <iostream>
 #include <unordered_set>
@@ -70,6 +71,14 @@ bool ApplicationCore::Initialize() {
 
     // 1. Единый сетевой пул соединений QNetworkAccessManager
     m_networkManager = std::make_unique<QNetworkAccessManager>(this);
+    connect(m_networkManager.get(), &QNetworkAccessManager::sslErrors, this, [](QNetworkReply* reply, const QList<QSslError>& errors) {
+        for (const auto& err : errors) {
+            Logger::Log(LogLevel::WARNING, "NetworkManager SSL Warning: " + err.errorString().toStdString());
+        }
+        if (reply) {
+            reply->ignoreSslErrors();
+        }
+    });
 
     // Подключение дискового HTTP-кэша (OPT-NET-04)
     auto diskCache = new QNetworkDiskCache(this);
@@ -105,7 +114,7 @@ bool ApplicationCore::Initialize() {
     m_streamer = std::make_unique<NetworkStreamer>(this, m_networkManager.get());
 
     // 3. DI в контроллеры
-    m_playbackCtrl = std::make_unique<PlaybackController>(*m_audio, *m_playlist, *m_streamer);
+    m_playbackCtrl = std::make_unique<PlaybackController>(*m_audio, *m_playlist, *m_streamer, m_networkManager.get());
     m_playbackCtrl->SetDownloader(m_downloader.get(), m_configService.get());
     m_router = std::make_unique<SourceRouter>(m_envVars, m_networkManager.get(), this);
 
@@ -151,7 +160,8 @@ void ApplicationCore::WireConnections() {
     // Сеть -> Аудио
     connect(m_streamer.get(), &NetworkStreamer::DataReceived, this, [this](const QByteArray& data) {
         m_audio->PushNetworkData(reinterpret_cast<const uint8_t*>(data.constData()), data.size());
-        if (m_audio->GetNetworkBufferSize() >= 8 * 1024 * 1024) {
+        if (m_audio->GetNetworkBufferSize() >= 2 * 1024 * 1024) {
+            m_audio->SetBufferPaused(true);
             m_streamer->PauseDownload();
         }
     });
@@ -172,6 +182,9 @@ void ApplicationCore::WireConnections() {
         QMetaObject::invokeMethod(QCoreApplication::instance(), [this, targetSeconds]() {
             m_streamer->SeekTo(targetSeconds);
         }, Qt::QueuedConnection);
+    };
+    m_audio->OnBufferLowWatermark = [this]() {
+        m_streamer->ResumeDownload();
     };
     m_audio->OnTrackFinished = [this]() { m_playbackCtrl->HandleTrackFinished(); };
     m_audio->OnTrackNearEnd = [this]() { m_playbackCtrl->HandleTrackNearEnd(); };

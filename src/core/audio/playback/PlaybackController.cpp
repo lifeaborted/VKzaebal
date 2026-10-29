@@ -13,14 +13,31 @@
 #include <QPointer>
 #include <QCoreApplication>
 #include <QSettings>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QSslError>
 
-PlaybackController::PlaybackController(IAudioEngine& audio, PlaylistManager& playlist, NetworkStreamer& streamer, QObject* parent)
-    : QObject(parent), m_audio(audio), m_playlist(playlist), m_streamer(streamer) {
+PlaybackController::PlaybackController(IAudioEngine& audio, PlaylistManager& playlist, NetworkStreamer& streamer, QNetworkAccessManager* nam, QObject* parent)
+    : QObject(parent), m_audio(audio), m_playlist(playlist), m_streamer(streamer), m_nam(nam) {
+    if (!m_nam) {
+        m_nam = new QNetworkAccessManager(this);
+    }
     m_debounceTimer = new QTimer(this);
     m_debounceTimer->setSingleShot(true);
     connect(m_debounceTimer, &QTimer::timeout, this, [this]() {
         ExecuteAttemptPlay(m_pendingTrack, 1, m_pendingGen);
     });
+
+    connect(&m_streamer, &NetworkStreamer::DataReceived, this, [this](const QByteArray& data) {
+        if (m_currentStreamBuffer.size() < 6 * 1024 * 1024) {
+            m_currentStreamBuffer.append(data);
+        }
+    });
+}
+
+PlaybackController::~PlaybackController() {
+    CancelPreload();
 }
 
 void PlaybackController::SetCurrentProvider(IAudioProvider* provider) {
@@ -52,6 +69,7 @@ void PlaybackController::ClearState() {
     }
     m_playbackGeneration.fetch_add(1, std::memory_order_relaxed);
     CancelProviderFetch();
+    CancelPreload();
     m_streamer.StopDownload();
     m_audio.ClearBuffers(false, 0);
     m_audio.Pause();
@@ -67,6 +85,7 @@ void PlaybackController::CancelPlaybackAndRetries() {
     }
     m_playbackGeneration.fetch_add(1, std::memory_order_relaxed);
     CancelProviderFetch();
+    CancelPreload();
     m_streamer.StopDownload();
     m_audio.Pause();
     m_audio.ClearBuffers(false, 0);
@@ -78,20 +97,125 @@ void PlaybackController::HandleTrackFinished() {
     m_playlist.Next();
 }
 
+void PlaybackController::StartPreload(const Track& track, const std::string& url) {
+    if (url.empty()) return;
+    if (m_preloadReply) {
+        CancelPreload();
+    }
+    m_preloadedAudioChunk.clear();
+    m_preloadUrl = url;
+    m_preloadedTrack = track;
+
+    // Direct HTTP streams only (HLS streams are fetched in segments via NetworkStreamer)
+    if (url.find(".m3u8") != std::string::npos) {
+        Logger::Log(LogLevel::INFO, "PlaybackController: Next track is HLS (.m3u8), pre-buffering URL only.");
+        return;
+    }
+
+    if (!m_nam) return;
+
+    QUrl qurl(QString::fromStdString(url));
+    QNetworkRequest request(qurl);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    static constexpr qint64 TARGET_PRELOAD_BYTES = 192 * 1024; // 196608 bytes (~6-8 sec audio)
+    request.setRawHeader("Range", QString("bytes=0-%1").arg(TARGET_PRELOAD_BYTES - 1).toUtf8());
+
+    m_preloadReply = m_nam->get(request);
+    connect(m_preloadReply, &QNetworkReply::sslErrors, this, [this](const QList<QSslError>&) {
+        if (m_preloadReply) m_preloadReply->ignoreSslErrors();
+    });
+
+    connect(m_preloadReply, &QNetworkReply::readyRead, this, [this]() {
+        if (!m_preloadReply) return;
+        QByteArray data = m_preloadReply->readAll();
+        if (!data.isEmpty()) {
+            m_preloadedAudioChunk.append(data);
+        }
+        if (m_preloadedAudioChunk.size() >= TARGET_PRELOAD_BYTES) {
+            if (m_preloadedAudioChunk.size() > TARGET_PRELOAD_BYTES) {
+                m_preloadedAudioChunk.truncate(TARGET_PRELOAD_BYTES);
+            }
+            Logger::Log(LogLevel::INFO, "PlaybackController: Pre-buffered " +
+                        std::to_string(m_preloadedAudioChunk.size()) + " bytes for upcoming track (" +
+                        m_preloadedTrack.title + ")");
+            if (m_preloadReply) {
+                m_preloadReply->disconnect();
+                m_preloadReply->abort();
+                m_preloadReply->deleteLater();
+                m_preloadReply = nullptr;
+            }
+        }
+    });
+
+    connect(m_preloadReply, &QNetworkReply::finished, this, [this]() {
+        if (!m_preloadReply) return;
+        if (m_preloadReply->error() != QNetworkReply::NoError &&
+            m_preloadReply->error() != QNetworkReply::OperationCanceledError) {
+            Logger::Log(LogLevel::WARNING, "PlaybackController: Preload request error: " +
+                        m_preloadReply->errorString().toStdString());
+        } else {
+            Logger::Log(LogLevel::INFO, "PlaybackController: Preload completed with " +
+                        std::to_string(m_preloadedAudioChunk.size()) + " bytes.");
+        }
+        if (m_preloadReply) {
+            m_preloadReply->deleteLater();
+            m_preloadReply = nullptr;
+        }
+    });
+}
+
+void PlaybackController::CancelPreload() {
+    if (m_preloadReply) {
+        m_preloadReply->disconnect();
+        m_preloadReply->abort();
+        m_preloadReply->deleteLater();
+        m_preloadReply = nullptr;
+    }
+    m_preloadedAudioChunk.clear();
+    m_preloadUrl.clear();
+}
+
 void PlaybackController::HandleTrackNearEnd() {
     Track nextTrack = m_playlist.PeekNextTrack();
     if (nextTrack.id.empty()) return;
 
+    if (m_preloadedTrack.id == nextTrack.id && (!m_cachedNextUrl.empty() || m_preloadReply != nullptr || !m_preloadedAudioChunk.isEmpty())) {
+        return;
+    }
+
+    QString localPath = PathManager::GetDownloadFilePath(nextTrack.GetSafeFilename(), "mp3");
+    if (!QFile::exists(localPath)) {
+        localPath = PathManager::GetDownloadFilePath(nextTrack.GetSafeFilename(), "aac");
+    }
+    if (!QFile::exists(localPath)) {
+        localPath = PathManager::GetAudioCacheDir() + "/" + QString::fromStdString(nextTrack.GetSafeFilename()) + ".mp3";
+    }
+    if (!QFile::exists(localPath)) {
+        localPath = PathManager::GetAudioCacheDir() + "/" + QString::fromStdString(nextTrack.GetSafeFilename()) + ".aac";
+    }
+    if (QFile::exists(localPath)) {
+        CancelPreload();
+        m_cachedNextUrl.clear();
+        m_preloadedTrack = nextTrack;
+        Logger::Log(LogLevel::INFO, "PlaybackController: Next track is local file -> " + nextTrack.title);
+        return;
+    }
+
     IAudioProvider* provider = (m_providerResolver && !nextTrack.source.empty()) ? m_providerResolver(nextTrack.source) : m_currentProvider;
     if (!provider) return;
+
+    CancelPreload();
+    m_cachedNextUrl.clear();
+    m_preloadedTrack = nextTrack;
 
     QPointer<PlaybackController> safeThis(this);
     provider->FetchTrackUrl(nextTrack.id, [safeThis, nextTrack](const std::string& freshUrl, bool isNetworkError) {
         if (!safeThis) return;
+        if (safeThis->m_preloadedTrack.id != nextTrack.id) return;
         if (!isNetworkError && !freshUrl.empty()) {
             safeThis->m_cachedNextUrl = freshUrl;
-            safeThis->m_preloadedTrack = nextTrack;
             Logger::Log(LogLevel::INFO, "PlaybackController: Next track URL pre-fetched successfully from " + nextTrack.source);
+            safeThis->StartPreload(nextTrack, freshUrl);
         }
     });
 }
@@ -111,6 +235,12 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
             m_savedPosition = 0.0;
             m_savedPositionTrackId = "";
         }
+
+        if (!m_preloadedTrack.id.empty() && m_preloadedTrack.id != track.id) {
+            CancelPreload();
+            m_cachedNextUrl.clear();
+            m_preloadedTrack = Track();
+        }
     }
 
     QString localPath = PathManager::GetDownloadFilePath(track.GetSafeFilename(), "mp3");
@@ -125,9 +255,35 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
     }
     bool isDownloaded = QFile::exists(localPath);
 
+    // 0. RAM-кэш предыдущего трека i-1 (мгновенный возврат без сетевых запросов)
+    if (attempt == 1 && !m_prevTrack.id.empty() && track.id == m_prevTrack.id && !m_prevTrackData.isEmpty()) {
+        CancelProviderFetch();
+        CancelPreload();
+        m_skipCount = 0;
+        m_currentPlayingTrack = track;
+        m_streamer.StopDownload();
+        bool shouldCrossfade = m_crossfadeEnabled && m_audio.IsPlaying();
+        m_audio.ClearBuffers(shouldCrossfade, track.duration);
+        m_audio.PushNetworkData(reinterpret_cast<const uint8_t*>(m_prevTrackData.constData()), m_prevTrackData.size());
+        m_audio.SetNetworkStreamFinished();
+        m_audio.Resume();
+        HandleTrackNearEnd();
+        return;
+    }
+
+    // Сохраняем текущий скачанный поток в качестве трека i-1 перед переключением
+    if (!m_currentStreamTrack.id.empty() && !m_currentStreamBuffer.isEmpty()) {
+        m_prevTrack = m_currentStreamTrack;
+        m_prevTrackData = std::move(m_currentStreamBuffer);
+        m_currentStreamBuffer.clear();
+    }
+    m_currentStreamTrack = track;
+    m_currentStreamBuffer.clear();
+
     // 1. Локальный трек (скачан на диск) - играть немедленно без дебаунса
     if (isDownloaded) {
         CancelProviderFetch();
+        CancelPreload();
         m_skipCount = 0;
         m_streamer.StopDownload();
         bool shouldCrossfade = m_crossfadeEnabled && m_audio.IsPlaying();
@@ -139,19 +295,28 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
             }
 
             if (m_startPaused) { m_audio.Pause(); m_startPaused = false; }
+            HandleTrackNearEnd(); // Предзагружаем URL следующего трека сразу же
         } else {
             m_playlist.Next();
         }
         return;
     }
 
-    // 2. Предзагруженный сетевой URL - играть немедленно без дебаунса
-    if (attempt == 1 && !m_cachedNextUrl.empty() && m_preloadedTrack.id == track.id) {
+    // 2. Предзагруженный сетевой URL / чанк - играть немедленно без дебаунса
+    if (attempt == 1 && (!m_cachedNextUrl.empty() || !m_preloadUrl.empty()) && m_preloadedTrack.id == track.id) {
         CancelProviderFetch();
-        std::string urlToPlay = m_cachedNextUrl;
-        m_cachedNextUrl = "";
+        std::string urlToPlay = !m_cachedNextUrl.empty() ? m_cachedNextUrl : m_preloadUrl;
+        m_cachedNextUrl.clear();
+        m_preloadUrl.clear();
         m_preloadedTrack = Track();
         m_skipCount = 0;
+
+        if (m_preloadReply) {
+            m_preloadReply->disconnect();
+            m_preloadReply->abort();
+            m_preloadReply->deleteLater();
+            m_preloadReply = nullptr;
+        }
 
         m_currentPlayingTrack = track;
         m_currentPlayingUrl = urlToPlay;
@@ -160,8 +325,20 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
         bool shouldCrossfade = m_crossfadeEnabled && m_audio.IsPlaying();
         m_audio.ClearBuffers(shouldCrossfade, track.duration);
         m_streamer.SetTrackDuration(track.duration);
-        m_streamer.StartDownload(urlToPlay);
-        m_audio.Resume();
+
+        if (!m_preloadedAudioChunk.isEmpty()) {
+            qint64 chunkSize = m_preloadedAudioChunk.size();
+            Logger::Log(LogLevel::INFO, "PlaybackController: Instant play using pre-buffered audio chunk (" +
+                        std::to_string(chunkSize) + " bytes)");
+            m_audio.PushNetworkData(reinterpret_cast<const uint8_t*>(m_preloadedAudioChunk.constData()), chunkSize);
+            m_currentStreamBuffer.append(m_preloadedAudioChunk);
+            m_preloadedAudioChunk.clear();
+            m_audio.Resume();
+            m_streamer.StartDownloadWithOffset(urlToPlay, chunkSize);
+        } else {
+            m_streamer.StartDownload(urlToPlay);
+            m_audio.Resume();
+        }
 
         if (m_savedPosition > 0.0 && m_savedPositionTrackId == track.id) {
             m_audio.SetPositionSeconds(m_savedPosition);
@@ -170,6 +347,7 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
         }
 
         if (m_startPaused) { m_audio.Pause(); m_startPaused = false; }
+        HandleTrackNearEnd(); // Предзагружаем URL следующего трека сразу же
         return;
     }
 
@@ -247,6 +425,7 @@ void PlaybackController::ExecuteAttemptPlay(const Track& track, int attempt, int
                 safeThis->m_audio.Pause();
                 safeThis->m_startPaused = false;
             }
+            safeThis->HandleTrackNearEnd(); // Предзагружаем URL следующего трека сразу после старта!
             return;
         }
 

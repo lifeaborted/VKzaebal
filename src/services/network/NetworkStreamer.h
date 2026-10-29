@@ -38,6 +38,7 @@ public:
     ~NetworkStreamer();
 
     void StartDownload(const std::string& url);
+    void StartDownloadWithOffset(const std::string& url, qint64 startByteOffset);
     void StopDownload();
     void SeekTo(double targetSeconds);
     
@@ -78,6 +79,7 @@ private:
     qint64 m_totalFileSize = 0;
     int m_trackDurationSec = 0;
     qint64 m_downloadedBytes = 0;
+    qint64 m_bytesToSkip = 0;
     double m_seekStartSec = 0.0;
 
     // --- ПЕРЕМЕННЫЕ ДЛЯ HLS ---
