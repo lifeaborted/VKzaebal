@@ -1,6 +1,7 @@
 #include "CoverCacheService.h"
 #include "utils/path/PathManager.h"
 #include "utils/logger/Logger.h"
+#include "services/config/ConfigurationService.h"
 
 #include <QNetworkAccessManager>
 #include <QNetworkRequest>
@@ -37,6 +38,11 @@ QString CoverCacheService::GetDiskPath(const QString& remoteUrl, bool isThumbnai
 
 QString CoverCacheService::GetCoverPath(const QString& remoteUrl, bool isThumbnail) {
     if (remoteUrl.isEmpty()) {
+        ConfigurationService config;
+        QString customCover = config.GetCustomDefaultCoverPath();
+        if (!customCover.isEmpty() && QFile::exists(customCover)) {
+            return customCover;
+        }
         return QString();
     }
     QString diskPath = GetDiskPath(remoteUrl, isThumbnail);
@@ -49,6 +55,11 @@ QString CoverCacheService::GetCoverPath(const QString& remoteUrl, bool isThumbna
 
 QString CoverCacheService::GetCoverUrl(const QString& remoteUrl, bool isThumbnail) {
     if (remoteUrl.isEmpty()) {
+        ConfigurationService config;
+        QString customCover = config.GetCustomDefaultCoverPath();
+        if (!customCover.isEmpty() && QFile::exists(customCover)) {
+            return QUrl::fromLocalFile(customCover).toString();
+        }
         return QString();
     }
     if (remoteUrl.startsWith("file:") || remoteUrl.startsWith("qrc:")) {

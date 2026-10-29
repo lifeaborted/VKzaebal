@@ -2186,6 +2186,155 @@ ApplicationWindow {
                         }
                     }
 
+                    // Обложка по умолчанию
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: defaultCoverCol.implicitHeight + 24
+                        radius: 12
+                        color: window.colBgSurfaceElevated
+                        border.color: window.colBorderShell
+
+                        ColumnLayout {
+                            id: defaultCoverCol
+                            anchors.fill: parent
+                            anchors.margins: 12
+                            spacing: 12
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+
+                                Text {
+                                    text: "Обложка по умолчанию"
+                                    font.pixelSize: 13
+                                    font.bold: true
+                                    color: window.colTextPrimary
+                                }
+
+                                Text {
+                                    text: "Используется для треков без обложки"
+                                    font.pixelSize: 11
+                                    color: window.colTextSecondary
+                                    wrapMode: Text.Wrap
+                                    Layout.fillWidth: true
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 12
+
+                                // 44x44 preview thumbnail with rounded corners
+                                Rectangle {
+                                    width: 44
+                                    height: 44
+                                    radius: 8
+                                    color: window.colBgHighlight
+                                    border.color: window.colBorderInner
+                                    clip: true
+
+                                    Image {
+                                        anchors.fill: parent
+                                        source: (player && player.customDefaultCoverUrl) ? player.customDefaultCoverUrl : ""
+                                        fillMode: Image.PreserveAspectCrop
+                                        cache: false
+                                        visible: (player && player.customDefaultCoverUrl !== "") && status === Image.Ready
+                                    }
+
+                                    ArgonIcon {
+                                        anchors.centerIn: parent
+                                        name: "disc"
+                                        size: 22
+                                        color: window.colTextSecondary
+                                        visible: !(player && player.customDefaultCoverUrl !== "")
+                                    }
+                                }
+
+                                // Button "Выбрать изображение"
+                                Rectangle {
+                                    height: 38
+                                    implicitWidth: btnPickRow.implicitWidth + 24
+                                    radius: 8
+                                    color: btnPickMa.pressed ? Qt.darker(window.colAccentGreen, 1.15) : window.colAccentGreen
+
+                                    RowLayout {
+                                        id: btnPickRow
+                                        anchors.centerIn: parent
+                                        spacing: 6
+
+                                        ArgonIcon {
+                                            name: "image"
+                                            size: 15
+                                            color: "#000000"
+                                        }
+
+                                        Text {
+                                            text: "Выбрать изображение"
+                                            font.pixelSize: 12
+                                            font.bold: true
+                                            color: "#000000"
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: btnPickMa
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (player) {
+                                                player.triggerHaptic()
+                                                player.pickCustomDefaultCover()
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Button "Сбросить"
+                                Rectangle {
+                                    height: 38
+                                    implicitWidth: btnResetRow.implicitWidth + 20
+                                    radius: 8
+                                    color: btnResetMa.pressed ? window.colBgHighlight : "transparent"
+                                    border.color: window.colBorderShell
+                                    visible: player ? (player.customDefaultCoverUrl !== "") : false
+
+                                    RowLayout {
+                                        id: btnResetRow
+                                        anchors.centerIn: parent
+                                        spacing: 6
+
+                                        ArgonIcon {
+                                            name: "trash"
+                                            size: 14
+                                            color: window.colTextSecondary
+                                        }
+
+                                        Text {
+                                            text: "Сбросить"
+                                            font.pixelSize: 12
+                                            font.bold: true
+                                            color: window.colTextSecondary
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: btnResetMa
+                                        anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (player) {
+                                                player.triggerHaptic()
+                                                player.resetCustomDefaultCover()
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Item { Layout.fillWidth: true }
+                            }
+                        }
+                    }
+
                     // Секция 3: Воспроизведение и Аудио
                     Text {
                         text: "Воспроизведение и Аудио"

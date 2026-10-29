@@ -46,6 +46,8 @@
 #include <QSettings>
 #include <QUrl>
 #include <QPointer>
+#include <QFileDialog>
+#include <QImage>
 
 #if defined(Q_OS_ANDROID)
 #include <QJniObject>
@@ -1916,6 +1918,127 @@ void AndroidPlayerBridge::resetShazam() {
 
 QString AndroidPlayerBridge::getCoverUrl(const QString& remoteUrl, bool isThumbnail) {
     return services::cache::CoverCacheService::Instance().GetCoverUrl(remoteUrl, isThumbnail);
+}
+
+// -----------------------------------------------------------------------------
+// Пользовательская обложка по умолчанию (Custom Default Cover)
+// -----------------------------------------------------------------------------
+QString AndroidPlayerBridge::customDefaultCoverUrl() const {
+    QString path;
+    if (m_core.GetConfigService()) {
+        path = m_core.GetConfigService()->GetCustomDefaultCoverPath();
+    } else {
+        ConfigurationService config;
+        path = config.GetCustomDefaultCoverPath();
+    }
+    if (!path.isEmpty() && QFile::exists(path)) {
+        return QUrl::fromLocalFile(path).toString();
+    }
+    return QString();
+}
+
+void AndroidPlayerBridge::pickCustomDefaultCover() {
+    QString selectedFile = QFileDialog::getOpenFileName(
+        nullptr,
+        QString::fromUtf8("Выберите обложку"),
+        QString(),
+        QStringLiteral("Images (*.png *.jpg *.jpeg *.webp)")
+    );
+
+    if (selectedFile.isEmpty()) {
+        return;
+    }
+
+    QImage img;
+    if (selectedFile.startsWith("content://")) {
+        QFile file(selectedFile);
+        if (file.open(QIODevice::ReadOnly)) {
+            img.loadFromData(file.readAll());
+        }
+    } else {
+        QString localPath = selectedFile;
+        if (localPath.startsWith("file://")) {
+            localPath = QUrl(localPath).toLocalFile();
+        }
+        img.load(localPath);
+    }
+
+    if (img.isNull()) {
+        Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Failed to load selected image: " + selectedFile.toStdString());
+        return;
+    }
+
+    QImage scaled = img.scaled(512, 512, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    QString destDir = PathManager::GetCacheDir();
+    QDir().mkpath(destDir);
+    QString destPath = destDir + "/default_cover.png";
+
+    if (scaled.save(destPath, "PNG")) {
+        if (m_core.GetConfigService()) {
+            m_core.GetConfigService()->SetCustomDefaultCoverPath(destPath);
+        } else {
+            ConfigurationService config;
+            config.SetCustomDefaultCoverPath(destPath);
+        }
+        emit customDefaultCoverChanged();
+
+        if (m_currentRemoteCoverUrl.isEmpty()) {
+            m_currentCoverUrl = QUrl::fromLocalFile(destPath).toString();
+            emit currentTrackChanged();
+            updateMediaNotification();
+        }
+
+        if (m_trackModel.rowCount() > 0) {
+            emit m_trackModel.dataChanged(
+                m_trackModel.index(0),
+                m_trackModel.index(m_trackModel.rowCount() - 1),
+                {TrackListModel::CoverUrlRole, TrackListModel::ThumbnailUrlRole}
+            );
+        }
+
+        Logger::Log(LogLevel::INFO, "AndroidPlayerBridge: Custom default cover updated: " + destPath.toStdString());
+    } else {
+        Logger::Log(LogLevel::ERROR, "AndroidPlayerBridge: Failed to save custom default cover to: " + destPath.toStdString());
+    }
+}
+
+void AndroidPlayerBridge::resetCustomDefaultCover() {
+    QString path;
+    if (m_core.GetConfigService()) {
+        path = m_core.GetConfigService()->GetCustomDefaultCoverPath();
+    } else {
+        ConfigurationService config;
+        path = config.GetCustomDefaultCoverPath();
+    }
+    if (path.isEmpty()) {
+        path = PathManager::GetCacheDir() + "/default_cover.png";
+    }
+    if (QFile::exists(path)) {
+        QFile::remove(path);
+    }
+    if (m_core.GetConfigService()) {
+        m_core.GetConfigService()->SetCustomDefaultCoverPath("");
+    } else {
+        ConfigurationService config;
+        config.SetCustomDefaultCoverPath("");
+    }
+    emit customDefaultCoverChanged();
+
+    if (m_currentRemoteCoverUrl.isEmpty()) {
+        m_currentCoverUrl = "";
+        emit currentTrackChanged();
+        updateMediaNotification();
+    }
+
+    if (m_trackModel.rowCount() > 0) {
+        emit m_trackModel.dataChanged(
+            m_trackModel.index(0),
+            m_trackModel.index(m_trackModel.rowCount() - 1),
+            {TrackListModel::CoverUrlRole, TrackListModel::ThumbnailUrlRole}
+        );
+    }
+
+    Logger::Log(LogLevel::INFO, "AndroidPlayerBridge: Custom default cover reset");
 }
 
 // -----------------------------------------------------------------------------

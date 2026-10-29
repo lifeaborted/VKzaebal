@@ -113,6 +113,9 @@ class AndroidPlayerBridge : public QObject {
     // Onboarding properties
     Q_PROPERTY(bool isOnboardingCompleted READ isOnboardingCompleted WRITE setOnboardingCompleted NOTIFY onboardingCompletedChanged)
 
+    // Custom Default Cover properties
+    Q_PROPERTY(QString customDefaultCoverUrl READ customDefaultCoverUrl NOTIFY customDefaultCoverChanged)
+
 public:
     explicit AndroidPlayerBridge(ApplicationCore& core, TrackListModel& trackModel, QObject* parent = nullptr);
     ~AndroidPlayerBridge() override;
@@ -336,6 +339,11 @@ public slots:
     // Cover Cache
     Q_INVOKABLE QString getCoverUrl(const QString& remoteUrl, bool isThumbnail = false);
 
+    // Custom Default Cover
+    QString customDefaultCoverUrl() const;
+    Q_INVOKABLE void pickCustomDefaultCover();
+    Q_INVOKABLE void resetCustomDefaultCover();
+
     // Audio Becoming Noisy Receiver (Auto-pause on headphone disconnect)
     Q_INVOKABLE void registerNoisyReceiver();
     Q_INVOKABLE void unregisterNoisyReceiver();
@@ -396,6 +404,7 @@ signals:
     void sourceReactiveAccentChanged(bool enabled);
     void sourceAuthChanged();
     void onboardingCompletedChanged(bool completed);
+    void customDefaultCoverChanged();
 
 private slots:
     void pollAudioState();

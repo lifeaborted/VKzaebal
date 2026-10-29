@@ -361,4 +361,15 @@ void ConfigurationService::SetOnboardingCompleted(bool completed) {
     settings.sync();
 }
 
+QString ConfigurationService::GetCustomDefaultCoverPath() const {
+    QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
+    return settings.value("UI/CustomDefaultCoverPath", "").toString();
+}
+
+void ConfigurationService::SetCustomDefaultCoverPath(const QString& path) {
+    QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
+    settings.setValue("UI/CustomDefaultCoverPath", path);
+    settings.sync();
+}
+
 

@@ -78,5 +78,8 @@ public:
 
     bool GetOnboardingCompleted() const;
     void SetOnboardingCompleted(bool completed);
+
+    QString GetCustomDefaultCoverPath() const;
+    void SetCustomDefaultCoverPath(const QString& path);
 };
 
