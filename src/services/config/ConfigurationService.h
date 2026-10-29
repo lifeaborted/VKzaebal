@@ -75,5 +75,8 @@ public:
 
     bool GetSourceReactiveAccentEnabled() const;
     void SetSourceReactiveAccentEnabled(bool enabled);
+
+    bool GetOnboardingCompleted() const;
+    void SetOnboardingCompleted(bool completed);
 };
 

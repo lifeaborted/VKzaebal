@@ -110,6 +110,9 @@ class AndroidPlayerBridge : public QObject {
     Q_PROPERTY(bool isYouTubeAuthorized READ isYouTubeAuthorized NOTIFY sourceAuthChanged)
     Q_PROPERTY(bool isSpotifyAuthorized READ isSpotifyAuthorized NOTIFY sourceAuthChanged)
 
+    // Onboarding properties
+    Q_PROPERTY(bool isOnboardingCompleted READ isOnboardingCompleted WRITE setOnboardingCompleted NOTIFY onboardingCompletedChanged)
+
 public:
     explicit AndroidPlayerBridge(ApplicationCore& core, TrackListModel& trackModel, QObject* parent = nullptr);
     ~AndroidPlayerBridge() override;
@@ -123,6 +126,11 @@ public:
     Q_INVOKABLE bool isSourceReactiveAccent() const;
     Q_INVOKABLE void setSourceReactiveAccent(bool enabled);
     Q_INVOKABLE QString getSourceColor(const QString& source) const;
+
+    // Onboarding
+    Q_INVOKABLE bool isOnboardingCompleted() const;
+    Q_INVOKABLE void setOnboardingCompleted(bool completed);
+    Q_INVOKABLE void completeOnboarding();
 
     bool isVkAuthorized() const { return m_isVkAuthorized; }
     bool isSoundCloudAuthorized() const { return m_isSoundCloudAuthorized; }
@@ -387,6 +395,7 @@ signals:
     void themeChanged();
     void sourceReactiveAccentChanged(bool enabled);
     void sourceAuthChanged();
+    void onboardingCompletedChanged(bool completed);
 
 private slots:
     void pollAudioState();
@@ -399,6 +408,7 @@ private:
     int m_repeatModeCached{1};
     QString m_currentLyrics{""};
     bool m_isHapticEnabled{true};
+    bool m_isOnboardingCompleted{false};
 
     ApplicationCore& m_core;
     TrackListModel& m_trackModel;

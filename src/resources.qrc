@@ -18,6 +18,7 @@
         <file>ui/android/qml/QueueSheet.qml</file>
         <file>ui/android/qml/NetworkPlaylistModal.qml</file>
         <file>ui/android/qml/ColorPickerSheet.qml</file>
+        <file>ui/android/qml/OnboardingScreen.qml</file>
         <file>ui/android/assets/icons/services/vk.png</file>
         <file>ui/android/assets/icons/services/vk.svg</file>
         <file>ui/android/assets/icons/services/soundcloud.png</file>

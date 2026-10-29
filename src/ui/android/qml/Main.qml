@@ -22,6 +22,10 @@ ApplicationWindow {
     }
 
     function handleBackNavigation() {
+        if (onboardingScreen.visible && onboardingScreen.opacity > 0) {
+            player.completeOnboarding()
+            return
+        }
         if (colorPickerSheet.visible) {
             colorPickerSheet.close()
             return
@@ -3756,6 +3760,22 @@ ApplicationWindow {
 
     LogsDialog {
         id: logsDialog
+    }
+
+    OnboardingScreen {
+        id: onboardingScreen
+        anchors.fill: parent
+        z: 150
+        visible: opacity > 0
+        opacity: (player && !player.isOnboardingCompleted) ? 1.0 : 0.0
+
+        Behavior on opacity {
+            NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
+        }
+
+        onAuthRequested: function(service) {
+            authDialog.openForService(service)
+        }
     }
 
     Connections {

@@ -27,6 +27,7 @@ void ConfigurationService::EnsureDefaultConfig() {
         settings.setValue("Playback/SeekStepSeconds", 5);
         settings.setValue("UI/HapticFeedbackEnabled", true);
         settings.setValue("UI/SourceReactiveAccentEnabled", false);
+        settings.setValue("UI/OnboardingCompleted", false);
         settings.sync();
     } else {
         if (!settings.contains("Session/Volume")) {
@@ -61,6 +62,9 @@ void ConfigurationService::EnsureDefaultConfig() {
         }
         if (!settings.contains("UI/SourceReactiveAccentEnabled")) {
             settings.setValue("UI/SourceReactiveAccentEnabled", false);
+        }
+        if (!settings.contains("UI/OnboardingCompleted")) {
+            settings.setValue("UI/OnboardingCompleted", false);
         }
         if (settings.contains("Session/Position")) {
             settings.remove("Session/Position");
@@ -343,6 +347,17 @@ bool ConfigurationService::GetSourceReactiveAccentEnabled() const {
 void ConfigurationService::SetSourceReactiveAccentEnabled(bool enabled) {
     QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
     settings.setValue("UI/SourceReactiveAccentEnabled", enabled);
+    settings.sync();
+}
+
+bool ConfigurationService::GetOnboardingCompleted() const {
+    QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
+    return settings.value("UI/OnboardingCompleted", false).toBool();
+}
+
+void ConfigurationService::SetOnboardingCompleted(bool completed) {
+    QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
+    settings.setValue("UI/OnboardingCompleted", completed);
     settings.sync();
 }
 

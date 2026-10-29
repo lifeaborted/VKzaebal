@@ -78,6 +78,7 @@ AndroidPlayerBridge::AndroidPlayerBridge(ApplicationCore& core, TrackListModel& 
         m_core.GetAudio().SetCrossfadeDurationMs(m_core.GetConfigService()->GetCrossfadeDurationMs());
         m_core.GetPlaybackCtrl().SetCrossfadeEnabled(m_core.GetConfigService()->GetCrossfadeEnabled());
         m_isHapticEnabled = m_core.GetConfigService()->GetHapticFeedbackEnabled();
+        m_isOnboardingCompleted = m_core.GetConfigService()->GetOnboardingCompleted();
         std::string savedSrc = m_core.GetConfigService()->GetActiveSource();
         if (!savedSrc.empty()) {
             m_currentSource = QString::fromStdString(savedSrc);
@@ -1532,6 +1533,24 @@ void AndroidPlayerBridge::setHapticEnabled(bool enabled) {
     }
     Logger::Log(LogLevel::INFO, "AndroidPlayerBridge: setHapticEnabled -> " + std::string(enabled ? "ON" : "OFF"));
     emit hapticEnabledChanged(enabled);
+}
+
+bool AndroidPlayerBridge::isOnboardingCompleted() const {
+    return m_isOnboardingCompleted;
+}
+
+void AndroidPlayerBridge::setOnboardingCompleted(bool completed) {
+    if (m_isOnboardingCompleted == completed) return;
+    m_isOnboardingCompleted = completed;
+    if (m_core.GetConfigService()) {
+        m_core.GetConfigService()->SetOnboardingCompleted(completed);
+    }
+    Logger::Log(LogLevel::INFO, "AndroidPlayerBridge: setOnboardingCompleted -> " + std::string(completed ? "true" : "false"));
+    emit onboardingCompletedChanged(completed);
+}
+
+void AndroidPlayerBridge::completeOnboarding() {
+    setOnboardingCompleted(true);
 }
 
 void AndroidPlayerBridge::triggerHaptic(int type) {

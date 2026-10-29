@@ -15,6 +15,7 @@ Item {
         if (s.indexOf("YANDEX") !== -1 || s === "YA") return "qrc:/ui/android/assets/icons/services/yandex.png"
         if (s.indexOf("YOUTUBE") !== -1 || s === "YT") return "qrc:/ui/android/assets/icons/services/youtube.png"
         if (s.indexOf("OFFLINE") !== -1 || s === "DL" || s === "СКАЧАННЫЕ") return "qrc:/ui/android/assets/icons/services/offline.png"
+        if (s.indexOf("SPOTIFY") !== -1 || s === "SP") return ""
         return "qrc:/ui/android/assets/icons/services/all.png"
     }
 
@@ -39,6 +40,7 @@ Item {
             if (s.indexOf("SOUNDCLOUD") !== -1 || s === "SC") return "#FF5500"
             if (s.indexOf("YANDEX") !== -1 || s === "YA") return "#FC3F1D"
             if (s.indexOf("YOUTUBE") !== -1 || s === "YT") return "#FF0000"
+            if (s.indexOf("SPOTIFY") !== -1 || s === "SP") return "#1DB954"
             if (s.indexOf("OFFLINE") !== -1 || s === "DL" || s === "СКАЧАННЫЕ") return "#47B881"
             return "#5C5C66"
         }
@@ -51,6 +53,7 @@ Item {
                 if (s.indexOf("SOUNDCLOUD") !== -1 || s === "SC") return "SC"
                 if (s.indexOf("YANDEX") !== -1 || s === "YA") return "YA"
                 if (s.indexOf("YOUTUBE") !== -1 || s === "YT") return "YT"
+                if (s.indexOf("SPOTIFY") !== -1 || s === "SP") return "SP"
                 if (s.indexOf("OFFLINE") !== -1 || s === "DL" || s === "СКАЧАННЫЕ") return "DL"
                 return "ALL"
             }
