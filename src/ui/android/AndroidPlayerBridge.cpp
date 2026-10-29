@@ -621,6 +621,19 @@ void AndroidPlayerBridge::pause() {
     m_core.GetAudio().Pause();
 }
 
+void AndroidPlayerBridge::stop() {
+    Logger::Log(LogLevel::INFO, "AndroidPlayerBridge: Stop requested");
+    m_core.GetAudio().Pause();
+    m_core.GetAudio().SetPositionSeconds(0);
+    m_positionMs = 0;
+    emit positionChanged(0);
+    if (m_isPlaying) {
+        m_isPlaying = false;
+        emit isPlayingChanged(false);
+    }
+    dismissMediaNotification();
+}
+
 void AndroidPlayerBridge::togglePlay() {
     if (m_core.GetAudio().IsPlaying()) {
         m_core.GetAudio().Pause();

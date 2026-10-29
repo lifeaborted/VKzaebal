@@ -209,6 +209,7 @@ public slots:
     void setAudioCacheMaxMb(int mb);
     void play();
     void pause();
+    void stop();
     void togglePlay();
     void seek(qint64 positionMs);
     void setVolume(float v);

@@ -414,7 +414,7 @@ ApplicationWindow {
             anchors.top: headerBar.bottom
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.bottom: miniPlayerBar.top
+            anchors.bottom: (miniPlayerBar.visible && !miniPlayerBar.isDismissed) ? miniPlayerBar.top : bottomNavBar.top
             anchors.bottomMargin: 8
             clip: true
 
@@ -2782,6 +2782,73 @@ ApplicationWindow {
             border.color: window.colBorderShell
             z: 20
 
+            property real dragOffsetY: 0
+            property real animOpacity: 1.0
+            property bool isDismissed: false
+            property bool isDragging: false
+            property real startSceneY: 0
+            property real pressStartTime: 0
+
+            visible: !isDismissed
+            opacity: isDismissed ? 0.0 : animOpacity
+
+            transform: Translate {
+                y: miniPlayerBar.dragOffsetY
+            }
+
+            ParallelAnimation {
+                id: dismissAnim
+                running: false
+                NumberAnimation {
+                    target: miniPlayerBar
+                    property: "dragOffsetY"
+                    to: miniPlayerBar.height + 30
+                    duration: 220
+                    easing.type: Easing.OutQuad
+                }
+                NumberAnimation {
+                    target: miniPlayerBar
+                    property: "animOpacity"
+                    to: 0.0
+                    duration: 200
+                    easing.type: Easing.OutQuad
+                }
+                onFinished: {
+                    if (player && typeof player.stop === "function") {
+                        player.stop()
+                    } else if (player) {
+                        player.pause()
+                    }
+                    miniPlayerBar.isDismissed = true
+                    miniPlayerBar.dragOffsetY = 0
+                    miniPlayerBar.animOpacity = 1.0
+                    miniPlayerBar.isDragging = false
+                }
+            }
+
+            ParallelAnimation {
+                id: bounceBackAnim
+                running: false
+                NumberAnimation {
+                    target: miniPlayerBar
+                    property: "dragOffsetY"
+                    to: 0
+                    duration: 240
+                    easing.type: Easing.OutBack
+                    easing.overshoot: 1.2
+                }
+                NumberAnimation {
+                    target: miniPlayerBar
+                    property: "animOpacity"
+                    to: 1.0
+                    duration: 180
+                    easing.type: Easing.OutQuad
+                }
+                onFinished: {
+                    miniPlayerBar.isDragging = false
+                }
+            }
+
             // Верхний тонкий прогресс-бар трека
             Rectangle {
                 anchors.top: parent.top
@@ -2869,21 +2936,6 @@ ApplicationWindow {
                         color: window.colTextSecondary
                         elide: Text.ElideRight
                         Layout.fillWidth: true
-
-                        MouseArea {
-                            anchors.fill: parent
-                            anchors.margins: -4
-                            z: 10
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                if (player.currentArtist !== "") {
-                                    player.searchSource = "All"
-                                    window.activateSearchTab(player.currentArtist)
-                                } else {
-                                    nowPlayingSheet.open()
-                                }
-                            }
-                        }
                     }
                 }
 
@@ -2968,11 +3020,84 @@ ApplicationWindow {
                 }
             }
 
-            // Клик по телу мини-плеера открывает полноэкранный плеер
+            // Жест свайпа вниз для закрытия плеера и тап для открытия NowPlayingSheet
             MouseArea {
+                id: miniPlayerGestureArea
                 anchors.fill: parent
-                anchors.rightMargin: 165 // Не блокирует кнопки управления мини-плеера
-                onClicked: nowPlayingSheet.open()
+                anchors.rightMargin: 175 // Не блокирует кнопки управления мини-плеера (Like, Prev, Play/Pause, Next)
+                preventStealing: true
+                cursorShape: Qt.PointingHandCursor
+
+                onPressed: function(mouse) {
+                    dismissAnim.stop()
+                    bounceBackAnim.stop()
+                    miniPlayerBar.startSceneY = mapToItem(null, mouse.x, mouse.y).y
+                    miniPlayerBar.pressStartTime = Date.now()
+                    miniPlayerBar.isDragging = false
+                }
+
+                onPositionChanged: function(mouse) {
+                    if (!pressed) return
+                    var currentSceneY = mapToItem(null, mouse.x, mouse.y).y
+                    var deltaY = currentSceneY - miniPlayerBar.startSceneY
+                    if (Math.abs(deltaY) > 5) {
+                        miniPlayerBar.isDragging = true
+                    }
+                    if (deltaY > 0) {
+                        // Плавное следование за пальцем
+                        miniPlayerBar.dragOffsetY = deltaY
+                        // Плавное затухание прозрачности при свайпе вниз
+                        miniPlayerBar.animOpacity = Math.max(0.2, 1.0 - (deltaY / (miniPlayerBar.height * 2.0)))
+                    } else {
+                        // Резиновое сопротивление при свайпе вверх
+                        miniPlayerBar.dragOffsetY = deltaY * 0.2
+                        miniPlayerBar.animOpacity = 1.0
+                    }
+                }
+
+                onReleased: function(mouse) {
+                    var currentSceneY = mapToItem(null, mouse.x, mouse.y).y
+                    var deltaY = currentSceneY - miniPlayerBar.startSceneY
+                    var duration = Date.now() - miniPlayerBar.pressStartTime
+                    var threshold = miniPlayerBar.height * 0.45
+
+                    if (miniPlayerBar.dragOffsetY > threshold) {
+                        dismissAnim.start()
+                    } else {
+                        bounceBackAnim.start()
+                        // Обычный клик/тап без значительного смещения
+                        if (!miniPlayerBar.isDragging && Math.abs(deltaY) < 10 && duration < 500) {
+                            nowPlayingSheet.open()
+                        }
+                    }
+                }
+
+                onCanceled: function() {
+                    var threshold = miniPlayerBar.height * 0.45
+                    if (miniPlayerBar.dragOffsetY > threshold) {
+                        dismissAnim.start()
+                    } else {
+                        bounceBackAnim.start()
+                    }
+                }
+            }
+        }
+
+        Connections {
+            target: player
+            function onIsPlayingChanged() {
+                if (player && player.isPlaying) {
+                    miniPlayerBar.isDismissed = false
+                    miniPlayerBar.dragOffsetY = 0
+                    miniPlayerBar.animOpacity = 1.0
+                }
+            }
+            function onCurrentTitleChanged() {
+                if (player && player.currentTitle !== "") {
+                    miniPlayerBar.isDismissed = false
+                    miniPlayerBar.dragOffsetY = 0
+                    miniPlayerBar.animOpacity = 1.0
+                }
             }
         }
 
@@ -3487,6 +3612,11 @@ ApplicationWindow {
     // -------------------------------------------------------------------------
     NowPlayingSheet {
         id: nowPlayingSheet
+        onOpened: {
+            miniPlayerBar.isDismissed = false
+            miniPlayerBar.dragOffsetY = 0
+            miniPlayerBar.animOpacity = 1.0
+        }
         onOpenEqualizer: {
             equalizerSheet.z = 5000
             equalizerSheet.open()
