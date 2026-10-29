@@ -717,14 +717,29 @@ void AndroidPlayerBridge::search(const QString& query) {
     m_isSearching = true;
     emit isSearchingChanged(true);
 
+    m_searchOffset = 0;
+    m_canLoadMore = false;
+    emit canLoadMoreChanged(false);
+    m_isLoadingMore = false;
+    emit isLoadingMoreChanged(false);
+
     m_activeTabIndex = 1; // Переключаемся на вкладку результатов поиска
     emit activeTabIndexChanged(1);
 
     std::string searchScope = m_searchSource.toStdString();
     if (searchScope.empty()) searchScope = "All";
 
+    m_activeSearchQuery = q.toStdString();
+    m_activeSearchScope = searchScope;
+
     QString sLower = m_searchSource.trimmed().toLower();
     if (sLower == "offline" || sLower == "скачанные" || sLower == "скачанное") {
+        m_canLoadMore = false;
+        emit canLoadMoreChanged(false);
+        m_isLoadingMore = false;
+        emit isLoadingMoreChanged(false);
+        m_activeSearchQuery.clear();
+        m_activeSearchScope.clear();
         SetStatus(QString("Локальный поиск в скачанном \"%1\"...").arg(q));
         auto allOffline = m_core.GetDbManager().LoadTracks("Offline");
         auto allLib = m_core.GetDbManager().LoadAllSourcesTracks();
@@ -827,14 +842,89 @@ void AndroidPlayerBridge::search(const QString& query) {
 
                         if (!error.empty() && combinedResults.empty()) {
                             safeThis->SetStatus(QString("Ошибка поиска: %1").arg(QString::fromStdString(error)));
+                            safeThis->m_canLoadMore = false;
+                            emit safeThis->canLoadMoreChanged(false);
                         } else {
                             safeThis->SetStatus(QString("Найдено: %1 в медиатеке, %2 в сети")
                                 .arg(libraryMatches.size())
                                 .arg(combinedResults.size() - libraryMatches.size()));
                             safeThis->m_trackModel.SetTracks(combinedResults);
+
+                            safeThis->m_canLoadMore = (onlineTracks.size() >= 50);
+                            emit safeThis->canLoadMoreChanged(safeThis->m_canLoadMore);
                         }
                     }, Qt::QueuedConnection);
                 });
+}
+
+void AndroidPlayerBridge::loadMoreSearchResults() {
+    if (!m_canLoadMore || m_isLoadingMore || m_activeSearchQuery.empty()) {
+        return;
+    }
+
+    m_isLoadingMore = true;
+    emit isLoadingMoreChanged(true);
+
+    int nextOffset = m_searchOffset + 50;
+    int gen = m_currentSearchGen;
+    std::string query = m_activeSearchQuery;
+    std::string scope = m_activeSearchScope;
+    QPointer<AndroidPlayerBridge> safeThis(this);
+
+    m_core.GetRouter().Search(scope, query, 50, nextOffset,
+        [safeThis, gen, nextOffset](const std::vector<Track>& incomingTracks, const std::string& error) {
+            QMetaObject::invokeMethod(safeThis, [safeThis, gen, nextOffset, incomingTracks, error]() {
+                if (!safeThis || safeThis->m_currentSearchGen != gen) return;
+
+                safeThis->m_isLoadingMore = false;
+                emit safeThis->isLoadingMoreChanged(false);
+
+                if (incomingTracks.empty()) {
+                    safeThis->m_canLoadMore = false;
+                    emit safeThis->canLoadMoreChanged(false);
+                    return;
+                }
+
+                // Deduplicate incoming tracks against current tracks in m_trackModel
+                const auto& currentTracks = safeThis->m_trackModel.GetTracks();
+                std::unordered_set<std::string> seenIds;
+                seenIds.reserve(currentTracks.size() + incomingTracks.size());
+                for (const auto& t : currentTracks) {
+                    seenIds.insert(t.id);
+                }
+
+                std::unordered_set<std::string> libraryIds;
+                auto allLib = safeThis->m_core.GetDbManager().LoadAllSourcesTracks();
+                for (const auto& t : allLib) {
+                    libraryIds.insert(t.id);
+                }
+
+                std::vector<Track> uniqueTracks;
+                uniqueTracks.reserve(incomingTracks.size());
+                for (auto t : incomingTracks) {
+                    if (seenIds.find(t.id) != seenIds.end()) {
+                        continue;
+                    }
+                    seenIds.insert(t.id);
+                    t.isLibrary = (libraryIds.find(t.id) != libraryIds.end());
+                    uniqueTracks.push_back(t);
+                }
+
+                if (!uniqueTracks.empty()) {
+                    safeThis->m_trackModel.AppendTracks(uniqueTracks);
+                }
+
+                safeThis->m_searchOffset = nextOffset;
+
+                if (incomingTracks.size() < 50) {
+                    safeThis->m_canLoadMore = false;
+                    emit safeThis->canLoadMoreChanged(false);
+                } else {
+                    safeThis->m_canLoadMore = true;
+                    emit safeThis->canLoadMoreChanged(true);
+                }
+            }, Qt::QueuedConnection);
+        });
 }
 
 void AndroidPlayerBridge::playTrackAtIndex(int index) {

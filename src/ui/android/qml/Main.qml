@@ -1207,6 +1207,20 @@ ApplicationWindow {
                         spacing: 2
                         boundsBehavior: Flickable.StopAtBounds
 
+                        onContentYChanged: {
+                            if (moving && contentY + height >= contentHeight - 400) {
+                                if (player && player.canLoadMore && !player.isLoadingMore) {
+                                    player.loadMoreSearchResults()
+                                }
+                            }
+                        }
+
+                        onMovementEnded: {
+                            if (atYEnd && player && player.canLoadMore && !player.isLoadingMore) {
+                                player.loadMoreSearchResults()
+                            }
+                        }
+
                         delegate: TrackDelegate {
                             width: searchListView.width
 
@@ -1226,6 +1240,18 @@ ApplicationWindow {
                                 trackActionSheet.trackArtist = model.artist || ""
                                 trackActionSheet.isLibrary = model.isLibrary
                                 trackActionSheet.open()
+                            }
+                        }
+
+                        footer: Item {
+                            width: searchListView.width
+                            height: (player && player.isLoadingMore) ? 54 : 10
+                            visible: player ? player.isLoadingMore : false
+                            BusyIndicator {
+                                anchors.centerIn: parent
+                                running: player ? player.isLoadingMore : false
+                                width: 28
+                                height: 28
                             }
                         }
                     }

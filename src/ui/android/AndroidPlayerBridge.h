@@ -95,6 +95,8 @@ class AndroidPlayerBridge : public QObject {
     Q_PROPERTY(QString webViewAuthService READ webViewAuthService NOTIFY webViewAuthServiceChanged)
     Q_PROPERTY(QString searchSource READ searchSource WRITE setSearchSource NOTIFY searchSourceChanged)
     Q_PROPERTY(QStringList searchHistory READ searchHistory NOTIFY searchHistoryChanged)
+    Q_PROPERTY(bool canLoadMore READ canLoadMore NOTIFY canLoadMoreChanged)
+    Q_PROPERTY(bool isLoadingMore READ isLoadingMore NOTIFY isLoadingMoreChanged)
 
     // Equalizer properties
     Q_PROPERTY(bool isEqualizerEnabled READ isEqualizerEnabled WRITE setEqualizerEnabled NOTIFY equalizerChanged)
@@ -160,6 +162,8 @@ public:
     QString currentTrackSource() const { return m_currentTrackSource.isEmpty() ? m_currentSource : m_currentTrackSource; }
     QString statusMessage() const { return m_statusMessage; }
     bool isSearching() const { return m_isSearching; }
+    bool canLoadMore() const { return m_canLoadMore; }
+    bool isLoadingMore() const { return m_isLoadingMore; }
     QStringList availableSources() const;
     int activeTabIndex() const { return m_activeTabIndex; }
 
@@ -247,6 +251,7 @@ public slots:
     void nextTrack();
     void prevTrack();
     void search(const QString& query);
+    Q_INVOKABLE void loadMoreSearchResults();
     void addSearchHistory(const QString& query);
     void clearSearchHistory();
     void removeSearchHistoryItem(int index);
@@ -387,6 +392,8 @@ signals:
     void webViewAuthServiceChanged(const QString& service);
     void searchSourceChanged(const QString& src);
     void searchHistoryChanged();
+    void canLoadMoreChanged(bool canLoadMore);
+    void isLoadingMoreChanged(bool isLoadingMore);
 
     // Shuffle & Logs signals
     void shuffleChanged(bool shuffle);
@@ -471,6 +478,11 @@ private:
     std::vector<Track> m_myTracks;
     std::string m_lastSearchQuery;
     QStringList m_searchHistory;
+    int m_searchOffset{0};
+    bool m_canLoadMore{false};
+    bool m_isLoadingMore{false};
+    std::string m_activeSearchQuery;
+    std::string m_activeSearchScope;
 
     // Shazam state
     bool m_isShazamRecognizing{false};
