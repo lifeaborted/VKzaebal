@@ -403,6 +403,9 @@ private:
     void loadTracksForSourceAsync(const QString& sourceName, bool isSwitchSource);
     void updateCustomPlaylistsCache();
     void updateAudioCacheUsedMb();
+    void initMediaNotification();
+    void updateMediaNotification();
+    void dismissMediaNotification();
     int m_currentSearchGen{0};
     int m_loadTracksGen{0};
     QStringList m_customPlaylistsCached;

@@ -41,11 +41,16 @@
 #include <QNetworkReply>
 #include <QTimer>
 #include <QSettings>
+#include <QUrl>
+#include <QPointer>
 
 #if defined(Q_OS_ANDROID)
 #include <QJniObject>
 #include <QJniEnvironment>
 #include <QtCore/qnativeinterface.h>
+
+static std::mutex s_mediaSessionBridgeMutex;
+static QPointer<ui::android::AndroidPlayerBridge> s_activeMediaBridge;
 #endif
 
 namespace ui::android {
@@ -85,6 +90,7 @@ AndroidPlayerBridge::AndroidPlayerBridge(ApplicationCore& core, TrackListModel& 
         if (!m_currentRemoteCoverUrl.isEmpty() && m_currentRemoteCoverUrl == remoteUrl) {
             m_currentCoverUrl = localFileUrl;
             emit currentTrackChanged();
+            updateMediaNotification();
         }
     });
 
@@ -209,10 +215,25 @@ AndroidPlayerBridge::AndroidPlayerBridge(ApplicationCore& core, TrackListModel& 
     checkCurrentSourceAuth();
 
     registerNoisyReceiver();
+    initMediaNotification();
 }
 
 
 AndroidPlayerBridge::~AndroidPlayerBridge() {
+    dismissMediaNotification();
+#if defined(Q_OS_ANDROID)
+    try {
+        QJniEnvironment env;
+        if (env.isValid()) {
+            QJniObject::callStaticMethod<void>(
+                "com/vkaudioplayer/MediaNotificationManager",
+                "release",
+                "()V"
+            );
+            if (env->ExceptionCheck()) env->ExceptionClear();
+        }
+    } catch (...) {}
+#endif
     unregisterNoisyReceiver();
     Logger::SetLogCallback(nullptr);
 }
@@ -542,6 +563,7 @@ void AndroidPlayerBridge::UpdateCurrentTrack(const Track& track) {
     emit currentTrackChanged();
     emit durationChanged(m_durationMs);
     emit currentLyricsChanged();
+    updateMediaNotification();
 
     // Update playing indicator in list model if track matches
     const auto& tracks = m_trackModel.GetTracks();
@@ -600,6 +622,9 @@ void AndroidPlayerBridge::togglePlay() {
 void AndroidPlayerBridge::seek(qint64 positionMs) {
     double sec = static_cast<double>(positionMs) / 1000.0;
     m_core.GetAudio().SetPositionSeconds(sec);
+    m_positionMs = positionMs;
+    emit positionChanged(m_positionMs);
+    updateMediaNotification();
 }
 
 void AndroidPlayerBridge::setVolume(float v) {
@@ -1372,6 +1397,7 @@ void AndroidPlayerBridge::pollAudioState() {
     if (m_isPlaying != playing) {
         m_isPlaying = playing;
         emit isPlayingChanged(playing);
+        updateMediaNotification();
     }
 
     double posSec = m_core.GetAudio().GetPositionSeconds();
@@ -2210,9 +2236,163 @@ void AndroidPlayerBridge::unregisterNoisyReceiver() {
     }
     Logger::Log(LogLevel::INFO, "AndroidPlayerBridge: Unregistered AUDIO_BECOMING_NOISY auto-pause receiver");
 }
+
+extern "C" {
+
+JNIEXPORT void JNICALL Java_com_vkaudioplayer_MediaNotificationManager_onNativeMediaPlay(JNIEnv* /*env*/, jclass /*clazz*/) {
+    Logger::Log(LogLevel::INFO, "AndroidPlayerBridge: Native media play received from notification/MediaSession");
+    std::lock_guard<std::mutex> lock(s_mediaSessionBridgeMutex);
+    if (s_activeMediaBridge) {
+        QPointer<AndroidPlayerBridge> safeThis(s_activeMediaBridge);
+        QMetaObject::invokeMethod(safeThis, &AndroidPlayerBridge::play, Qt::QueuedConnection);
+    }
+}
+
+JNIEXPORT void JNICALL Java_com_vkaudioplayer_MediaNotificationManager_onNativeMediaPause(JNIEnv* /*env*/, jclass /*clazz*/) {
+    Logger::Log(LogLevel::INFO, "AndroidPlayerBridge: Native media pause received from notification/MediaSession");
+    std::lock_guard<std::mutex> lock(s_mediaSessionBridgeMutex);
+    if (s_activeMediaBridge) {
+        QPointer<AndroidPlayerBridge> safeThis(s_activeMediaBridge);
+        QMetaObject::invokeMethod(safeThis, &AndroidPlayerBridge::pause, Qt::QueuedConnection);
+    }
+}
+
+JNIEXPORT void JNICALL Java_com_vkaudioplayer_MediaNotificationManager_onNativeMediaNext(JNIEnv* /*env*/, jclass /*clazz*/) {
+    Logger::Log(LogLevel::INFO, "AndroidPlayerBridge: Native media next received from notification/MediaSession");
+    std::lock_guard<std::mutex> lock(s_mediaSessionBridgeMutex);
+    if (s_activeMediaBridge) {
+        QPointer<AndroidPlayerBridge> safeThis(s_activeMediaBridge);
+        QMetaObject::invokeMethod(safeThis, &AndroidPlayerBridge::nextTrack, Qt::QueuedConnection);
+    }
+}
+
+JNIEXPORT void JNICALL Java_com_vkaudioplayer_MediaNotificationManager_onNativeMediaPrev(JNIEnv* /*env*/, jclass /*clazz*/) {
+    Logger::Log(LogLevel::INFO, "AndroidPlayerBridge: Native media prev received from notification/MediaSession");
+    std::lock_guard<std::mutex> lock(s_mediaSessionBridgeMutex);
+    if (s_activeMediaBridge) {
+        QPointer<AndroidPlayerBridge> safeThis(s_activeMediaBridge);
+        QMetaObject::invokeMethod(safeThis, &AndroidPlayerBridge::prevTrack, Qt::QueuedConnection);
+    }
+}
+
+} // extern "C"
+
+void AndroidPlayerBridge::initMediaNotification() {
+    try {
+        QJniEnvironment env;
+        if (!env.isValid()) {
+            Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Failed to acquire JNI environment for media notification");
+            return;
+        }
+
+        QJniObject context = QNativeInterface::QAndroidApplication::context();
+        if (!context.isValid()) {
+            Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Android context is invalid for media notification");
+            return;
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(s_mediaSessionBridgeMutex);
+            s_activeMediaBridge = this;
+        }
+
+        jclass notifClass = env->FindClass("com/vkaudioplayer/MediaNotificationManager");
+        if (env->ExceptionCheck() || !notifClass) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: MediaNotificationManager class not found in APK");
+            return;
+        }
+
+        JNINativeMethod methods[] = {
+            { const_cast<char*>("onNativeMediaPlay"), const_cast<char*>("()V"), reinterpret_cast<void*>(&Java_com_vkaudioplayer_MediaNotificationManager_onNativeMediaPlay) },
+            { const_cast<char*>("onNativeMediaPause"), const_cast<char*>("()V"), reinterpret_cast<void*>(&Java_com_vkaudioplayer_MediaNotificationManager_onNativeMediaPause) },
+            { const_cast<char*>("onNativeMediaNext"), const_cast<char*>("()V"), reinterpret_cast<void*>(&Java_com_vkaudioplayer_MediaNotificationManager_onNativeMediaNext) },
+            { const_cast<char*>("onNativeMediaPrev"), const_cast<char*>("()V"), reinterpret_cast<void*>(&Java_com_vkaudioplayer_MediaNotificationManager_onNativeMediaPrev) }
+        };
+
+        if (env->RegisterNatives(notifClass, methods, 4) < 0) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Failed to register natives for MediaNotificationManager");
+        }
+
+        QJniObject::callStaticMethod<void>(
+            "com/vkaudioplayer/MediaNotificationManager",
+            "init",
+            "(Landroid/content/Context;)V",
+            context.object<jobject>()
+        );
+
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
+        Logger::Log(LogLevel::INFO, "AndroidPlayerBridge: Successfully initialized MediaNotificationManager");
+    } catch (...) {
+        Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Exception initializing media notification");
+    }
+}
+
+void AndroidPlayerBridge::updateMediaNotification() {
+    try {
+        QJniEnvironment env;
+        if (!env.isValid()) return;
+
+        QJniObject context = QNativeInterface::QAndroidApplication::context();
+        if (!context.isValid()) return;
+
+        QString coverLocalPath = m_currentCoverUrl;
+        if (coverLocalPath.startsWith("file://")) {
+            coverLocalPath = QUrl(coverLocalPath).toLocalFile();
+        }
+
+        QJniObject jTitle = QJniObject::fromString(m_currentTitle);
+        QJniObject jArtist = QJniObject::fromString(m_currentArtist);
+        QJniObject jCover = QJniObject::fromString(coverLocalPath);
+
+        QJniObject::callStaticMethod<void>(
+            "com/vkaudioplayer/MediaNotificationManager",
+            "updatePlayback",
+            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;ZJJLjava/lang/String;)V",
+            context.object<jobject>(),
+            jTitle.object<jstring>(),
+            jArtist.object<jstring>(),
+            static_cast<jboolean>(m_isPlaying),
+            static_cast<jlong>(m_durationMs),
+            static_cast<jlong>(m_positionMs),
+            jCover.object<jstring>()
+        );
+
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
+    } catch (...) {
+        Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Exception updating media notification");
+    }
+}
+
+void AndroidPlayerBridge::dismissMediaNotification() {
+    try {
+        QJniEnvironment env;
+        if (!env.isValid()) return;
+
+        QJniObject::callStaticMethod<void>(
+            "com/vkaudioplayer/MediaNotificationManager",
+            "dismiss",
+            "()V"
+        );
+
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+        }
+    } catch (...) {
+        Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Exception dismissing media notification");
+    }
+}
 #else
 void AndroidPlayerBridge::registerNoisyReceiver() {}
 void AndroidPlayerBridge::unregisterNoisyReceiver() {}
+void AndroidPlayerBridge::initMediaNotification() {}
+void AndroidPlayerBridge::updateMediaNotification() {}
+void AndroidPlayerBridge::dismissMediaNotification() {}
 #endif
 
 } // namespace ui::android

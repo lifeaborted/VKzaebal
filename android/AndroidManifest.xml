@@ -13,6 +13,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name="org.qtproject.qt.android.bindings.QtApplication"
@@ -20,6 +21,10 @@
         android:allowBackup="true"
         android:fullBackupContent="false"
         android:usesCleartextTraffic="true">
+
+        <receiver
+            android:name="com.vkaudioplayer.MediaNotificationManager$ActionReceiver"
+            android:exported="false" />
 
         <activity
             android:name="org.qtproject.qt.android.bindings.QtActivity"
