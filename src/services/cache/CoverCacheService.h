@@ -5,6 +5,7 @@
 #include <QSet>
 #include <QQueue>
 #include <QUrl>
+#include <atomic>
 
 class QNetworkAccessManager;
 class QNetworkReply;
@@ -22,6 +23,10 @@ public:
     /// Возвращает локальный URL (file://...) если обложка уже сохранена в кэш,
     /// либо возвращает исходный remoteUrl и асинхронно ставит загрузку в очередь.
     QString GetCoverUrl(const QString& remoteUrl, bool isThumbnail = false);
+    QString GetCoverPath(const QString& remoteUrl, bool isThumbnail = false);
+    void ClearCache();
+    void SetMaxCacheMb(int mb);
+    int GetMaxCacheMb() const;
 
 signals:
     void CoverCached(const QString& remoteUrl, const QString& localFileUrl);
@@ -44,6 +49,7 @@ private:
     QHash<QString, QString> m_verifiedLocalUrls;
     QQueue<DownloadTask> m_downloadQueue;
     int m_activeDownloads{0};
+    std::atomic<int> m_maxCacheMb{50};
     static constexpr int MAX_CONCURRENT_DOWNLOADS = 4;
 };
 

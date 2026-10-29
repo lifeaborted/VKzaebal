@@ -17,6 +17,8 @@ public:
     static QString GetCoversDir();
     static QString GetAudioCacheDir();
     static void EnforceCacheLimit(const QString& dirPath, int maxMb);
+    static bool TouchFile(const QString& filePath);
+    static qint64 GetDirectorySizeBytes(const QString& dirPath);
 
     static QString GetDbPath();
     static QString GetConfigPath();

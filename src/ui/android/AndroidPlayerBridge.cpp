@@ -32,6 +32,9 @@
 #include <QTime>
 #include <QFile>
 #include <QDir>
+#include <QDirIterator>
+#include <QStorageInfo>
+#include <QStandardPaths>
 #include <QSet>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -206,6 +209,7 @@ AndroidPlayerBridge::AndroidPlayerBridge(ApplicationCore& core, TrackListModel& 
     // Initialize custom playlists synchronously on main thread
     updateCustomPlaylistsCache();
     updateAudioCacheUsedMb();
+    refreshStorageInfo();
 
     // Pre-load cached tracks from SQLite for instant, non-blocking startup
     loadTracksForSourceAsync(m_currentSource, false);
@@ -1498,10 +1502,13 @@ void AndroidPlayerBridge::setAudioCacheMaxMb(int mb) {
     if (m_core.GetConfigService()) {
         m_core.GetConfigService()->SetAudioDiskCacheMaxMb(clamped);
         m_core.GetConfigService()->SetDiskCacheSizeMb(clamped);
-        QThreadPool::globalInstance()->start([clamped]() {
+        QPointer<AndroidPlayerBridge> safeThis(this);
+        QThreadPool::globalInstance()->start([safeThis, clamped]() {
             PathManager::EnforceCacheLimit(PathManager::GetAudioCacheDir(), clamped);
+            if (safeThis) {
+                safeThis->refreshStorageInfo();
+            }
         });
-        updateAudioCacheUsedMb();
         emit audioCacheChanged();
     }
 }
@@ -1512,26 +1519,98 @@ int AndroidPlayerBridge::audioCacheUsedMb() const {
 }
 
 void AndroidPlayerBridge::updateAudioCacheUsedMb() {
+    refreshStorageInfo();
+}
+
+void AndroidPlayerBridge::refreshStorageInfo() {
     QPointer<AndroidPlayerBridge> safeThis(this);
     QThreadPool::globalInstance()->start([safeThis]() {
         if (!safeThis) return;
-        QString cacheDir = PathManager::GetAudioCacheDir();
-        QDir dir(cacheDir);
-        int mb = 0;
-        if (dir.exists()) {
-            qint64 totalBytes = 0;
-            QFileInfoList list = dir.entryInfoList(QDir::Files | QDir::NoDotAndDotDot);
-            for (const QFileInfo& fi : list) {
-                if (fi.fileName() == ".nomedia") continue;
-                totalBytes += fi.size();
-            }
-            mb = static_cast<int>(totalBytes / (1024 * 1024));
+
+        QString path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        if (path.isEmpty() || !QDir(path).exists()) {
+            path = PathManager::GetAppDataDir();
         }
-        QMetaObject::invokeMethod(safeThis, [safeThis, mb]() {
+
+        QStorageInfo storage(path);
+        if (!storage.isValid() || !storage.isReady()) {
+            storage = QStorageInfo::root();
+        }
+
+        qint64 totalBytes = 0;
+        qint64 availableBytes = 0;
+        if (storage.isValid() && storage.isReady()) {
+            totalBytes = storage.bytesTotal();
+            availableBytes = storage.bytesAvailable();
+        }
+
+        qint64 usedBytes = (totalBytes > availableBytes) ? (totalBytes - availableBytes) : 0;
+        double usagePercent = 0.0;
+        if (totalBytes > 0) {
+            usagePercent = (static_cast<double>(usedBytes) / static_cast<double>(totalBytes)) * 100.0;
+            usagePercent = std::round(usagePercent * 10.0) / 10.0;
+        }
+
+        auto formatBytes = [](qint64 bytes) -> QString {
+            if (bytes <= 0) return QStringLiteral("0 B");
+            constexpr double kKiB = 1024.0;
+            constexpr double kMiB = kKiB * 1024.0;
+            constexpr double kGiB = kMiB * 1024.0;
+            constexpr double kTiB = kGiB * 1024.0;
+
+            if (bytes >= kTiB) {
+                return QString::number(bytes / kTiB, 'f', 1) + QStringLiteral(" TB");
+            }
+            if (bytes >= kGiB) {
+                return QString::number(bytes / kGiB, 'f', 1) + QStringLiteral(" GB");
+            }
+            if (bytes >= kMiB) {
+                return QString::number(bytes / kMiB, 'f', 1) + QStringLiteral(" MB");
+            }
+            if (bytes >= kKiB) {
+                return QString::number(bytes / kKiB, 'f', 1) + QStringLiteral(" KB");
+            }
+            return QString::number(bytes) + QStringLiteral(" B");
+        };
+
+        QString availableStr = formatBytes(availableBytes);
+        QString totalStr = formatBytes(totalBytes);
+
+        qint64 coversBytes = PathManager::GetDirectorySizeBytes(PathManager::GetCoversDir());
+        qint64 audioBytes = PathManager::GetDirectorySizeBytes(PathManager::GetAudioCacheDir());
+
+        double coversMb = static_cast<double>(coversBytes) / (1024.0 * 1024.0);
+        double audioMb = static_cast<double>(audioBytes) / (1024.0 * 1024.0);
+
+        coversMb = std::round(coversMb * 10.0) / 10.0;
+        audioMb = std::round(audioMb * 10.0) / 10.0;
+
+        QMetaObject::invokeMethod(safeThis, [safeThis, availableStr, totalStr, usagePercent, coversMb, audioMb]() {
             if (!safeThis) return;
-            safeThis->m_audioCacheUsedMbCached = mb;
+            safeThis->m_availableDiskSpaceFormatted = availableStr;
+            safeThis->m_totalDiskSpaceFormatted = totalStr;
+            safeThis->m_storageUsagePercent = usagePercent;
+            safeThis->m_coversCacheSizeMb = coversMb;
+            safeThis->m_audioCacheSizeMb = audioMb;
+            safeThis->m_audioCacheUsedMbCached = static_cast<int>(std::round(audioMb));
+
+            emit safeThis->storageInfoChanged();
+            emit safeThis->cacheStatsChanged();
             emit safeThis->audioCacheChanged();
         }, Qt::QueuedConnection);
+    });
+}
+
+void AndroidPlayerBridge::clearCoversCache() {
+    QPointer<AndroidPlayerBridge> safeThis(this);
+    QThreadPool::globalInstance()->start([safeThis]() {
+        services::cache::CoverCacheService::Instance().ClearCache();
+        if (safeThis) {
+            safeThis->refreshStorageInfo();
+            QMetaObject::invokeMethod(safeThis, [safeThis]() {
+                if (safeThis) safeThis->SetStatus("Кэш обложек очищен");
+            }, Qt::QueuedConnection);
+        }
     });
 }
 
@@ -1548,12 +1627,28 @@ void AndroidPlayerBridge::clearAudioCache() {
             }
         }
         if (safeThis) {
-            safeThis->updateAudioCacheUsedMb();
+            safeThis->refreshStorageInfo();
             QMetaObject::invokeMethod(safeThis, [safeThis]() {
                 if (safeThis) safeThis->SetStatus("Аудио-кэш очищен");
             }, Qt::QueuedConnection);
         }
     });
+}
+
+void AndroidPlayerBridge::setCoversCacheLimitMb(int mb) {
+    int clamped = std::clamp(mb, 10, 2000);
+    services::cache::CoverCacheService::Instance().SetMaxCacheMb(clamped);
+    QPointer<AndroidPlayerBridge> safeThis(this);
+    QThreadPool::globalInstance()->start([safeThis, clamped]() {
+        PathManager::EnforceCacheLimit(PathManager::GetCoversDir(), clamped);
+        if (safeThis) {
+            safeThis->refreshStorageInfo();
+        }
+    });
+}
+
+void AndroidPlayerBridge::setAudioCacheLimitMb(int mb) {
+    setAudioCacheMaxMb(mb);
 }
 
 // =========================================================================

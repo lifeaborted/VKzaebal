@@ -1,6 +1,9 @@
 #include "PathManager.h"
 #include <QStandardPaths>
 #include <QDir>
+#include <QDirIterator>
+#include <QFile>
+#include <QDateTime>
 #include <QRegularExpression>
 #include <QCoreApplication>
 #include <QSettings>
@@ -166,6 +169,25 @@ void PathManager::EnforceCacheLimit(const QString& dirPath, int maxMb) {
             totalBytes -= sz;
         }
     }
+}
+
+bool PathManager::TouchFile(const QString& filePath) {
+    if (filePath.isEmpty() || !QFile::exists(filePath)) return false;
+    QFile file(filePath);
+    return file.setFileTime(QDateTime::currentDateTime(), QFileDevice::FileModificationTime);
+}
+
+qint64 PathManager::GetDirectorySizeBytes(const QString& dirPath) {
+    QDir dir(dirPath);
+    if (!dir.exists()) return 0;
+    qint64 total = 0;
+    QDirIterator it(dirPath, QDir::Files | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        it.next();
+        if (it.fileName() == ".nomedia") continue;
+        total += it.fileInfo().size();
+    }
+    return total;
 }
 
 QString PathManager::GetDbPath() {

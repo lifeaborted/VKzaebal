@@ -4,6 +4,7 @@
 #include <QString>
 #include <QStringList>
 #include <QTimer>
+#include <QStorageInfo>
 #include <memory>
 #include <deque>
 #include <mutex>
@@ -53,6 +54,13 @@ class AndroidPlayerBridge : public QObject {
     Q_PROPERTY(bool isAudioCacheEnabled READ isAudioCacheEnabled WRITE setAudioCacheEnabled NOTIFY audioCacheChanged)
     Q_PROPERTY(int audioCacheMaxMb READ audioCacheMaxMb WRITE setAudioCacheMaxMb NOTIFY audioCacheChanged)
     Q_PROPERTY(int audioCacheUsedMb READ audioCacheUsedMb NOTIFY audioCacheChanged)
+
+    // Storage & Cache Info properties
+    Q_PROPERTY(QString availableDiskSpaceFormatted READ availableDiskSpaceFormatted NOTIFY storageInfoChanged)
+    Q_PROPERTY(QString totalDiskSpaceFormatted READ totalDiskSpaceFormatted NOTIFY storageInfoChanged)
+    Q_PROPERTY(double storageUsagePercent READ storageUsagePercent NOTIFY storageInfoChanged)
+    Q_PROPERTY(double coversCacheSizeMb READ coversCacheSizeMb NOTIFY cacheStatsChanged)
+    Q_PROPERTY(double audioCacheSizeMb READ audioCacheSizeMb NOTIFY cacheStatsChanged)
 
     // Shazam properties
     Q_PROPERTY(bool isShazamRecognizing READ isShazamRecognizing NOTIFY shazamStateChanged)
@@ -163,6 +171,13 @@ public:
     int audioCacheMaxMb() const;
     int audioCacheUsedMb() const;
 
+    // Storage & Cache Info getters
+    QString availableDiskSpaceFormatted() const { return m_availableDiskSpaceFormatted; }
+    QString totalDiskSpaceFormatted() const { return m_totalDiskSpaceFormatted; }
+    double storageUsagePercent() const { return m_storageUsagePercent; }
+    double coversCacheSizeMb() const { return m_coversCacheSizeMb; }
+    double audioCacheSizeMb() const { return m_audioCacheSizeMb; }
+
     // Shazam getters
     bool isShazamRecognizing() const { return m_isShazamRecognizing; }
     QString shazamStatus() const { return m_shazamStatus; }
@@ -260,8 +275,12 @@ public slots:
     void startShazamRecognition();
     void resetShazam();
 
-    // Audio Cache slots
-    void clearAudioCache();
+    // Storage & Cache slots / invokables
+    Q_INVOKABLE void refreshStorageInfo();
+    Q_INVOKABLE void clearCoversCache();
+    Q_INVOKABLE void clearAudioCache();
+    Q_INVOKABLE void setCoversCacheLimitMb(int mb);
+    Q_INVOKABLE void setAudioCacheLimitMb(int mb);
 
     // Equalizer slots
     void setEqualizerEnabled(bool enabled);
@@ -331,6 +350,8 @@ signals:
     void crossfadeChanged(bool enabled);
     void crossfadeDurationChanged(int seconds);
     void audioCacheChanged();
+    void storageInfoChanged();
+    void cacheStatsChanged();
     void shazamStateChanged();
     void equalizerChanged();
     void themeChanged();
@@ -410,6 +431,11 @@ private:
     int m_loadTracksGen{0};
     QStringList m_customPlaylistsCached;
     int m_audioCacheUsedMbCached{0};
+    QString m_availableDiskSpaceFormatted{"0 B"};
+    QString m_totalDiskSpaceFormatted{"0 B"};
+    double m_storageUsagePercent{0.0};
+    double m_coversCacheSizeMb{0.0};
+    double m_audioCacheSizeMb{0.0};
 
 #if defined(Q_OS_ANDROID)
     QJniObject m_noisyReceiver;
