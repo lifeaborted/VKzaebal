@@ -102,18 +102,23 @@ private:
     std::vector<int16_t> m_fadeOutBuffer;
     std::vector<float> m_mixBuffer;                                 // Буфер для микширования и 32-bit float DSP эквалайзера
     bool m_isDeviceInitialized = false;
-    float m_volume = 1.0f;
+    std::atomic<float> m_volume{1.0f};
     std::atomic<bool> m_isPlaying = false;
     std::unique_ptr<ma_decoder, DecoderDeleter> m_decoder;          // Декодер для чтения файлов
     bool m_isDecoderInitialized = false;                            // Флаг состояния декодера
-    std::mutex m_audioMutex;                                        // Защита от конфликта потоков
+    mutable std::mutex m_audioMutex;                                // Защита от конфликта потоков
 
     std::mutex m_decoderMutex;                                      // Защита декодеров (AAC/MP3) от одновременного ресета
     HANDLE_AACDECODER m_aacDecoder = nullptr;                       // Указатель на FDK-AAC декодер
     RingBuffer m_pcmBuffer;                                         // Потокобезопасный буфер для PCM
     std::vector<uint8_t> m_aacBuffer;                               // Временный буфер для сырых скачанных данных
     mutable std::mutex m_networkMutex;                              // Защита буфера скачивания
-    std::atomic<size_t> m_atomicNetworkBufferSize{0};               // Неблокирующий размер сетевого буфера
+    std::atomic<size_t> m_atomicAacBufferSize{0};                   // Неблокирующий размер m_aacBuffer (под m_networkMutex)
+    std::atomic<size_t> m_atomicMp3RemainingBytes{0};               // Неблокирующий остаток m_mp3Buffer (под m_decoderMutex)
+    size_t GetTotalNetworkBufferBytes() const {
+        return m_atomicAacBufferSize.load(std::memory_order_relaxed) +
+               m_atomicMp3RemainingBytes.load(std::memory_order_relaxed);
+    }
     std::atomic<ma_uint64> m_playbackFrameCount{0};
     std::atomic<uint64_t> m_seekGeneration{0};
     std::atomic<uint64_t> m_currentDecodeGen{0};
@@ -122,7 +127,7 @@ private:
     // --- ПЕРЕМЕННЫЕ КРОССФЕЙДА И ТАЙМИНГОВ ---
     std::atomic<bool> m_isCrossfadeEnabled{false};
     std::atomic<int> m_crossfadeDurationMs{3000};
-    int m_currentDurationSec = 0;
+    std::atomic<int> m_currentDurationSec{0};
     bool m_nearEndTriggered = false;
     bool m_finishedTriggered = false;
     std::atomic<bool> m_nearEndSignaled{false};
@@ -180,8 +185,9 @@ private:
     static constexpr double EQ_Q = 1.414;
 
     void InitEqualizer();
-    void SaveEqualizerConfig();
+    void SaveEqualizerConfig(bool enabled, const std::string& preset, const std::array<float, EQ_NUM_BANDS>& gains);
     void LoadEqualizerConfig();
+    float CalculateCurrentRmsUnlocked() const;
 
     std::atomic<bool> m_eqEnabled{false};
     std::string m_eqPreset = "Flat";
