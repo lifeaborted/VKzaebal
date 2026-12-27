@@ -59,7 +59,18 @@ public:
     void Search(const std::string& source, const std::string& query, int count, int offset,
                 std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback);
     void AddTrackToFavorites(const Track& track, std::function<void(bool success, const std::string& error)> callback);
+    void AddTrackToFavoritesWithId(const Track& track, std::function<void(bool success, const std::string& error, const std::string& resolvedId)> callback);
     void RemoveTrackFromFavorites(const Track& track, std::function<void(bool success, const std::string& error)> callback);
+
+    void FetchRecommendations(const std::string& source, int count, const std::string& moodFilter,
+                              std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback);
+    void FetchWaveTracks(const std::string& source, int count, const std::string& moodFilter, const std::string& seedTrackId,
+                         std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback);
+    void FetchPersonalMixes(const std::string& source,
+                            std::function<void(const std::vector<RecommendedMix>& mixes, const std::string& error)> callback);
+    void FetchMixTracks(const RecommendedMix& mix,
+                        std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback);
+    void SendWaveFeedback(const std::string& source, const std::string& eventType, const std::string& trackId, int playedSeconds);
 
     void AuthenticateSource(const std::string& service);
     void RevalidateCurrentSource();

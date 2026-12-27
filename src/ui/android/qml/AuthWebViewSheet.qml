@@ -46,7 +46,12 @@ Rectangle {
                     MouseArea {
                         id: closeArea
                         anchors.fill: parent
-                        onClicked: player.closeWebViewAuth()
+                        onClicked: {
+                            sniperTimer.stop()
+                            webView.stop()
+                            webView.url = "about:blank"
+                            player.closeWebViewAuth()
+                        }
                     }
                 }
 
@@ -112,18 +117,58 @@ Rectangle {
         }
     }
 
+    onVisibleChanged: {
+        if (!visible) {
+            sniperTimer.stop()
+            webView.stop()
+            webView.url = "about:blank"
+        }
+    }
+
     // =========================================================================
     // JS-снайпер перехвата токенов сессии (SoundCloud & YouTube Music)
     // =========================================================================
     Timer {
         id: sniperTimer
-        interval: 400
+        interval: 350
         running: player.isWebViewAuthOpen
         repeat: true
         onTriggered: {
             var service = player.webViewAuthService.toLowerCase()
 
-            // --- SoundCloud Sniper ---
+            // --- 1. Прямой перехват через Android CookieManager JNI ---
+            if (service === "soundcloud") {
+                var scCookies = player.getWebViewCookies("https://soundcloud.com")
+                if (scCookies && scCookies.indexOf("oauth_token=") !== -1) {
+                    var match = scCookies.match(/oauth_token=([^;]+)/)
+                    if (match && match[1]) {
+                        console.log("[Sniper] SoundCloud token intercepted via CookieManager!")
+                        sniperTimer.stop()
+                        webView.stop()
+                        webView.url = "about:blank"
+                        player.onScTokenIntercepted(match[1])
+                        return
+                    }
+                }
+            } else if (service === "youtube") {
+                var ytCookies = player.getWebViewCookies("https://music.youtube.com")
+                if (!ytCookies || (ytCookies.indexOf("SAPISID=") === -1 && ytCookies.indexOf("__Secure-1PAPISID=") === -1)) {
+                    ytCookies = player.getWebViewCookies("https://youtube.com")
+                }
+                if (!ytCookies || (ytCookies.indexOf("SAPISID=") === -1 && ytCookies.indexOf("__Secure-1PAPISID=") === -1)) {
+                    ytCookies = player.getWebViewCookies("https://accounts.google.com")
+                }
+                if (ytCookies && (ytCookies.indexOf("SAPISID=") !== -1 || ytCookies.indexOf("__Secure-1PAPISID=") !== -1 || ytCookies.indexOf("__Secure-3PAPISID=") !== -1)) {
+                    console.log("[Sniper] YouTube session intercepted via CookieManager!")
+                    sniperTimer.stop()
+                    webView.stop()
+                    webView.url = "about:blank"
+                    player.onYtAuthIntercepted(ytCookies)
+                    return
+                }
+            }
+
+            // --- 2. Fallback: JavaScript Sniper ---
             if (service === "soundcloud") {
                 var scCode = `
                     (function() {
@@ -141,32 +186,32 @@ Rectangle {
                 `;
                 webView.runJavaScript(scCode, function(result) {
                     if (result && result !== "null" && result !== "") {
-                        console.log("[QML Sniper] SoundCloud Token intercepted!");
+                        console.log("[QML Sniper] SoundCloud Token intercepted via JS!")
+                        sniperTimer.stop()
+                        webView.stop()
+                        webView.url = "about:blank"
                         player.onScTokenIntercepted(result)
                     }
                 })
-            }
-
-            // --- YouTube Music Sniper ---
-            else if (service === "youtube") {
+            } else if (service === "youtube") {
                 var currentUrl = webView.url.toString()
                 if (currentUrl.indexOf("https://music.youtube.com") === 0 || currentUrl.indexOf("http://music.youtube.com") === 0) {
                     var ytCode = `
                         (function() {
                             if (window.location.hostname !== "music.youtube.com") return "";
-                            if (!window.ytcfg || typeof window.ytcfg.get !== 'function') return "";
-                            if (window.ytcfg.get('LOGGED_IN') !== true) return "";
-
                             var cookies = document.cookie;
                             if (!cookies) return "";
-                            var hasSapisid = cookies.indexOf('SAPISID=') !== -1 || cookies.indexOf('__Secure-1PAPISID=') !== -1;
+                            var hasSapisid = cookies.indexOf('SAPISID=') !== -1 || cookies.indexOf('__Secure-1PAPISID=') !== -1 || cookies.indexOf('__Secure-3PAPISID=') !== -1;
                             if (!hasSapisid) return "";
                             return cookies;
                         })();
                     `;
                     webView.runJavaScript(ytCode, function(result) {
                         if (result && result !== "null" && result !== "") {
-                            console.log("[QML Sniper] YouTube session intercepted!")
+                            console.log("[QML Sniper] YouTube session intercepted via JS!")
+                            sniperTimer.stop()
+                            webView.stop()
+                            webView.url = "about:blank"
                             player.onYtAuthIntercepted(result)
                         }
                     })

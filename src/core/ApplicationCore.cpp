@@ -117,6 +117,7 @@ bool ApplicationCore::Initialize() {
     // 3. DI в контроллеры
     m_playbackCtrl = std::make_unique<PlaybackController>(*m_audio, *m_playlist, *m_streamer, m_networkManager.get());
     m_playbackCtrl->SetDownloader(m_downloader.get(), m_configService.get());
+    m_playbackCtrl->SetDatabaseManager(m_dbManager.get());
     m_router = std::make_unique<SourceRouter>(m_envVars, m_networkManager.get(), this);
 
     // 4. Создание или внедрение UI через UiFactory / Dependency Injection
@@ -173,7 +174,6 @@ void ApplicationCore::WireConnections() {
         m_audio->SetNetworkStreamFinished();
     });
     connect(m_streamer.get(), &NetworkStreamer::DownloadError, this, [this](const std::string& err) {
-        m_audio->SetNetworkStreamFinished();
         std::string msg = "[Ошибка] Ошибка стриминга: " + err;
         if (m_ui) m_ui->SetStatusMessage(msg);
     });
@@ -307,24 +307,30 @@ void ApplicationCore::InitPlaylistAndStart(bool isOnline) {
 
 void ApplicationCore::OnAudioFetched(const std::vector<Track>& tracks) {
     int startPos = m_syncIndex;
-    for (const auto& track : tracks) {
-        if (m_syncExistingIds.find(track.id) == m_syncExistingIds.end()) {
-            m_playlist->InsertTrack(m_syncIndex, track);
-            m_syncExistingIds.insert(track.id);
-        } else {
-            int existingPos = m_playlist->FindTrackIndexById(track.id);
-            if (existingPos >= 0 && existingPos != m_syncIndex) {
-                m_playlist->MoveTrack(existingPos, m_syncIndex);
+    if (m_playlist->IsLibraryQueue()) {
+        for (const auto& track : tracks) {
+            if (m_syncExistingIds.find(track.id) == m_syncExistingIds.end()) {
+                m_playlist->InsertTrack(m_syncIndex, track);
+                m_syncExistingIds.insert(track.id);
+            } else {
+                int existingPos = m_playlist->FindTrackIndexById(track.id);
+                if (existingPos >= 0 && existingPos != m_syncIndex) {
+                    m_playlist->MoveTrack(existingPos, m_syncIndex);
+                }
             }
+            m_syncIndex++;
         }
-        m_syncIndex++;
+    } else {
+        m_syncIndex += static_cast<int>(tracks.size());
     }
 
     m_dbManager->SaveTracks(tracks, true, startPos);
-    if (!m_isPlaybackStarted) {
+    if (!m_isPlaybackStarted && m_playlist->IsLibraryQueue()) {
         InitPlaylistAndStart(true);
     }
-    m_playlist->AlignWithActiveTrack();
+    if (m_playlist->IsLibraryQueue()) {
+        m_playlist->AlignWithActiveTrack();
+    }
     if (m_ui) {
         m_ui->OnAudioFetched(tracks);
     }
@@ -333,12 +339,14 @@ void ApplicationCore::OnAudioFetched(const std::vector<Track>& tracks) {
 void ApplicationCore::OnFinishedFetching() {
     Logger::Log(LogLevel::INFO, "=== ФОНОВАЯ СИНХРОНИЗАЦИЯ ЗАВЕРШЕНА ===");
     m_syncExistingIds.clear();
-    m_playlist->AlignWithActiveTrack();
-    m_dbManager->SaveQueue(m_playlist->GetAllTracks(), m_activeSource, false);
-    if (m_playlist->IsShuffle()) {
-        m_dbManager->SaveQueue(m_playlist->GetQueueTracks(), m_activeSource, true);
+    if (m_playlist->IsLibraryQueue()) {
+        m_playlist->AlignWithActiveTrack();
+        m_dbManager->SaveQueue(m_playlist->GetAllTracks(), m_activeSource, false);
+        if (m_playlist->IsShuffle()) {
+            m_dbManager->SaveQueue(m_playlist->GetQueueTracks(), m_activeSource, true);
+        }
+        m_dbManager->ExportQueueToTxt(m_playlist->GetQueueTracks(), "playlist.txt", m_playlist->IsShuffle());
     }
-    m_dbManager->ExportQueueToTxt(m_playlist->GetQueueTracks(), "playlist.txt", m_playlist->IsShuffle());
     if (m_ui) {
         m_ui->OnFinishedFetching();
     }

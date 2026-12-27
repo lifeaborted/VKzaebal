@@ -125,81 +125,10 @@ ApplicationWindow {
     }
 
     property int selectedTrackIndex: -1
+    property int selectedRecIndex: -1
     property string selectedTrackTitle: ""
     property string selectedTrackArtist: ""
     property bool selectedTrackIsLibrary: false
-
-    property var recommendedAlbums: [
-        // VK
-        { id: "alb-vk-1", title: "БОЖЕ, ХРАНИ КЬЮТ-РОК", artist: "Дора", source: "VK", color: "#2B1A28", coverUrl: "qrc:/ui/android/assets/covers/dora-cute-rock.jpg" },
-        { id: "alb-vk-2", title: "Самый пьяный округ", artist: "MACAN", source: "VK", color: "#221A30", coverUrl: "qrc:/ui/android/assets/covers/macan-district.jpg" },
-        { id: "alb-vk-3", title: "VK Музыка: Топ 100", artist: "VK Музыка", source: "VK", color: "#1B2A3D", coverUrl: "qrc:/ui/android/assets/covers/vk-top-100.jpg" },
-        // SoundCloud
-        { id: "alb-sc-1", title: "PHUNERAL", artist: "PHARAOH", source: "SoundCloud", color: "#2B1A40", coverUrl: "qrc:/ui/android/assets/covers/pharaoh-phuneral.jpg" },
-        { id: "alb-sc-2", title: "Close Eyes (Wave)", artist: "DVRST", source: "SoundCloud", color: "#3D1A00", coverUrl: "qrc:/ui/android/assets/covers/dvrst-close-eyes.jpg" },
-        { id: "alb-sc-3", title: "Underground Phonk", artist: "Ghostface Playa", source: "SoundCloud", color: "#351528", coverUrl: "qrc:/ui/android/assets/covers/ghostface-why-not.jpg" },
-        // Yandex
-        { id: "alb-ya-1", title: "WILD EA$T", artist: "SALUKI", source: "Yandex", color: "#3A2016", coverUrl: "qrc:/ui/android/assets/covers/saluki-wildeast.jpg" },
-        { id: "alb-ya-2", title: "Чарт Яндекс Музыки", artist: "Anna Asti", source: "Yandex", color: "#3D120B", coverUrl: "qrc:/ui/android/assets/covers/anna-asti-bars.jpg" },
-        { id: "alb-ya-3", title: "Громкие новинки", artist: "JONY", source: "Yandex", color: "#2C1E38", coverUrl: "qrc:/ui/android/assets/covers/jony-kometa.jpg" },
-        // YouTube
-        { id: "alb-yt-1", title: "YAMAKASI", artist: "Miyagi & Эндшпиль", source: "YouTube", color: "#1A2536", coverUrl: "qrc:/ui/android/assets/covers/miyagi-yamakasi.jpg" },
-        { id: "alb-yt-2", title: "Evolve", artist: "Imagine Dragons", source: "YouTube", color: "#1F2B1F", coverUrl: "qrc:/ui/android/assets/covers/imagine-dragons-believer.jpg" },
-        { id: "alb-yt-3", title: "After Hours", artist: "The Weeknd", source: "YouTube", color: "#381010", coverUrl: "qrc:/ui/android/assets/covers/weeknd-blinding-lights.jpg" }
-    ]
-
-    function getFilteredAlbums() {
-        if (!window.activeSourceFilter || window.activeSourceFilter === "All") {
-            return window.recommendedAlbums;
-        }
-        var filter = window.activeSourceFilter.toUpperCase();
-        var res = [];
-        for (var i = 0; i < window.recommendedAlbums.length; ++i) {
-            var item = window.recommendedAlbums[i];
-            if (item.source.toUpperCase() === filter) {
-                res.push(item);
-            }
-        }
-        return res.length > 0 ? res : window.recommendedAlbums;
-    }
-
-    property var allRecommendedTracks: [
-        // VK
-        { id: "vk-1", title: "Minor", artist: "Miyagi & Andy Panda", durationStr: "2:54", source: "VK", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/miyagi-minor.jpg" },
-        { id: "vk-2", title: "Самый пьяный округ в районе", artist: "MACAN", durationStr: "2:38", source: "VK", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/macan-district.jpg" },
-        { id: "vk-3", title: "Сансара", artist: "Баста", durationStr: "3:48", source: "VK", isLibrary: true, thumbnailUrl: "qrc:/ui/android/assets/covers/basta-sansara.jpg" },
-        { id: "vk-4", title: "Боже, храни кьют-рок", artist: "Дора", durationStr: "2:22", source: "VK", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/dora-cute-rock.jpg" },
-        { id: "vk-5", title: "WILD EA$T", artist: "SALUKI", durationStr: "3:05", source: "VK", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/saluki-wildeast.jpg" },
-        // SoundCloud
-        { id: "sc-1", title: "PHUNERAL", artist: "PHARAOH", durationStr: "2:40", source: "SoundCloud", isLibrary: true, thumbnailUrl: "qrc:/ui/android/assets/covers/pharaoh-phuneral.jpg" },
-        { id: "sc-2", title: "Close Eyes", artist: "DVRST", durationStr: "2:12", source: "SoundCloud", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/dvrst-close-eyes.jpg" },
-        { id: "sc-3", title: "ODIUM", artist: "LXST CXNTURY", durationStr: "2:36", source: "SoundCloud", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/lxst-cxntury-odium.jpg" },
-        { id: "sc-4", title: "Why Not", artist: "Ghostface Playa", durationStr: "2:48", source: "SoundCloud", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/ghostface-why-not.jpg" },
-        // Yandex
-        { id: "ya-1", title: "По барам", artist: "Anna Asti", durationStr: "3:56", source: "Yandex", isLibrary: true, thumbnailUrl: "qrc:/ui/android/assets/covers/anna-asti-bars.jpg" },
-        { id: "ya-2", title: "Комета", artist: "JONY", durationStr: "2:38", source: "Yandex", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/jony-kometa.jpg" },
-        { id: "ya-3", title: "Credo", artist: "Zivert", durationStr: "3:24", source: "Yandex", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/zivert-credo.jpg" },
-        // YouTube
-        { id: "yt-1", title: "Believer", artist: "Imagine Dragons", durationStr: "3:24", source: "YouTube", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/imagine-dragons-believer.jpg" },
-        { id: "yt-2", title: "Blinding Lights", artist: "The Weeknd", durationStr: "3:20", source: "YouTube", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/weeknd-blinding-lights.jpg" },
-        { id: "yt-3", title: "In the End", artist: "Linkin Park", durationStr: "3:36", source: "YouTube", isLibrary: true, thumbnailUrl: "qrc:/ui/android/assets/covers/linkin-park-in-the-end.jpg" },
-        { id: "yt-4", title: "Do I Wanna Know?", artist: "Arctic Monkeys", durationStr: "4:32", source: "YouTube", isLibrary: false, thumbnailUrl: "qrc:/ui/android/assets/covers/arctic-monkeys-do-i-wanna-know.jpg" }
-    ]
-
-    function getFilteredTracks() {
-        if (!window.activeSourceFilter || window.activeSourceFilter === "All") {
-            return window.allRecommendedTracks;
-        }
-        var filter = window.activeSourceFilter.toUpperCase();
-        var res = [];
-        for (var i = 0; i < window.allRecommendedTracks.length; ++i) {
-            var track = window.allRecommendedTracks[i];
-            if (track.source.toUpperCase() === filter) {
-                res.push(track);
-            }
-        }
-        return res.length > 0 ? res : window.allRecommendedTracks;
-    }
 
     function getSourceName(src) {
         if (!src) return "Все источники"
@@ -293,7 +222,7 @@ ApplicationWindow {
                     id: headerTitleText
                     text: {
                         switch (window.currentTab) {
-                            case 0: return "Избранное"
+                            case 0: return "Главная"
                             case 1: return "Поиск"
                             case 2: return "Распознавание"
                             case 3: return "Медиатека"
@@ -431,7 +360,7 @@ ApplicationWindow {
             SubScreen {
                 id: subScreen
                 z: 50
-                albumsList: window.recommendedAlbums
+                albumsList: player ? player.recommendedMixes : []
 
                 onBackClicked: {
                     subScreen.goBack()
@@ -455,19 +384,37 @@ ApplicationWindow {
                 }
                 onMoreClicked: function(index, title, artist, isLibrary) {
                     trackActionSheet.trackIndex = index
+                    trackActionSheet.recIndex = -1
                     trackActionSheet.trackTitle = title
                     trackActionSheet.trackArtist = artist
+                    trackActionSheet.trackSource = player.getTrackSource(index)
                     trackActionSheet.isLibrary = isLibrary
                     trackActionSheet.open()
                 }
-                onAlbumSelected: function(albumTitle, albumArtist, albumSource) {
-                    subScreen.previousViewMode = "albums"
-                    subScreen.customTracksList = []
-                    player.openAlbum(albumTitle, albumArtist, albumSource || window.activeSourceFilter)
-                    subScreen.title = albumTitle
-                    subScreen.subtitle = albumArtist + " • Альбом (" + (albumSource || window.activeSourceFilter) + ")"
-                    subScreen.viewMode = "tracks"
-                    subScreen.isOpen = true
+                onAlbumSelected: function(albumTitle, albumArtist, albumSource, albumIndex) {
+                    if (albumIndex !== undefined && albumIndex >= 0 && player.recommendedMixes && albumIndex < player.recommendedMixes.length) {
+                        var mixItem = player.recommendedMixes[albumIndex]
+                        if (mixItem && mixItem.isWave) {
+                            player.openRecommendedMix(albumIndex)
+                            subScreen.isOpen = false
+                            return
+                        }
+                        subScreen.previousViewMode = "albums"
+                        subScreen.customTracksList = []
+                        player.openRecommendedMix(albumIndex)
+                        subScreen.title = albumTitle
+                        subScreen.subtitle = (albumArtist ? (albumArtist + " • ") : "") + window.getSourceName(albumSource || window.activeSourceFilter)
+                        subScreen.viewMode = "tracks"
+                        subScreen.isOpen = true
+                    } else {
+                        subScreen.previousViewMode = "albums"
+                        subScreen.customTracksList = []
+                        player.openAlbum(albumTitle, albumArtist, albumSource || window.activeSourceFilter)
+                        subScreen.title = albumTitle
+                        subScreen.subtitle = albumArtist + " • " + window.getSourceName(albumSource || window.activeSourceFilter)
+                        subScreen.viewMode = "tracks"
+                        subScreen.isOpen = true
+                    }
                 }
             }
 
@@ -613,6 +560,7 @@ ApplicationWindow {
                                         height: 48
                                         radius: 24
                                         color: window.colAccentActive
+                                        z: 5
 
                                         ArgonIcon {
                                             anchors.centerIn: parent
@@ -620,6 +568,15 @@ ApplicationWindow {
                                             name: "play"
                                             size: 20
                                             color: "#09090C"
+                                        }
+
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            onClicked: {
+                                                player.triggerHaptic()
+                                                player.openFavoritesForSource(window.activeSourceFilter)
+                                                player.playTrackAtIndex(0)
+                                            }
                                         }
                                     }
                                 }
@@ -668,8 +625,11 @@ ApplicationWindow {
 
                             MouseArea {
                                 anchors.fill: parent
+                                z: 1
                                 onClicked: {
                                     player.openFavoritesForSource(window.activeSourceFilter)
+                                    subScreen.previousViewMode = ""
+                                    subScreen.customTracksList = []
                                     subScreen.title = window.getSourceName(window.activeSourceFilter)
                                     subScreen.subtitle = (window.activeSourceFilter === "Offline" ? "Скачанные треки" : (window.activeSourceFilter === "All" ? "Все источники" : "Избранное " + window.getSourceName(window.activeSourceFilter)))
                                     subScreen.viewMode = "tracks"
@@ -679,39 +639,176 @@ ApplicationWindow {
                         }
                     }
 
-                    // 2. ЗАГОЛОВОК "РЕКОМЕНДАЦИИ" В СТИЛЕ "ИЗБРАННОЕ"
-                    Text {
-                        text: "Рекомендации"
-                        font.pixelSize: 22
-                        font.bold: true
-                        color: window.colTextPrimary
-                        Layout.topMargin: 8
+                    // 2. БЛОК «МОЯ ВОЛНА» (Бесконечный поток + фильтр настроения)
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: waveCardCol.implicitHeight + 32
+                        implicitHeight: waveCardCol.implicitHeight + 32
+                        radius: 12
+                        color: window.colBgSurfaceElevated
+                        border.color: (player && player.isWaveActive) ? Qt.rgba(window.colAccentActive.r, window.colAccentActive.g, window.colAccentActive.b, 0.45) : window.colBorderShell
+                        border.width: 1
+
+                        ColumnLayout {
+                            id: waveCardCol
+                            anchors.fill: parent
+                            anchors.margins: 16
+                            spacing: 12
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 12
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
+
+                                    RowLayout {
+                                        spacing: 8
+                                        Rectangle {
+                                            width: 8
+                                            height: 8
+                                            radius: 4
+                                            color: (player && player.isWaveActive && player.isPlaying) ? window.colAccentActive : window.colTextSubdued
+                                        }
+                                        Text {
+                                            text: (player && player.isWaveActive) ? "В эфире • " + window.getSourceName(window.activeSourceFilter) : "Бесконечный поток"
+                                            font.pixelSize: 12
+                                            color: (player && player.isWaveActive) ? window.colAccentActive : window.colTextSecondary
+                                        }
+                                    }
+
+                                    Text {
+                                        text: "Моя волна"
+                                        font.pixelSize: 22
+                                        font.weight: Font.DemiBold
+                                        color: window.colTextPrimary
+                                        Layout.fillWidth: true
+                                    }
+
+                                    Text {
+                                        text: (player && player.isWaveActive && player.currentTitle !== "" && player.currentTitle !== "Не играет")
+                                              ? (player.currentArtist + " — " + player.currentTitle)
+                                              : "Персональный радиопоток с автоподгрузкой треков"
+                                        font.pixelSize: 13
+                                        color: window.colTextSecondary
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                }
+
+                                Rectangle {
+                                    width: 48
+                                    height: 48
+                                    radius: 24
+                                    color: window.colAccentActive
+
+                                    ArgonIcon {
+                                        anchors.centerIn: parent
+                                        anchors.horizontalCenterOffset: (player && player.isWaveActive && player.isPlaying) ? 0 : 1.5
+                                        name: (player && player.isWaveActive && player.isPlaying) ? "pause" : "play"
+                                        size: 20
+                                        color: "#09090C"
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: {
+                                            player.triggerHaptic()
+                                            player.toggleMyWave(window.activeSourceFilter)
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Настройка потока (4 чипа настроения)
+                            Flickable {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 36
+                                implicitHeight: 36
+                                contentWidth: moodChipsRow.implicitWidth
+                                contentHeight: 36
+                                boundsBehavior: Flickable.StopAtBounds
+                                flickableDirection: Flickable.HorizontalFlick
+                                clip: true
+
+                                RowLayout {
+                                    id: moodChipsRow
+                                    height: parent.height
+                                    spacing: 8
+
+                                    Repeater {
+                                        model: [
+                                            { id: "default", label: "По вкусу" },
+                                            { id: "discover", label: "Открытия" },
+                                            { id: "familiar", label: "Знакомое" },
+                                            { id: "recent", label: "Недавнее" }
+                                        ]
+
+                                        delegate: Rectangle {
+                                            readonly property bool isMoodSelected: (player ? player.waveMood : "default") === modelData.id
+                                            height: 32
+                                            width: moodChipText.implicitWidth + 24
+                                            radius: 8
+                                            color: isMoodSelected ? window.colAccentActiveDim : window.colBgHighlight
+                                            border.color: isMoodSelected ? window.colAccentActive : window.colBorderInner
+
+                                            Text {
+                                                id: moodChipText
+                                                anchors.centerIn: parent
+                                                text: modelData.label
+                                                font.pixelSize: 12
+                                                font.weight: isMoodSelected ? Font.Medium : Font.Normal
+                                                color: isMoodSelected ? window.colAccentActive : window.colTextSecondary
+                                            }
+
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                anchors.topMargin: -8
+                                                anchors.bottomMargin: -8
+                                                onClicked: {
+                                                    player.triggerHaptic()
+                                                    player.setWaveMood(modelData.id)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
 
-                    // 3. СЕКЦИЯ АЛЬБОМОВ
+                    // 3. СЕКЦИЯ ПОДБОРОК И МИКСОВ
                     RowLayout {
                         Layout.fillWidth: true
+                        visible: player && player.recommendedMixes && player.recommendedMixes.length > 0
 
                         Text {
-                            text: "Альбомы"
-                            font.pixelSize: 16
-                            font.bold: true
+                            text: "Подборки и миксы"
+                            font.pixelSize: 18
+                            font.weight: Font.DemiBold
                             color: window.colTextPrimary
                             Layout.fillWidth: true
                         }
 
-                        Text {
-                            text: "Перейти →"
-                            font.pixelSize: 12
-                            font.bold: true
-                            color: window.colAccentActive
-
+                        Item {
+                            width: mixesAllText.implicitWidth + 8
+                            height: 48
+                            Text {
+                                id: mixesAllText
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "Все →"
+                                font.pixelSize: 13
+                                font.weight: Font.Medium
+                                color: window.colAccentActive
+                            }
                             MouseArea {
                                 anchors.fill: parent
                                 onClicked: {
-                                    subScreen.title = "Все альбомы"
-                                    subScreen.subtitle = "Релизы (" + (window.activeSourceFilter === "All" ? "Все источники" : window.activeSourceFilter) + ")"
-                                    subScreen.albumsList = window.getFilteredAlbums()
+                                    subScreen.title = "Подборки и миксы"
+                                    subScreen.subtitle = window.getSourceName(window.activeSourceFilter)
+                                    subScreen.albumsList = player.recommendedMixes
                                     subScreen.customTracksList = []
                                     subScreen.previousViewMode = ""
                                     subScreen.viewMode = "albums"
@@ -721,118 +818,76 @@ ApplicationWindow {
                         }
                     }
 
-                    // Виниловая карусель альбомов
+                    // Карусель подборок и миксов
                     Flickable {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 145
+                        Layout.preferredHeight: 164
+                        implicitHeight: 164
+                        visible: player && player.recommendedMixes && player.recommendedMixes.length > 0
                         contentWidth: albumsRow.implicitWidth + 8
-                        contentHeight: height
+                        contentHeight: 164
                         boundsBehavior: Flickable.StopAtBounds
-                        clip: false
+                        flickableDirection: Flickable.HorizontalFlick
+                        clip: true
 
-                        RowLayout {
+                        Row {
                             id: albumsRow
-                            spacing: 14
-                            height: parent.height
+                            y: 0
+                            spacing: 12
 
                             Repeater {
-                                model: window.getFilteredAlbums()
+                                model: player ? player.recommendedMixes : []
 
                                 delegate: ColumnLayout {
-                                    width: 120
+                                    width: 124
                                     spacing: 4
 
-                                    Item {
-                                        width: 120
-                                        height: 104
+                                    Rectangle {
+                                        width: 124
+                                        height: 112
+                                        radius: 12
+                                        color: modelData.color || "#181B24"
+                                        border.color: window.colBorderShell
+                                        clip: true
 
-                                        // Vinyl Disc slipping behind the jacket
-                                        Rectangle {
-                                            x: 18
-                                            y: 4
-                                            width: 96
-                                            height: 96
-                                            radius: 48
-                                            color: "#121216"
-                                            border.color: "#1FFFFFFF"
-
-                                            Rectangle {
-                                                anchors.centerIn: parent
-                                                width: 72
-                                                height: 72
-                                                radius: 36
-                                                color: "transparent"
-                                                border.color: "#0DFFFFFF"
-                                            }
-                                            Rectangle {
-                                                anchors.centerIn: parent
-                                                width: 48
-                                                height: 48
-                                                radius: 24
-                                                color: "transparent"
-                                                border.color: "#12FFFFFF"
-                                            }
-                                            Rectangle {
-                                                anchors.centerIn: parent
-                                                width: 24
-                                                height: 24
-                                                radius: 12
-                                                color: modelData.source === "VK" ? "#0077FF" : (modelData.source === "SoundCloud" ? "#FF5500" : (modelData.source === "Yandex" ? "#FC3F1D" : "#FF0000"))
-                                                border.color: "#000000"
-                                                border.width: 2
-                                            }
+                                        Image {
+                                            id: mixCoverImg
+                                            anchors.fill: parent
+                                            source: modelData.coverUrl || ""
+                                            sourceSize: Qt.size(240, 240)
+                                            fillMode: Image.PreserveAspectCrop
+                                            asynchronous: true
+                                            visible: source !== "" && status === Image.Ready
                                         }
 
-                                        // Vinyl Jacket
-                                        Rectangle {
-                                            x: 0
-                                            y: 0
-                                            width: 100
-                                            height: 100
-                                            radius: 10
-                                            color: modelData.color
-                                            border.color: window.colBorderShell
-                                            clip: true
+                                        ArgonIcon {
+                                            anchors.centerIn: parent
+                                            name: modelData.isWave ? "radar" : "disc"
+                                            size: 36
+                                            color: modelData.isWave ? window.colAccentActive : "#3A3A48"
+                                            visible: !mixCoverImg.visible
+                                        }
 
-                                            Image {
-                                                anchors.fill: parent
-                                                source: modelData.coverUrl || ""
-                                                sourceSize: Qt.size(200, 200)
-                                                fillMode: Image.PreserveAspectCrop
-                                                asynchronous: true
-                                                visible: status === Image.Ready
-                                            }
+                                        SourceBadge {
+                                            anchors.bottom: parent.bottom
+                                            anchors.right: parent.right
+                                            anchors.margins: 6
+                                            sourceName: modelData.source || "VK"
+                                            badgeSize: 13
+                                        }
 
-                                            Item {
-                                                anchors.centerIn: parent
-                                                width: 44
-                                                height: 44
-                                                visible: !modelData.coverUrl
-
-                                                ArgonIcon {
-                                                    anchors.centerIn: parent
-                                                    name: "disc"
-                                                    size: 40
-                                                    color: "#3A3A48"
-                                                }
-                                            }
-
-                                            SourceBadge {
-                                                anchors.bottom: parent.bottom
-                                                anchors.right: parent.right
-                                                anchors.margins: 4
-                                                sourceName: modelData.source
-                                                badgeSize: 11
-                                            }
-
-                                            MouseArea {
-                                                anchors.fill: parent
-                                                onClicked: {
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            onClicked: {
+                                                player.triggerHaptic()
+                                                if (modelData.isWave) {
+                                                    player.openRecommendedMix(index)
+                                                } else {
                                                     subScreen.previousViewMode = ""
                                                     subScreen.customTracksList = []
-                                                    player.openAlbum(modelData.title, modelData.artist, modelData.source)
-                                                    subScreen.title = modelData.title
-                                                    subScreen.subtitle = modelData.artist + " • Альбом (" + modelData.source + ")"
+                                                    player.openRecommendedMix(index)
+                                                    subScreen.title = modelData.title || "Подборка"
+                                                    subScreen.subtitle = (modelData.subtitle ? (modelData.subtitle + " • ") : "") + window.getSourceName(modelData.source)
                                                     subScreen.viewMode = "tracks"
                                                     subScreen.isOpen = true
                                                 }
@@ -841,17 +896,17 @@ ApplicationWindow {
                                     }
 
                                     Text {
-                                        text: modelData.title
-                                        font.pixelSize: 12
-                                        font.bold: true
+                                        text: modelData.title || "Подборка"
+                                        font.pixelSize: 13
+                                        font.weight: Font.Medium
                                         color: window.colTextPrimary
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
                                     }
 
                                     Text {
-                                        text: modelData.artist
-                                        font.pixelSize: 10
+                                        text: modelData.subtitle || modelData.artist || window.getSourceName(modelData.source)
+                                        font.pixelSize: 11
                                         color: window.colTextSecondary
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
@@ -861,61 +916,113 @@ ApplicationWindow {
                         }
                     }
 
-                    // 4. СЕКЦИЯ ТРЕКОВ
+                    // 4. СЕКЦИЯ ПЕРСОНАЛЬНЫХ РЕКОМЕНДАЦИЙ
                     RowLayout {
                         Layout.fillWidth: true
                         Layout.topMargin: 4
+                        spacing: 8
 
                         Text {
-                            text: "Треки"
-                            font.pixelSize: 16
-                            font.bold: true
+                            text: "Рекомендации"
+                            font.pixelSize: 18
+                            font.weight: Font.DemiBold
                             color: window.colTextPrimary
                             Layout.fillWidth: true
                         }
 
-                        Text {
-                            text: "Перейти →"
-                            font.pixelSize: 12
-                            font.bold: true
-                            color: window.colAccentActive
+                        Rectangle {
+                            width: recRefreshRow.implicitWidth + 20
+                            height: 32
+                            radius: 8
+                            color: recRefreshMa.pressed ? window.colBgHighlight : window.colBgSurfaceElevated
+                            border.color: window.colBorderShell
+
+                            RowLayout {
+                                id: recRefreshRow
+                                anchors.centerIn: parent
+                                spacing: 6
+
+                                ArgonIcon {
+                                    name: "refresh"
+                                    size: 13
+                                    color: (player && player.isLoadingRecommendations) ? window.colAccentActive : window.colTextSecondary
+                                }
+
+                                Text {
+                                    text: (player && player.isLoadingRecommendations) ? "Загрузка" : "Обновить"
+                                    font.pixelSize: 12
+                                    color: window.colTextSecondary
+                                }
+                            }
 
                             MouseArea {
+                                id: recRefreshMa
                                 anchors.fill: parent
+                                anchors.topMargin: -8
+                                anchors.bottomMargin: -8
                                 onClicked: {
-                                    subScreen.title = "Все треки"
-                                    subScreen.subtitle = "Рекомендации (" + (window.activeSourceFilter === "All" ? "Все источники" : window.activeSourceFilter) + ")"
-                                    subScreen.customTracksList = window.getFilteredTracks()
-                                    subScreen.previousViewMode = ""
-                                    subScreen.viewMode = "tracks"
-                                    subScreen.isOpen = true
+                                    player.triggerHaptic()
+                                    player.refreshHomeRecommendations(window.activeSourceFilter)
                                 }
                             }
                         }
                     }
 
-                    // Список треков
+                    // Состояние загрузки / пустого списка рекомендаций
+                    Rectangle {
+                        Layout.fillWidth: true
+                        height: 88
+                        radius: 12
+                        color: window.colBgSurfaceElevated
+                        border.color: window.colBorderShell
+                        visible: !player || !player.recommendedTracks || player.recommendedTracks.length === 0
+
+                        RowLayout {
+                            anchors.centerIn: parent
+                            spacing: 10
+
+                            BusyIndicator {
+                                running: player ? player.isLoadingRecommendations : false
+                                visible: running
+                                width: 22
+                                height: 22
+                            }
+
+                            Text {
+                                text: (player && player.isLoadingRecommendations)
+                                      ? "Подбираем треки из " + window.getSourceName(window.activeSourceFilter)
+                                      : "Нажмите «Обновить» для загрузки рекомендаций"
+                                font.pixelSize: 13
+                                color: window.colTextSecondary
+                            }
+                        }
+                    }
+
+                    // Список рекомендованных треков
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 2
+                        spacing: 4
+                        visible: player && player.recommendedTracks && player.recommendedTracks.length > 0
 
                         Repeater {
-                            model: window.getFilteredTracks()
+                            model: player ? player.recommendedTracks : []
 
                             delegate: TrackDelegate {
                                 Layout.fillWidth: true
 
                                 onTrackClicked: {
-                                    player.playRecommendedTrack(modelData.title, modelData.artist, modelData.source, modelData.thumbnailUrl)
+                                    player.playRecommendedTrackAt(index)
                                 }
                                 onLikeClicked: {
-                                    modelData.isLibrary = !modelData.isLibrary
-                                    window.showToast(modelData.isLibrary ? "Добавлено в избранное " + modelData.source : "Удалено из избранного " + modelData.source)
+                                    player.triggerHaptic()
+                                    player.toggleRecommendedFavorite(index)
                                 }
                                 onMoreClicked: {
                                     trackActionSheet.trackIndex = -1
+                                    trackActionSheet.recIndex = index
                                     trackActionSheet.trackTitle = modelData.title || "Трек"
                                     trackActionSheet.trackArtist = modelData.artist || ""
+                                    trackActionSheet.trackSource = modelData.source || window.activeSourceFilter
                                     trackActionSheet.isLibrary = modelData.isLibrary
                                     trackActionSheet.open()
                                 }
@@ -1236,8 +1343,10 @@ ApplicationWindow {
                             }
                             onMoreClicked: {
                                 trackActionSheet.trackIndex = model.index
+                                trackActionSheet.recIndex = -1
                                 trackActionSheet.trackTitle = model.title || "Трек"
                                 trackActionSheet.trackArtist = model.artist || ""
+                                trackActionSheet.trackSource = model.source || player.searchSource
                                 trackActionSheet.isLibrary = model.isLibrary
                                 trackActionSheet.open()
                             }
@@ -3651,15 +3760,19 @@ ApplicationWindow {
     TrackActionSheet {
         id: trackActionSheet
 
-        onPlayRequested: function(index) {
-            if (index >= 0) {
+        onPlayRequested: function(index, recIdx) {
+            if (recIdx >= 0) {
+                player.playRecommendedTrackAt(recIdx)
+            } else if (index >= 0) {
                 player.playTrackAtIndex(index)
             } else {
                 player.play()
             }
         }
-        onFavoriteToggled: function(index, isLibrary) {
-            if (index >= 0) {
+        onFavoriteToggled: function(index, recIdx, isLibrary) {
+            if (recIdx >= 0) {
+                player.toggleRecommendedFavorite(recIdx)
+            } else if (index >= 0) {
                 if (isLibrary) {
                     player.removeTrackFromFavorites(index)
                 } else {
@@ -3669,15 +3782,29 @@ ApplicationWindow {
                 player.toggleCurrentFavorite()
             }
         }
-        onDownloadRequested: function(index) {
-            if (index >= 0) {
+        onWaveRequested: function(index, recIdx) {
+            if (recIdx >= 0) {
+                player.startRecommendedTrackRadio(recIdx)
+            } else if (index >= 0) {
+                player.startTrackRadio(index)
+            } else {
+                player.startCurrentTrackRadio()
+            }
+        }
+        onDownloadRequested: function(index, recIdx) {
+            if (recIdx >= 0) {
+                player.downloadRecommendedTrack(recIdx)
+            } else if (index >= 0) {
                 player.downloadTrack(index)
             } else {
                 player.downloadCurrentTrack()
             }
         }
-        onQueueToggled: function(index) {
-            if (index >= 0) {
+        onQueueToggled: function(index, recIdx) {
+            if (recIdx >= 0) {
+                player.addRecommendedTrackToQueue(recIdx)
+                window.showToast("Добавлено в очередь")
+            } else if (index >= 0) {
                 if (player.isTrackInQueue(index)) {
                     player.removeTrackFromQueue(index)
                     window.showToast("Удалено из очереди")
@@ -3687,15 +3814,18 @@ ApplicationWindow {
                 }
             }
         }
-        onAddToPlaylistRequested: function(index) {
+        onAddToPlaylistRequested: function(index, recIdx) {
             window.selectedTrackIndex = index
+            window.selectedRecIndex = recIdx
             addToPlaylistDialog.open()
         }
-        onGoToAlbumRequested: function(index, title, artist) {
-            var src = (index >= 0) ? player.getTrackSource(index) : player.currentTrackSource
+        onGoToAlbumRequested: function(index, recIdx, title, artist, source) {
+            var src = source && source !== "" ? source : ((index >= 0) ? player.getTrackSource(index) : player.currentTrackSource)
             player.openAlbum(title, artist, src)
+            subScreen.previousViewMode = ""
+            subScreen.customTracksList = []
             subScreen.title = title
-            subScreen.subtitle = artist + " • Альбом (" + src + ")"
+            subScreen.subtitle = artist + " • " + window.getSourceName(src)
             subScreen.viewMode = "tracks"
             subScreen.isOpen = true
         }
@@ -3861,7 +3991,11 @@ ApplicationWindow {
                         id: plItemM
                         anchors.fill: parent
                         onClicked: {
-                            player.addTrackToPlaylist(modelData, window.selectedTrackIndex)
+                            if (window.selectedRecIndex >= 0) {
+                                player.addRecommendedTrackToPlaylist(modelData, window.selectedRecIndex)
+                            } else {
+                                player.addTrackToPlaylist(modelData, window.selectedTrackIndex)
+                            }
                             addToPlaylistDialog.close()
                         }
                     }
@@ -3905,8 +4039,10 @@ ApplicationWindow {
         }
         onOpenMoreActions: {
             trackActionSheet.trackIndex = -1
+            trackActionSheet.recIndex = -1
             trackActionSheet.trackTitle = player.currentTitle
             trackActionSheet.trackArtist = player.currentArtist
+            trackActionSheet.trackSource = player.currentTrackSource
             trackActionSheet.isLibrary = player.isCurrentFavorite
             trackActionSheet.z = 5000
             trackActionSheet.open()

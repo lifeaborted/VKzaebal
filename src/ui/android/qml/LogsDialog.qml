@@ -5,7 +5,7 @@ import QtQuick.Layouts
 Popup {
     id: logsPopup
     anchors.centerIn: parent
-    width: Math.min(parent.width * 0.94, 540)
+    width: Math.min(parent.width * 0.94, parent.width - 24)
     height: Math.min(parent.height * 0.90, 680)
     modal: true
     focus: true
@@ -49,12 +49,16 @@ Popup {
                     font.pixelSize: 16
                     font.bold: true
                     color: "#FFFFFF"
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
                 }
 
                 Text {
-                    text: "Диагностика и события плеера в реальном времени"
+                    text: "События плеера в реальном времени"
                     font.pixelSize: 11
                     color: "#909499"
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
                 }
             }
 
@@ -162,11 +166,6 @@ Popup {
                     wrapMode: TextEdit.WrapAnywhere
                     background: Item {}
                     padding: 0
-                }
-
-                ScrollBar.vertical: ScrollBar {
-                    id: vScrollBar
-                    policy: ScrollBar.AsNeeded
                 }
             }
 

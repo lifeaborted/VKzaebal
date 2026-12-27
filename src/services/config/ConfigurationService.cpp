@@ -15,7 +15,8 @@ void ConfigurationService::EnsureDefaultConfig() {
     if (!fileExisted && settings.allKeys().isEmpty()) {
         settings.setValue("Audio/CrossfadeDurationMs", 3000);
         settings.setValue("Audio/CrossfadePlayback", false);
-        settings.setValue("Audio/LoudnessNormalizationEnabled", true);
+        settings.setValue("Audio/LoudnessNormalizationEnabled", false);
+        settings.setValue("Audio/HeadroomV2Migrated", true);
         settings.setValue("Session/Volume", 1.0f);
         settings.setValue("Session/Shuffle", false);
         settings.setValue("Session/AutoPlay", false);
@@ -59,7 +60,14 @@ void ConfigurationService::EnsureDefaultConfig() {
             settings.setValue("Audio/CrossfadePlayback", false);
         }
         if (!settings.contains("Audio/LoudnessNormalizationEnabled")) {
-            settings.setValue("Audio/LoudnessNormalizationEnabled", true);
+            settings.setValue("Audio/LoudnessNormalizationEnabled", false);
+        }
+        if (!settings.value("Audio/HeadroomV2Migrated", false).toBool()) {
+            settings.setValue("Audio/LoudnessNormalizationEnabled", false);
+#if defined(Q_OS_ANDROID)
+            settings.setValue("Session/Volume", 1.0f);
+#endif
+            settings.setValue("Audio/HeadroomV2Migrated", true);
         }
         if (!settings.contains("UI/HapticFeedbackEnabled")) {
             settings.setValue("UI/HapticFeedbackEnabled", true);
@@ -158,7 +166,7 @@ void ConfigurationService::SetAutoPlay(bool autoPlay) {
 
 bool ConfigurationService::GetLoudnessNormalizationEnabled() const {
     QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
-    return settings.value("Audio/LoudnessNormalizationEnabled", true).toBool();
+    return settings.value("Audio/LoudnessNormalizationEnabled", false).toBool();
 }
 
 void ConfigurationService::SetLoudnessNormalizationEnabled(bool enabled) {

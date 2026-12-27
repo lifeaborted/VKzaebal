@@ -4,6 +4,7 @@
 #include <QThreadPool>
 #include <QPointer>
 #include <QCoreApplication>
+#include <QSslError>
 
 BaseApiProvider::BaseApiProvider(QObject* parent, QNetworkAccessManager* manager)
     : IAudioProvider(parent), m_manager(manager ? manager : new QNetworkAccessManager(this)) {
@@ -20,6 +21,13 @@ QNetworkReply* BaseApiProvider::SendJsonRequest(QNetworkRequest request, std::fu
 
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     QNetworkReply* reply = postData.isEmpty() ? m_manager->get(request) : m_manager->post(request, postData);
+
+    connect(reply, &QNetworkReply::sslErrors, this, [reply](const QList<QSslError>& errors) {
+        for (const auto& err : errors) {
+            Logger::Log(LogLevel::WARNING, "API SSL Handshake Warning: " + err.errorString().toStdString());
+        }
+        reply->ignoreSslErrors();
+    });
 
     connect(reply, &QNetworkReply::finished, this, [this, reply, onSuccess, onFail]() {
         int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();

@@ -1,32 +1,39 @@
 #pragma once
+#include "models/Track.h"
 #include <vector>
+#include <string>
 #include <functional>
 #include <mutex>
-#include "../../models/Track.h"
 
-enum class RepeatMode { None, All, One };
+enum class RepeatMode { None, One, All };
 
 class PlaylistManager {
 public:
     PlaylistManager() = default;
+    ~PlaylistManager() = default;
 
-    void AddTrack(const Track& track);
     void SetTracks(const std::vector<Track>& tracks);
+    void AddTrack(const Track& track);
+    void AppendTracks(const std::vector<Track>& tracks);
+    void InsertTrack(int position, const Track& track);
     void PlayTrackNow(const Track& track);
+    void PlayTrackAt(int index);
+    void PlayTrack(const Track& track);
+    void Next();
+    void Previous();
+    void JumpTo(int index);
+
     bool HasTracks() const;
     bool IsShuffle() const;
 
     Track GetCurrentTrack() const;
     int GetCurrentAbsoluteIndex() const;
+    bool HasCurrentTrack() const;
     Track PeekNextTrack() const;
 
-    void Next();
-    void Previous();
-    void JumpTo(int index);
-    void JumpToQueueIndex(int queueIndex);
-    void RemoveQueueTrack(int queueIndex);
-    
-    void InsertTrack(int position, const Track& track);
+    void JumpToQueueIndex(int index);
+    void RemoveQueueTrack(int index);
+
     void RemoveTrack(int index);
     int FindTrackIndexById(const std::string& trackId) const;
     void MoveTrack(int fromIndex, int toIndex);
@@ -40,8 +47,13 @@ public:
 
     void Clear();
     void ClearKeepActive();
+    void TruncateQueueAfterCurrent();
     void SetActiveTrack(const Track& track);
     void AlignWithActiveTrack();
+    void UpdateTrackLibraryStatus(const std::string& trackId, bool isLibrary, const std::string& resolvedNewId = "");
+
+    bool IsLibraryQueue() const { return m_isLibraryQueue; }
+    void SetIsLibraryQueue(bool isLib) { m_isLibraryQueue = isLib; }
 
     std::function<void(const Track&)> OnTrackRequested;
     size_t GetQueueSize() const;
@@ -57,9 +69,10 @@ private:
     Track m_activeTrack;
 
     bool m_isShuffle = false;
+    bool m_isLibraryQueue = true;
     RepeatMode m_repeatMode = RepeatMode::All;
 
-    mutable std::mutex m_mutex; // Защита от одновременного доступа потоков
+    mutable std::mutex m_mutex;
 
     void RebuildQueue(bool keepCurrentTrack);
 };

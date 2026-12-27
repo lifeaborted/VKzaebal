@@ -70,6 +70,10 @@ public:
 
     void SetNormalizationEnabled(bool enabled) override;
     bool IsNormalizationEnabled() const override;
+    void SetTrackPrecalculatedGain(float gain) override;
+    void ResetTrackNormalization(const std::string& trackId = "") override;
+    float GetCurrentTrackCalculatedGain() const override;
+    float GetCurrentTrackCalculatedRms() const override;
 
     static constexpr int SAMPLE_RATE = 44100;
 
@@ -103,6 +107,8 @@ private:
     std::unique_ptr<ma_decoder, DecoderDeleter> m_decoder;          // Декодер для чтения файлов
     bool m_isDecoderInitialized = false;                            // Флаг состояния декодера
     std::mutex m_audioMutex;                                        // Защита от конфликта потоков
+
+    std::mutex m_decoderMutex;                                      // Защита декодеров (AAC/MP3) от одновременного ресета
     HANDLE_AACDECODER m_aacDecoder = nullptr;                       // Указатель на FDK-AAC декодер
     RingBuffer m_pcmBuffer;                                         // Потокобезопасный буфер для PCM
     std::vector<uint8_t> m_aacBuffer;                               // Временный буфер для сырых скачанных данных
@@ -148,6 +154,8 @@ private:
     std::vector<uint8_t> m_mp3Buffer;
     size_t m_mp3ReadOffset = 0;
     MpegTsDemuxer m_demuxer;
+    std::atomic<bool> m_demuxerResetRequested{false};
+    std::atomic<bool> m_demuxerPreserveFormat{false};
 
     // --- ПЕРЕМЕННЫЕ ВИЗУАЛИЗАТОРА ---
     static constexpr size_t FFT_SIZE = 256;
@@ -183,5 +191,13 @@ private:
 
     // --- ПЕРЕМЕННЫЕ ВЫРАВНИВАНИЯ ГРОМКОСТИ (НОРМАЛИЗАЦИЯ) ---
     std::atomic<bool> m_isNormalizationEnabled{true};
+    std::atomic<float> m_currentTrackGain{1.0f};
+    std::atomic<bool> m_gainLocked{false};
     float m_normGain{1.0f};
+    uint32_t m_analyzedFramesCount{0};
+    double m_initialSumSq{0.0};
+    uint64_t m_initialSamples{0};
+    double m_totalTrackSumSq{0.0};
+    uint64_t m_totalTrackSamples{0};
+    std::string m_currentNormalizedTrackId;
 };

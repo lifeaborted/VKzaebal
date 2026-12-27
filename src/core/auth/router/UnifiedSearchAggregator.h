@@ -19,6 +19,9 @@ public:
     void AddTrackToFavorites(const Track& track,
                              std::function<void(bool success, const std::string& error)> callback);
 
+    void AddTrackToFavoritesWithId(const Track& track,
+                                   std::function<void(bool success, const std::string& error, const std::string& resolvedId)> callback);
+
     void RemoveTrackFromFavorites(const Track& track,
                                 std::function<void(bool success, const std::string& error)> callback);
 

@@ -27,6 +27,15 @@ public:
                                   std::function<void(bool success, const std::string& error)> callback) override;
 
     std::vector<Track> ParseSoundCloudTracks(const QJsonArray& collection);
+    void FetchRecommendations(std::function<void(const std::vector<Track>&)> callback);
+
+    void FetchRecommendations(int count, const std::string& moodFilter,
+                              std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) override;
+    void FetchWaveTracks(int count, const std::string& moodFilter, const std::string& seedTrackId,
+                         std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) override;
+    void FetchPersonalMixes(std::function<void(const std::vector<RecommendedMix>& mixes, const std::string& error)> callback) override;
+    void FetchMixTracks(const RecommendedMix& mix,
+                        std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) override;
 
 protected:
     bool HandleApiError(const QJsonDocument& json, int httpStatusCode) override;

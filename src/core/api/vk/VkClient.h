@@ -25,10 +25,20 @@ public:
                      std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) override;
     void AddTrackToFavorites(const std::string& trackId, const std::string& ownerId,
                              std::function<void(bool success, const std::string& error)> callback) override;
+    void AddTrackToFavoritesWithId(const std::string& trackId, const std::string& ownerId,
+                                   std::function<void(bool success, const std::string& error, const std::string& resolvedId)> callback) override;
     void RemoveTrackFromFavorites(const std::string& trackId, const std::string& ownerId,
                                   std::function<void(bool success, const std::string& error)> callback) override;
 
-    static std::vector<Track> ParseVkTracks(const QJsonArray& items);
+    void FetchRecommendations(int count, const std::string& moodFilter,
+                              std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) override;
+    void FetchWaveTracks(int count, const std::string& moodFilter, const std::string& seedTrackId,
+                         std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) override;
+    void FetchPersonalMixes(std::function<void(const std::vector<RecommendedMix>& mixes, const std::string& error)> callback) override;
+    void FetchMixTracks(const RecommendedMix& mix,
+                        std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) override;
+
+    static std::vector<Track> ParseVkTracks(const QJsonArray& items, bool includeAccessKey = false);
 
     // Calculates MD5 signature for VK Android API requests: md5("/method/" + method + "?" + RAW_PARAMS + secret)
     QString CalculateSig(const std::string& method, const std::vector<std::pair<QString, QString>>& params) const;

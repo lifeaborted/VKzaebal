@@ -28,6 +28,14 @@ public:
     void RemoveTrackFromFavorites(const std::string& trackId, const std::string& ownerId,
                                   std::function<void(bool success, const std::string& error)> callback) override;
 
+    void FetchRecommendations(int count, const std::string& moodFilter,
+                              std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) override;
+    void FetchWaveTracks(int count, const std::string& moodFilter, const std::string& seedTrackId,
+                         std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) override;
+    void FetchPersonalMixes(std::function<void(const std::vector<RecommendedMix>& mixes, const std::string& error)> callback) override;
+    void FetchMixTracks(const RecommendedMix& mix,
+                        std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) override;
+
     YouTubePoTokenGenerator* GetTokenGenerator() const { return m_tokenGenerator.get(); }
     YouTubeExtractor* GetExtractor() const { return m_extractor.get(); }
 

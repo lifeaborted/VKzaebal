@@ -66,6 +66,10 @@ public:
     std::optional<SourceSession> LoadSourceSession(const std::string& source) const;
     void ClearSourceSession(const std::string& source);
 
+    // --- Кэш нормализации громкости (Loudness Cache) ---
+    bool GetTrackLoudness(const std::string& trackKey, float& outGain, float& outRms);
+    void SetTrackLoudness(const std::string& trackKey, float gain, float rms);
+
 private:
     QSqlDatabase m_db;
     std::unique_ptr<TrackRepository> m_trackRepo;

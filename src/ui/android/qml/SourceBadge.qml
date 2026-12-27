@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 
 Item {
     id: root
@@ -10,38 +11,41 @@ Item {
 
     readonly property string iconPath: {
         var s = (sourceName || "").toUpperCase()
-        if (s.indexOf("VK") !== -1) return "qrc:/ui/android/assets/icons/services/vk.png"
-        if (s.indexOf("SOUNDCLOUD") !== -1 || s === "SC") return "qrc:/ui/android/assets/icons/services/soundcloud.png"
-        if (s.indexOf("YANDEX") !== -1 || s === "YA") return "qrc:/ui/android/assets/icons/services/yandex.png"
-        if (s.indexOf("YOUTUBE") !== -1 || s === "YT") return "qrc:/ui/android/assets/icons/services/youtube.png"
-        if (s.indexOf("OFFLINE") !== -1 || s === "DL" || s === "СКАЧАННЫЕ") return "qrc:/ui/android/assets/icons/services/offline.png"
+        if (s.indexOf("VK") !== -1) return "qrc:/ui/android/assets/icons/services/vk.svg"
+        if (s.indexOf("SOUNDCLOUD") !== -1 || s === "SC") return "qrc:/ui/android/assets/icons/services/soundcloud.svg"
+        if (s.indexOf("YANDEX") !== -1 || s === "YA") return "qrc:/ui/android/assets/icons/services/yandex.svg"
+        if (s.indexOf("YOUTUBE") !== -1 || s === "YT") return "qrc:/ui/android/assets/icons/services/youtube.svg"
+        if (s.indexOf("OFFLINE") !== -1 || s === "DL" || s === "СКАЧАННЫЕ") return "qrc:/ui/android/assets/icons/services/offline.svg"
         if (s.indexOf("SPOTIFY") !== -1 || s === "SP") return ""
-        return "qrc:/ui/android/assets/icons/services/all.png"
+        return "qrc:/ui/android/assets/icons/services/all.svg"
     }
 
     Image {
         id: iconImg
         anchors.fill: parent
         source: root.iconPath
-        sourceSize: Qt.size(root.badgeSize * 2, root.badgeSize * 2)
+        readonly property int rasterPx: Math.max(32, Math.round(root.badgeSize * Math.max(2.0, Screen.devicePixelRatio)))
+        sourceSize: Qt.size(rasterPx, rasterPx)
         fillMode: Image.PreserveAspectFit
+        smooth: true
+        mipmap: true
         asynchronous: false
-        visible: status === Image.Ready
+        visible: root.iconPath !== "" && status === Image.Ready
     }
 
-    // Текстовый фоллбэк если картинка не загрузилась
+    // Текстовый фоллбэк (Spotify или если SVG не загрузился)
     Rectangle {
         anchors.fill: parent
         visible: !iconImg.visible
-        radius: 3
+        radius: Math.max(3, Math.round(root.badgeSize * 0.22))
         color: {
             var s = (root.sourceName || "").toUpperCase()
             if (s.indexOf("VK") !== -1) return "#0077FF"
             if (s.indexOf("SOUNDCLOUD") !== -1 || s === "SC") return "#FF5500"
-            if (s.indexOf("YANDEX") !== -1 || s === "YA") return "#FC3F1D"
-            if (s.indexOf("YOUTUBE") !== -1 || s === "YT") return "#FF0000"
+            if (s.indexOf("YANDEX") !== -1 || s === "YA") return "#181820"
+            if (s.indexOf("YOUTUBE") !== -1 || s === "YT") return "#FF0033"
             if (s.indexOf("SPOTIFY") !== -1 || s === "SP") return "#1DB954"
-            if (s.indexOf("OFFLINE") !== -1 || s === "DL" || s === "СКАЧАННЫЕ") return "#47B881"
+            if (s.indexOf("OFFLINE") !== -1 || s === "DL" || s === "СКАЧАННЫЕ") return "#2A7E56"
             return "#5C5C66"
         }
 
@@ -58,7 +62,7 @@ Item {
                 return "ALL"
             }
             color: "#FFFFFF"
-            font.pixelSize: Math.max(7, Math.round(root.badgeSize * 0.65))
+            font.pixelSize: Math.max(7, Math.round(root.badgeSize * 0.6))
             font.bold: true
         }
     }

@@ -154,17 +154,21 @@ const Track* TrackListModel::GetTrackAt(int index) const {
     return nullptr;
 }
 
-void TrackListModel::UpdateTrackLibraryStatus(const std::string& trackId, bool isLibrary) {
+void TrackListModel::UpdateTrackLibraryStatus(const std::string& trackId, bool isLibrary, const std::string& resolvedNewId) {
+    if (trackId.empty() && resolvedNewId.empty()) return;
     for (size_t i = 0; i < m_tracks.size(); ++i) {
-        if (m_tracks[i].id == trackId) {
+        if ((!trackId.empty() && m_tracks[i].id == trackId) ||
+            (!resolvedNewId.empty() && m_tracks[i].id == resolvedNewId)) {
             m_tracks[i].isLibrary = isLibrary;
+            if (isLibrary && !resolvedNewId.empty()) {
+                m_tracks[i].id = resolvedNewId;
+            }
             emit dataChanged(this->index(static_cast<int>(i)), this->index(static_cast<int>(i)), {IsLibraryRole});
-            break;
         }
     }
 
     if (m_previewModel) {
-        m_previewModel->UpdateTrackLibraryStatus(trackId, isLibrary);
+        m_previewModel->UpdateTrackLibraryStatus(trackId, isLibrary, resolvedNewId);
     }
 }
 

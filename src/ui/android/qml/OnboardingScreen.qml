@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 
 Item {
     id: root
@@ -31,39 +32,21 @@ Item {
         onClicked: {}
     }
 
-    // -------------------------------------------------------------------------
-    // ФОН И АМБИЕНТНОЕ СВЕЧЕНИЕ (Argon Dark Theme)
-    // -------------------------------------------------------------------------
+    // Фоновая подложка (Argon Dark Base)
     Rectangle {
         id: bgBase
         anchors.fill: parent
         color: (typeof window !== "undefined" && window.colBgBase) ? window.colBgBase : "#0C0C10"
 
-        // Верхний мягкий градиентный ореол под выбранный сервис
+        // Мягкое радиальное фоновое свечение под выбранный сервис
         Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top
-            anchors.topMargin: -70
-            width: 320
-            height: 320
-            radius: 160
-            opacity: 0.12
-            color: root.selectedColor
-
-            Behavior on color {
-                ColorAnimation { duration: 350; easing.type: Easing.OutCubic }
-            }
-        }
-
-        // Нижнее легкое свечение
-        Rectangle {
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.bottom: parent.bottom
-            anchors.bottomMargin: -60
-            width: 260
-            height: 260
-            radius: 130
-            opacity: 0.05
+            anchors.topMargin: -40
+            width: parent.width * 1.2
+            height: 280
+            radius: width / 2
+            opacity: 0.10
             color: root.selectedColor
 
             Behavior on color {
@@ -72,257 +55,220 @@ Item {
         }
     }
 
-    // -------------------------------------------------------------------------
-    // ВЕРХНЯЯ ЧАСТЬ (Логотип, Заголовки, Плитки сервисов Flow)
-    // Расположена над строго центрированной кнопкой "Войти"
-    // -------------------------------------------------------------------------
-    Item {
-        id: topSection
-        anchors.top: parent.top
-        anchors.bottom: enterButton.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.topMargin: Math.max(16, parent.height * 0.04)
-        anchors.bottomMargin: 16
+    Flickable {
+        id: mainFlickable
+        anchors.fill: parent
+        contentWidth: parent.width
+        contentHeight: Math.max(parent.height, contentCol.implicitHeight + 60)
+        boundsBehavior: Flickable.StopAtBounds
 
-        Flickable {
-            id: topFlickable
-            anchors.fill: parent
-            contentWidth: parent.width
-            contentHeight: topContentColumn.implicitHeight
-            boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AlwaysOff }
-            ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AlwaysOff }
+        ColumnLayout {
+            id: contentCol
+            width: Math.min(parent.width - 32, 380)
+            anchors.centerIn: parent
+            spacing: 20
 
-            Column {
-                id: topContentColumn
-                width: parent.width
-                y: Math.max(0, (topSection.height - implicitHeight) / 2)
-                spacing: 16
+            // 1. Артворк / Иконка приложения с акцентным свечением
+            Item {
+                Layout.alignment: Qt.AlignHCenter
+                width: 76
+                height: 76
 
-                // 1. Артворк / Иконка приложения
-                Item {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: 70
-                    height: 70
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 24
+                    color: "#16161D"
+                    border.color: "#2A2A38"
+                    border.width: 1
 
                     Rectangle {
-                        anchors.fill: parent
-                        radius: 22
-                        color: "#16161D"
-                        border.color: "#2A2A38"
-                        border.width: 1
+                        anchors.centerIn: parent
+                        width: 56
+                        height: 56
+                        radius: 28
+                        color: root.selectedColor
+                        opacity: 0.16
 
-                        Rectangle {
+                        Behavior on color {
+                            ColorAnimation { duration: 250 }
+                        }
+                    }
+
+                    ArgonIcon {
+                        anchors.centerIn: parent
+                        name: "music"
+                        size: 34
+                        color: root.selectedColor
+
+                        Behavior on color {
+                            ColorAnimation { duration: 250 }
+                        }
+                    }
+                }
+            }
+
+            // 2. Главный заголовок
+            Text {
+                Layout.alignment: Qt.AlignHCenter
+                text: "Добро пожаловать"
+                font.pixelSize: 24
+                font.bold: true
+                color: "#FFFFFF"
+            }
+
+            // 3. Подзаголовок
+            Text {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.fillWidth: true
+                text: "Выберите ваш музыкальный сервис для синхронизации плейлистов или продолжите без авторизации."
+                font.pixelSize: 13
+                lineHeight: 1.3
+                wrapMode: Text.WordWrap
+                horizontalAlignment: Text.AlignHCenter
+                color: "#8E8E9F"
+            }
+
+            Item { height: 6 }
+
+            // 4. Список источников (Flow с авто-переносом)
+            Flow {
+                id: sourcesFlow
+                Layout.alignment: Qt.AlignHCenter
+                Layout.fillWidth: true
+                spacing: 10
+
+                Repeater {
+                    model: root.services
+                    delegate: Rectangle {
+                        id: tile
+                        readonly property bool isSelected: root.selectedService === modelData.id
+                        readonly property color itemColor: Qt.color(modelData.color)
+
+                        height: 42
+                        width: tileRow.implicitWidth + 24
+                        radius: 12
+                        color: isSelected ? Qt.rgba(itemColor.r, itemColor.g, itemColor.b, 0.18) : "#14141B"
+                        border.color: isSelected ? itemColor : "#22222E"
+                        border.width: isSelected ? 1.5 : 1
+
+                        Behavior on color { ColorAnimation { duration: 200 } }
+                        Behavior on border.color { ColorAnimation { duration: 200 } }
+
+                        scale: tileMouseArea.pressed ? 0.95 : (isSelected ? 1.02 : 1.0)
+                        Behavior on scale { NumberAnimation { duration: 120; easing.type: Easing.OutQuad } }
+
+                        Row {
+                            id: tileRow
                             anchors.centerIn: parent
-                            width: 52
-                            height: 52
-                            radius: 26
-                            color: root.selectedColor
-                            opacity: 0.15
+                            spacing: 8
 
-                            Behavior on color {
-                                ColorAnimation { duration: 250 }
+                            SourceBadge {
+                                anchors.verticalCenter: parent.verticalCenter
+                                sourceName: modelData.id
+                                badgeSize: 16
+                            }
+
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: modelData.label
+                                font.pixelSize: 13
+                                font.bold: tile.isSelected
+                                color: tile.isSelected ? "#FFFFFF" : "#8E8E9F"
+
+                                Behavior on color { ColorAnimation { duration: 150 } }
                             }
                         }
 
-                        ArgonIcon {
-                            anchors.centerIn: parent
-                            name: "music"
-                            size: 34
-                            color: root.selectedColor
-
-                            Behavior on color {
-                                ColorAnimation { duration: 250 }
+                        MouseArea {
+                            id: tileMouseArea
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                root.selectedService = modelData.id
+                                if (player) player.triggerHaptic()
                             }
                         }
                     }
                 }
+            }
 
-                // 2. Главный заголовок
+            Item { height: 10 }
+
+            // 5. Кнопка "Войти"
+            Rectangle {
+                id: enterButton
+                Layout.alignment: Qt.AlignHCenter
+                Layout.fillWidth: true
+                Layout.maximumWidth: 280
+                height: 48
+                radius: 14
+                color: root.selectedColor
+                border.color: Qt.lighter(root.selectedColor, 1.15)
+                border.width: 1
+
+                Behavior on color {
+                    ColorAnimation { duration: 250; easing.type: Easing.OutCubic }
+                }
+
+                scale: enterMouseArea.pressed ? 0.97 : 1.0
+                Behavior on scale { NumberAnimation { duration: 100 } }
+
                 Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    text: "Добро пожаловать"
-                    font.pixelSize: 24
+                    anchors.centerIn: parent
+                    text: "Войти"
+                    font.pixelSize: 16
                     font.bold: true
-                    color: "#FFFFFF"
+                    color: root.selectedService === "Yandex" ? "#121218" : "#FFFFFF"
                 }
 
-                // 3. Подзаголовок
-                Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.min(parent.width - 48, 340)
-                    text: "Выберите ваш музыкальный сервис для синхронизации плейлистов или продолжите без авторизации."
-                    font.pixelSize: 13
-                    lineHeight: 1.3
-                    wrapMode: Text.WordWrap
-                    horizontalAlignment: Text.AlignHCenter
-                    color: "#8E8E9F"
-                }
-
-                Item {
-                    width: parent.width
-                    height: 4
-                }
-
-                // 4. Список источников: auto-wrapping Flow
-                Flow {
-                    id: sourcesFlow
-                    spacing: 10
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.min(parent.width - 32, 360)
-
-                    Repeater {
-                        model: root.services
-                        delegate: Rectangle {
-                            id: tile
-                            readonly property bool isSelected: root.selectedService === modelData.id
-                            readonly property color itemColor: Qt.color(modelData.color)
-
-                            height: 38
-                            width: tileRow.implicitWidth + 24
-                            radius: 12
-                            color: isSelected ? Qt.rgba(itemColor.r, itemColor.g, itemColor.b, 0.16) : "#14141B"
-                            border.color: isSelected ? itemColor : "#22222E"
-                            border.width: isSelected ? 1.5 : 1
-
-                            Behavior on color {
-                                ColorAnimation { duration: 200 }
-                            }
-                            Behavior on border.color {
-                                ColorAnimation { duration: 200 }
-                            }
-
-                            scale: tileMouseArea.pressed ? 0.95 : (isSelected ? 1.02 : 1.0)
-                            Behavior on scale {
-                                NumberAnimation { duration: 120; easing.type: Easing.OutQuad }
-                            }
-
-                            Row {
-                                id: tileRow
-                                anchors.centerIn: parent
-                                spacing: 8
-
-                                SourceBadge {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    sourceName: modelData.id
-                                    badgeSize: 16
-                                }
-
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: modelData.label
-                                    font.pixelSize: 13
-                                    font.bold: tile.isSelected
-                                    color: tile.isSelected ? "#FFFFFF" : "#8E8E9F"
-
-                                    Behavior on color {
-                                        ColorAnimation { duration: 150 }
-                                    }
-                                }
-                            }
-
-                            MouseArea {
-                                id: tileMouseArea
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    root.selectedService = modelData.id
-                                    if (player) {
-                                        player.triggerHaptic()
-                                    }
-                                }
-                            }
+                MouseArea {
+                    id: enterMouseArea
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        var svc = root.selectedService
+                        if (player) {
+                            player.triggerHaptic()
+                            player.completeOnboarding()
+                        }
+                        root.authRequested(svc)
+                        if (typeof authDialog !== "undefined" && authDialog) {
+                            authDialog.openForService(svc)
                         }
                     }
                 }
             }
-        }
-    }
 
-    // -------------------------------------------------------------------------
-    // КНОПКА "ВОЙТИ" (Строго фиксирована по центру экрана: X и Y)
-    // -------------------------------------------------------------------------
-    Rectangle {
-        id: enterButton
-        anchors.centerIn: parent
-        width: 220
-        height: 48
-        radius: 14
-        color: root.selectedColor
-        border.color: Qt.lighter(root.selectedColor, 1.2)
-        border.width: 1
+            // 6. Кнопка "Пропустить и слушать без аккаунта"
+            Rectangle {
+                id: skipButton
+                Layout.alignment: Qt.AlignHCenter
+                height: 38
+                implicitWidth: skipText.implicitWidth + 28
+                radius: 19
+                color: skipMouseArea.pressed ? "#1FFFFFFF" : "transparent"
 
-        Behavior on color {
-            ColorAnimation { duration: 250; easing.type: Easing.OutCubic }
-        }
+                Behavior on color { ColorAnimation { duration: 150 } }
 
-        scale: enterMouseArea.pressed ? 0.96 : 1.0
-        Behavior on scale {
-            NumberAnimation { duration: 100 }
-        }
-
-        Text {
-            anchors.centerIn: parent
-            text: "Войти"
-            font.pixelSize: 16
-            font.bold: true
-            color: root.selectedService === "Yandex" ? "#121218" : "#FFFFFF"
-        }
-
-        MouseArea {
-            id: enterMouseArea
-            anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
-            onClicked: {
-                var svc = root.selectedService
-                if (player) {
-                    player.triggerHaptic()
-                    player.completeOnboarding()
+                Text {
+                    id: skipText
+                    anchors.centerIn: parent
+                    text: "Пропустить и слушать без аккаунта"
+                    font.pixelSize: 13
+                    color: skipMouseArea.pressed ? "#FFFFFF" : "#7A7A8C"
                 }
-                root.authRequested(svc)
-                if (typeof authDialog !== "undefined" && authDialog) {
-                    authDialog.openForService(svc)
-                }
-            }
-        }
-    }
 
-    // -------------------------------------------------------------------------
-    // КНОПКА "ПРОПУСТИТЬ" (Внизу экрана)
-    // -------------------------------------------------------------------------
-    Rectangle {
-        id: skipButton
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 40
-        anchors.horizontalCenter: parent.horizontalCenter
-        width: skipText.implicitWidth + 32
-        height: 40
-        radius: 20
-        color: skipMouseArea.pressed ? "#1FFFFFFF" : (skipMouseArea.containsMouse ? "#0DFFFFFF" : "transparent")
-
-        Behavior on color {
-            ColorAnimation { duration: 150 }
-        }
-
-        Text {
-            id: skipText
-            anchors.centerIn: parent
-            text: "Пропустить и слушать без аккаунта"
-            font.pixelSize: 13
-            font.bold: false
-            color: skipMouseArea.pressed ? "#FFFFFF" : "#7A7A8C"
-        }
-
-        MouseArea {
-            id: skipMouseArea
-            anchors.fill: parent
-            hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: {
-                if (player) {
-                    player.triggerHaptic()
-                    player.completeOnboarding()
+                MouseArea {
+                    id: skipMouseArea
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        if (player) {
+                            player.triggerHaptic()
+                            player.completeOnboarding()
+                        }
+                    }
                 }
             }
         }

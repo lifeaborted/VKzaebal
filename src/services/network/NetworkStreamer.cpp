@@ -1,6 +1,7 @@
 #include "NetworkStreamer.h"
 #include "utils/parser/Id3Utils.h"
-#include "utils/logger/Logger.h"
+#include "utils/logger/Logger.h"
+#include "core/api/vk/VkDeviceManager.h"
 
 #include <QNetworkRequest>
 #include <QUrl>
@@ -13,6 +14,20 @@
 #include <QCoreApplication>
 #include <QSslError>
 
+
+static void SetupStreamingRequest(QNetworkRequest& req, const QUrl& url) {
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    // Гарантируем, что аудиопоток никогда не пишется в дисковый HTTP-кэш Qt
+    req.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
+    req.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
+    QString host = url.host().toLower();
+    if (host.contains("vk") || host.contains("okcdn")) {
+        req.setRawHeader("User-Agent", VkDeviceManager::Instance().GetAudioUserAgent().toUtf8());
+        req.setRawHeader("x-vk-android-client", "new");
+    } else {
+        req.setRawHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+    }
+}
 
 NetworkStreamer::NetworkStreamer(QObject* parent, QNetworkAccessManager* manager)
     : QObject(parent), m_manager(manager ? manager : new QNetworkAccessManager(this)), m_reply(nullptr) {
@@ -42,8 +57,7 @@ void NetworkStreamer::StartDownloadWithOffset(const std::string& urlString, qint
     QNetworkRequest request(url);
     m_baseUrl = url;
 
-    // Включаем поддержку редиректов
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    SetupStreamingRequest(request, url);
 
     bool isHls = (urlString.find(".m3u8") != std::string::npos);
     if (!isHls && startByteOffset > 0) {
@@ -250,7 +264,7 @@ void NetworkStreamer::DownloadKey(const QUrl& keyUrl) {
     Logger::Log(LogLevel::INFO, "Downloading AES-128 key: " + keyUrl.toString().toStdString());
     m_loadedKeyUrl = keyUrl;
     QNetworkRequest request(keyUrl);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    SetupStreamingRequest(request, keyUrl);
 
     m_reply = m_manager->get(request);
     connect(m_reply, &QNetworkReply::sslErrors, this, [this](const QList<QSslError>&) {
@@ -316,7 +330,7 @@ void NetworkStreamer::StartChunkDownload() {
                 " url=" + m_currentChunk.url.fileName().toStdString());
 
     QNetworkRequest request(m_currentChunk.url);
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    SetupStreamingRequest(request, m_currentChunk.url);
 
     m_reply = m_manager->get(request);
     connect(m_reply, &QNetworkReply::sslErrors, this, [this](const QList<QSslError>&) {
@@ -672,7 +686,7 @@ void NetworkStreamer::SeekTo(double targetSeconds) {
 
             QNetworkRequest request(m_baseUrl);
             request.setRawHeader("Range", QString("bytes=%1-").arg(targetByte).toUtf8());
-            request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+            SetupStreamingRequest(request, m_baseUrl);
 
             m_reply = m_manager->get(request);
             connect(m_reply, &QNetworkReply::sslErrors, this, [this](const QList<QSslError>&) {

@@ -10,6 +10,8 @@
 #include <memory>
 #include <deque>
 #include <mutex>
+#include <unordered_map>
+#include <unordered_set>
 #include "models/Track.h"
 
 #if defined(Q_OS_ANDROID)
@@ -48,6 +50,11 @@ class AndroidPlayerBridge : public QObject {
     Q_PROPERTY(QString fullLogs READ fullLogs NOTIFY logsUpdated)
     Q_PROPERTY(bool isCurrentFavorite READ isCurrentFavorite NOTIFY currentTrackChanged)
     Q_PROPERTY(QVariantList upNextTracks READ upNextTracks NOTIFY upNextChanged)
+    Q_PROPERTY(QVariantList recommendedTracks READ recommendedTracks NOTIFY recommendedTracksChanged)
+    Q_PROPERTY(QVariantList recommendedMixes READ recommendedMixes NOTIFY recommendedMixesChanged)
+    Q_PROPERTY(bool isWaveActive READ isWaveActive NOTIFY waveStateChanged)
+    Q_PROPERTY(QString waveMood READ waveMood WRITE setWaveMood NOTIFY waveStateChanged)
+    Q_PROPERTY(bool isLoadingRecommendations READ isLoadingRecommendations NOTIFY recommendationsLoadingChanged)
 
     // Loudness Normalization properties
     Q_PROPERTY(bool isNormalizationEnabled READ isNormalizationEnabled WRITE setNormalizationEnabled NOTIFY normalizationChanged)
@@ -343,6 +350,26 @@ public slots:
     Q_INVOKABLE void playQueueTrack(int queueIndex);
     Q_INVOKABLE void removeQueueTrack(int queueIndex);
     Q_INVOKABLE void clearUpNextQueue();
+    Q_INVOKABLE void fetchRecommendations();
+    Q_INVOKABLE void refreshHomeRecommendations(const QString& sourceFilter = "");
+    Q_INVOKABLE void startMyWave(const QString& sourceFilter = "", const QString& mood = "");
+    Q_INVOKABLE void toggleMyWave(const QString& sourceFilter = "");
+    Q_INVOKABLE void setWaveMood(const QString& mood);
+    Q_INVOKABLE void startTrackRadio(int index);
+    Q_INVOKABLE void startCurrentTrackRadio();
+    Q_INVOKABLE void startRecommendedTrackRadio(int recIndex);
+    Q_INVOKABLE void openRecommendedMix(int mixIndex);
+    Q_INVOKABLE void playRecommendedTrackAt(int recIndex);
+    Q_INVOKABLE void toggleRecommendedFavorite(int recIndex);
+    Q_INVOKABLE void addRecommendedTrackToQueue(int recIndex);
+    Q_INVOKABLE void downloadRecommendedTrack(int recIndex);
+    Q_INVOKABLE void addRecommendedTrackToPlaylist(const QString& playlistName, int recIndex);
+    Q_INVOKABLE void playCustomTrack(const QVariantMap& trackMap);
+    QVariantList recommendedTracks() const { return m_recommendedTracks; }
+    QVariantList recommendedMixes() const { return m_recommendedMixes; }
+    bool isWaveActive() const { return m_isWaveActive; }
+    QString waveMood() const { return m_waveMood; }
+    bool isLoadingRecommendations() const { return m_isLoadingRecommendations; }
     Q_INVOKABLE void refreshQueue();
 
     // Network Playlist Import
@@ -354,6 +381,7 @@ public slots:
     // Custom Default Cover
     QString customDefaultCoverUrl() const;
     Q_INVOKABLE void pickCustomDefaultCover();
+    Q_INVOKABLE void setCustomDefaultCoverUrlFromQml(const QString& fileUrl);
     Q_INVOKABLE void resetCustomDefaultCover();
 
     // Audio Becoming Noisy Receiver (Auto-pause on headphone disconnect)
@@ -403,6 +431,10 @@ signals:
     void logsUpdated();
     void newLogLine(const QString& line);
     void upNextChanged();
+    void recommendedTracksChanged();
+    void recommendedMixesChanged();
+    void waveStateChanged();
+    void recommendationsLoadingChanged();
 
     // Crossfade, Cache & Shazam signals
     void normalizationChanged(bool enabled);
@@ -474,6 +506,30 @@ private:
     QString m_webViewAuthUrl{""};
     QString m_webViewAuthService{""};
     QString m_searchSource{"All"};
+    QVariantList m_recommendedTracks;
+    QVariantList m_recommendedMixes;
+    std::vector<Track> m_recommendedTrackObjects;
+    std::vector<RecommendedMix> m_recommendedMixObjects;
+    bool m_isWaveActive{false};
+    bool m_isViewingFavorites{false};
+    bool m_isRefillingWave{false};
+    QString m_waveSource{"All"};
+    QString m_waveMood{"default"};
+    std::string m_waveSeedTrackId;
+    std::unordered_set<std::string> m_wavePlayedIds;
+    bool m_isLoadingRecommendations{false};
+    int m_recFetchGen{0};
+
+    std::unordered_set<std::string> m_favoriteOpsInFlight;
+    std::unordered_map<std::string, std::string> m_origToResolvedFavId;
+    std::unordered_map<std::string, std::string> m_resolvedToOrigFavId;
+
+    bool isTrackInLibraryHelper(const Track& t) const;
+    void syncFavoritesFlagsOnTracks(std::vector<Track>& tracks) const;
+    void addTrackObjectToFavorites(const Track& track);
+    void removeTrackObjectFromFavorites(const Track& track);
+    void rebuildRecommendedVariantLists();
+    void maybeRefillWaveQueue();
 
     std::vector<Track> m_myTracks;
     std::string m_lastSearchQuery;
@@ -507,10 +563,7 @@ private:
     double m_storageUsagePercent{0.0};
     double m_coversCacheSizeMb{0.0};
     double m_audioCacheSizeMb{0.0};
-
-#if defined(Q_OS_ANDROID)
-    QJniObject m_noisyReceiver;
-#endif
+    std::unordered_map<std::string, std::vector<Track>> m_sourceCache;
 };
 
 } // namespace ui::android

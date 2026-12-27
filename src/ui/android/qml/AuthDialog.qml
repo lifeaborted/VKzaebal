@@ -530,7 +530,6 @@ Popup {
             contentWidth: availableWidth
             ScrollBar.horizontal: ScrollBar { visible: false; policy: ScrollBar.AlwaysOff }
             ScrollBar.vertical: ScrollBar { visible: false; policy: ScrollBar.AlwaysOff }
-            Flickable.boundsBehavior: Flickable.StopAtBounds
 
             ColumnLayout {
                 width: scrollContainer.availableWidth

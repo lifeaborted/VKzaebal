@@ -96,6 +96,7 @@ SourceRouter::SourceRouter(const QMap<QString, QString>& envVars,
 
             m_authManager->SaveToken(token, "SoundCloud");
             emit AuthUiStateChanged(false);
+            emit SourceAuthSuccess("SoundCloud");
             EmitStatus("[УСПЕХ] Авторизация SoundCloud пройдена! Токен перехвачен.");
 
             auto* sc = GetSoundCloudClient();
@@ -109,6 +110,7 @@ SourceRouter::SourceRouter(const QMap<QString, QString>& envVars,
             m_authManager->SaveToken(token, "Yandex");
             m_authManager->ClearSavedUserId("Yandex");
             emit AuthUiStateChanged(false);
+            emit SourceAuthSuccess("Yandex");
             EmitStatus("[УСПЕХ] Авторизация Yandex пройдена!");
 
             auto* ya = GetYandexClient();
@@ -129,6 +131,7 @@ SourceRouter::SourceRouter(const QMap<QString, QString>& envVars,
         }
 
         emit AuthUiStateChanged(false);
+        emit SourceAuthSuccess("YouTube");
         EmitStatus("[УСПЕХ] Авторизация YouTube Music пройдена! Чтение учетных данных сессии...");
 
         TryFinalizeYouTubeAuth(0, cookies);
@@ -587,10 +590,7 @@ void SourceRouter::StartYouTubeService() {
         bool hasValidCookies = !effectiveToken.empty() &&
                                (effectiveToken.find("SAPISID=") != std::string::npos ||
                                 effectiveToken.find("__Secure-1PAPISID=") != std::string::npos ||
-                                effectiveToken.find("__Secure-3PAPISID=") != std::string::npos) &&
-                               (effectiveToken.find("SID=") != std::string::npos ||
-                                effectiveToken.find("__Secure-1PSID=") != std::string::npos ||
-                                effectiveToken.find("__Secure-3PSID=") != std::string::npos);
+                                effectiveToken.find("__Secure-3PAPISID=") != std::string::npos);
 
         auto* yt = GetYouTubeClient();
 
@@ -615,17 +615,33 @@ void SourceRouter::StartYouTubeService() {
 }
 
 void SourceRouter::TryFinalizeYouTubeAuth(int attempt, const std::string& jsCookies) {
+    // If jsCookies already has SAPISID (e.g. from Android CookieManager or JS), finalize immediately!
+    if (!jsCookies.empty() &&
+        (jsCookies.find("SAPISID=") != std::string::npos ||
+         jsCookies.find("__Secure-1PAPISID=") != std::string::npos ||
+         jsCookies.find("__Secure-3PAPISID=") != std::string::npos)) {
+        Logger::Log(LogLevel::INFO, "SourceRouter: YouTube session captured via CookieManager/JS (length: " +
+                                    std::to_string(jsCookies.size()) + ")");
+        m_authManager->SaveToken(jsCookies, "YouTube");
+        auto* yt = GetYouTubeClient();
+        if (yt) {
+            yt->SetAccessToken(jsCookies);
+            yt->FetchAllUserAudio(0, 100);
+        }
+        emit SourceAuthSuccess("YouTube");
+        emit ProviderReady(true);
+        EmitStatus("[УСПЕХ] Сессия YouTube Music сохранена! Синхронизация избранных треков...");
+        return;
+    }
+
     std::string fullCookies = WebViewCookieReader::GetFullYouTubeCookies();
     bool hasAuthCookies = !fullCookies.empty() &&
                           (fullCookies.find("SAPISID=") != std::string::npos ||
                            fullCookies.find("__Secure-1PAPISID=") != std::string::npos ||
-                           fullCookies.find("__Secure-3PAPISID=") != std::string::npos) &&
-                          (fullCookies.find("SID=") != std::string::npos ||
-                           fullCookies.find("__Secure-1PSID=") != std::string::npos ||
-                           fullCookies.find("__Secure-3PSID=") != std::string::npos);
+                           fullCookies.find("__Secure-3PAPISID=") != std::string::npos);
 
     if (hasAuthCookies) {
-        Logger::Log(LogLevel::INFO, "SourceRouter: YouTube session successfully extracted from WebView2 storage (length: " +
+        Logger::Log(LogLevel::INFO, "SourceRouter: YouTube session successfully extracted from WebView storage (length: " +
                                     std::to_string(fullCookies.size()) + ")");
         m_authManager->SaveToken(fullCookies, "YouTube");
         auto* yt = GetYouTubeClient();
@@ -633,13 +649,14 @@ void SourceRouter::TryFinalizeYouTubeAuth(int attempt, const std::string& jsCook
             yt->SetAccessToken(fullCookies);
             yt->FetchAllUserAudio(0, 100);
         }
+        emit SourceAuthSuccess("YouTube");
         emit ProviderReady(true);
         EmitStatus("[УСПЕХ] Сессия YouTube Music сохранена! Синхронизация избранных треков...");
         return;
     }
 
     if (attempt < 8) {
-        Logger::Log(LogLevel::INFO, "SourceRouter: Waiting for WebView2 cookie commit, retry " + std::to_string(attempt + 1) + "/8...");
+        Logger::Log(LogLevel::INFO, "SourceRouter: Waiting for WebView cookie commit, retry " + std::to_string(attempt + 1) + "/8...");
         QPointer<SourceRouter> safeThis(this);
         QTimer::singleShot(300, this, [safeThis, attempt, jsCookies]() {
             if (safeThis) {
@@ -649,7 +666,7 @@ void SourceRouter::TryFinalizeYouTubeAuth(int attempt, const std::string& jsCook
         return;
     }
 
-    // Fallback: If after retries full cookies couldn't be read, try fullCookies if not empty, otherwise jsCookies
+    // Fallback
     std::string fallbackToken = !fullCookies.empty() ? fullCookies : jsCookies;
     Logger::Log(LogLevel::WARNING, "SourceRouter: Finalizing YouTube auth with fallback cookies (length: " +
                                   std::to_string(fallbackToken.size()) + ")");
@@ -659,6 +676,7 @@ void SourceRouter::TryFinalizeYouTubeAuth(int attempt, const std::string& jsCook
         yt->SetAccessToken(fallbackToken);
         yt->FetchAllUserAudio(0, 100);
     }
+    emit SourceAuthSuccess("YouTube");
     emit ProviderReady(true);
 }
 
@@ -1016,11 +1034,169 @@ void SourceRouter::AddTrackToFavorites(const Track& track, std::function<void(bo
     }
 }
 
+void SourceRouter::AddTrackToFavoritesWithId(const Track& track,
+                                             std::function<void(bool success, const std::string& error, const std::string& resolvedId)> callback) {
+    if (m_searchAggregator) {
+        m_searchAggregator->AddTrackToFavoritesWithId(track, std::move(callback));
+    } else if (callback) {
+        callback(false, "Search aggregator unavailable", track.id);
+    }
+}
+
 void SourceRouter::RemoveTrackFromFavorites(const Track& track, std::function<void(bool success, const std::string& error)> callback) {
     if (m_searchAggregator) {
         m_searchAggregator->RemoveTrackFromFavorites(track, std::move(callback));
     } else if (callback) {
         callback(false, "Search aggregator unavailable");
+    }
+}
+
+void SourceRouter::FetchRecommendations(const std::string& source, int count, const std::string& moodFilter,
+                                        std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) {
+    FetchWaveTracks(source, count, moodFilter, "", std::move(callback));
+}
+
+void SourceRouter::FetchWaveTracks(const std::string& source, int count, const std::string& moodFilter, const std::string& seedTrackId,
+                                   std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) {
+    EnsureAllProvidersInitialized();
+
+    std::string lowerS = source;
+    for (char& ch : lowerS) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    bool isAll = (lowerS.empty() || lowerS == "all" || lowerS == "все" || lowerS == "offline" || source.rfind("Custom:", 0) == 0);
+
+    if (!isAll) {
+        IAudioProvider* prov = GetOrCreateProvider(source);
+        if (!prov) {
+            if (callback) callback({}, "Unknown provider: " + source);
+            return;
+        }
+        prov->FetchWaveTracks(count, moodFilter, seedTrackId, std::move(callback));
+        return;
+    }
+
+    std::vector<std::string> candidates = {"VK", "Yandex", "SoundCloud", "YouTube"};
+    std::vector<IAudioProvider*> activeProvs;
+    for (const auto& name : candidates) {
+        IAudioProvider* p = GetProvider(name);
+        if (!p) continue;
+        if (name == "SoundCloud" || !p->GetAccessToken().empty()) {
+            activeProvs.push_back(p);
+        }
+    }
+
+    if (activeProvs.empty()) {
+        if (callback) callback({}, "Нет авторизованных источников");
+        return;
+    }
+
+    const size_t numProvs = activeProvs.size();
+    int perSourceCount = std::max(10, (count + static_cast<int>(numProvs) - 1) / static_cast<int>(numProvs));
+    auto resultsPerProv = std::make_shared<std::vector<std::vector<Track>>>(numProvs);
+    auto remaining = std::make_shared<int>(static_cast<int>(numProvs));
+
+    for (size_t i = 0; i < numProvs; ++i) {
+        activeProvs[i]->FetchWaveTracks(perSourceCount, moodFilter, "", [resultsPerProv, remaining, callback, i, numProvs](const std::vector<Track>& res, const std::string&) {
+            if (!res.empty()) {
+                (*resultsPerProv)[i] = res;
+            }
+            (*remaining)--;
+            if (*remaining == 0) {
+                size_t maxLen = 0;
+                for (const auto& v : *resultsPerProv) maxLen = std::max(maxLen, v.size());
+                std::vector<Track> merged;
+                std::unordered_set<std::string> seen;
+                for (size_t row = 0; row < maxLen; ++row) {
+                    for (size_t col = 0; col < numProvs; ++col) {
+                        if (row < (*resultsPerProv)[col].size()) {
+                            const auto& tr = (*resultsPerProv)[col][row];
+                            std::string key = tr.source + ":" + tr.id;
+                            if (seen.insert(key).second) {
+                                merged.push_back(tr);
+                            }
+                        }
+                    }
+                }
+                if (callback) callback(merged, "");
+            }
+        });
+    }
+}
+
+void SourceRouter::FetchPersonalMixes(const std::string& source,
+                                      std::function<void(const std::vector<RecommendedMix>& mixes, const std::string& error)> callback) {
+    EnsureAllProvidersInitialized();
+
+    std::string lowerS = source;
+    for (char& ch : lowerS) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    bool isAll = (lowerS.empty() || lowerS == "all" || lowerS == "все" || lowerS == "offline" || source.rfind("Custom:", 0) == 0);
+
+    if (!isAll) {
+        IAudioProvider* prov = GetOrCreateProvider(source);
+        if (!prov) {
+            if (callback) callback({}, "Unknown provider: " + source);
+            return;
+        }
+        prov->FetchPersonalMixes(std::move(callback));
+        return;
+    }
+
+    std::vector<std::string> candidates = {"VK", "Yandex", "SoundCloud", "YouTube"};
+    std::vector<IAudioProvider*> activeProvs;
+    for (const auto& name : candidates) {
+        IAudioProvider* p = GetProvider(name);
+        if (!p) continue;
+        if (name == "SoundCloud" || !p->GetAccessToken().empty()) {
+            activeProvs.push_back(p);
+        }
+    }
+
+    if (activeProvs.empty()) {
+        if (callback) callback({}, "");
+        return;
+    }
+
+    const size_t numProvs = activeProvs.size();
+    auto resultsPerProv = std::make_shared<std::vector<std::vector<RecommendedMix>>>(numProvs);
+    auto remaining = std::make_shared<int>(static_cast<int>(numProvs));
+
+    for (size_t i = 0; i < numProvs; ++i) {
+        activeProvs[i]->FetchPersonalMixes([resultsPerProv, remaining, callback, i, numProvs](const std::vector<RecommendedMix>& res, const std::string&) {
+            if (!res.empty()) {
+                (*resultsPerProv)[i] = res;
+            }
+            (*remaining)--;
+            if (*remaining == 0) {
+                size_t maxLen = 0;
+                for (const auto& v : *resultsPerProv) maxLen = std::max(maxLen, v.size());
+                std::vector<RecommendedMix> merged;
+                for (size_t row = 0; row < maxLen; ++row) {
+                    for (size_t col = 0; col < numProvs; ++col) {
+                        if (row < (*resultsPerProv)[col].size()) {
+                            merged.push_back((*resultsPerProv)[col][row]);
+                        }
+                    }
+                }
+                if (callback) callback(merged, "");
+            }
+        });
+    }
+}
+
+void SourceRouter::FetchMixTracks(const RecommendedMix& mix,
+                                  std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) {
+    EnsureAllProvidersInitialized();
+    IAudioProvider* prov = GetOrCreateProvider(mix.source);
+    if (!prov) {
+        if (callback) callback({}, "Unknown provider: " + mix.source);
+        return;
+    }
+    prov->FetchMixTracks(mix, std::move(callback));
+}
+
+void SourceRouter::SendWaveFeedback(const std::string& source, const std::string& eventType, const std::string& trackId, int playedSeconds) {
+    IAudioProvider* prov = GetProvider(source);
+    if (prov) {
+        prov->SendWaveFeedback(eventType, trackId, playedSeconds);
     }
 }
 

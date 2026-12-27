@@ -42,7 +42,7 @@ Rectangle {
             Image {
                 id: trackThumb
                 anchors.fill: parent
-                source: (root.itemData && root.itemData.thumbnailUrl) || ""
+                source: (root.itemData && (root.itemData.thumbnailUrl || root.itemData.coverUrl)) || ""
                 sourceSize: Qt.size(120, 120)
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
@@ -126,7 +126,7 @@ Rectangle {
                     anchors.centerIn: parent
                     name: (root.itemData && root.itemData.isLibrary) ? "heart-fill" : "heart"
                     size: 17
-                    color: (root.itemData && root.itemData.isLibrary) ? "#47B881" : "#5C5C66"
+                    color: (root.itemData && root.itemData.isLibrary) ? window.colAccentActive : "#5C5C66"
                 }
 
                 MouseArea {

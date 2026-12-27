@@ -145,16 +145,23 @@ void TuiTrackService::ToggleLikeForTrack(const Track& track,
             }
         });
     } else {
-        m_router.AddTrackToFavorites(track, [this, track, &favoriteTrackIds, onComplete](bool ok, const std::string& err) {
+        m_router.AddTrackToFavoritesWithId(track, [this, track, &favoriteTrackIds, onComplete](bool ok, const std::string& err, const std::string& resolvedId) {
             if (ok) {
+                Track saved = track;
+                if (!resolvedId.empty()) saved.id = resolvedId;
+                saved.isLibrary = true;
                 favoriteTrackIds.insert(track.id);
-                m_dbManager.SaveTracks({track}, true);
-                m_dbManager.SetTrackIsLibrary(track.id, true);
+                favoriteTrackIds.insert(saved.id);
+                if (saved.id != track.id) {
+                    m_dbManager.SetTrackIsLibrary(track.id, false);
+                }
+                m_dbManager.SaveTracks({saved}, true);
+                m_dbManager.SetTrackIsLibrary(saved.id, true);
+                m_playlist.UpdateTrackLibraryStatus(track.id, true, saved.id);
                 std::string activeSource = m_configService ? m_configService->GetActiveSource() : "";
                 if (activeSource == track.source || (activeSource == "VK" && (track.source.empty() || track.source == "VK"))) {
-                    int idx = m_playlist.FindTrackIndexById(track.id);
-                    if (idx < 0) {
-                        m_playlist.InsertTrack(0, track);
+                    if (m_playlist.FindTrackIndexById(saved.id) < 0 && m_playlist.FindTrackIndexById(track.id) < 0) {
+                        m_playlist.InsertTrack(0, saved);
                     }
                 }
                 if (onComplete) onComplete(true, true, "[Избранное] Трек добавлен: " + track.title);

@@ -35,7 +35,7 @@ void PlaybackSessionService::SaveSessionState(const std::string& activeSource,
         config.SetActiveSource(activeSource);
     }
 
-    if (!activeSource.empty() && playlist.HasTracks()) {
+    if (!activeSource.empty() && playlist.HasTracks() && playlist.IsLibraryQueue()) {
         std::string currentTrackId = playlist.GetCurrentTrack().id;
         int currentIndex = playlist.GetCurrentAbsoluteIndex();
         double currentPos = audio.GetPositionSeconds();

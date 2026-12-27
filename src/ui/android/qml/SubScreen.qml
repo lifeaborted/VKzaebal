@@ -18,7 +18,18 @@ Item {
     property string subtitle: ""
     property string sortLabel: "По дате добавления"
     property string viewMode: "tracks" // "tracks" or "albums"
+    property string previousViewMode: ""
     property var albumsList: []
+    property var customTracksList: []
+
+    function goBack() {
+        if (root.previousViewMode !== "") {
+            root.viewMode = root.previousViewMode
+            root.previousViewMode = ""
+        } else {
+            root.isOpen = false
+        }
+    }
 
     signal backClicked()
     signal shuffleClicked()
@@ -26,7 +37,7 @@ Item {
     signal trackClicked(int index)
     signal likeClicked(int index, bool isLibrary)
     signal moreClicked(int index, string title, string artist, bool isLibrary)
-    signal albumSelected(string albumTitle, string albumArtist)
+    signal albumSelected(string albumTitle, string albumArtist, string albumSource, int albumIndex)
 
     readonly property color colBgBase: "#09090C"
     readonly property color colBgSurfaceElevated: "#16161D"
@@ -215,33 +226,44 @@ Item {
                     width: parent.width
                     height: width
                     radius: 12
-                    color: modelData.color || "#1E1E28"
+                    color: modelData.color || "#181820"
                     border.color: root.colBorderShell
                     clip: true
+
+                    Image {
+                        id: gridAlbumCover
+                        anchors.fill: parent
+                        source: modelData.coverUrl || ""
+                        sourceSize: Qt.size(256, 256)
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        visible: source !== "" && status === Image.Ready
+                    }
 
                     ArgonIcon {
                         anchors.centerIn: parent
                         name: "disc"
-                        size: parent.width * 0.45
+                        size: parent.width * 0.42
                         color: "#3A3A48"
+                        visible: !gridAlbumCover.visible
                     }
 
                     SourceBadge {
                         anchors.bottom: parent.bottom
                         anchors.right: parent.right
                         anchors.margins: 6
-                        sourceName: modelData.source
-                        badgeSize: 13
+                        sourceName: modelData.source || "VK"
+                        badgeSize: 14
                     }
 
                     MouseArea {
                         anchors.fill: parent
-                        onClicked: root.albumSelected(modelData.title, modelData.artist)
+                        onClicked: root.albumSelected(modelData.title || "", modelData.artist || modelData.subtitle || "", modelData.source || "", index)
                     }
                 }
 
                 Text {
-                    text: modelData.title
+                    text: modelData.title || ""
                     font.pixelSize: 13
                     font.bold: true
                     color: root.colTextPrimary
@@ -250,7 +272,7 @@ Item {
                 }
 
                 Text {
-                    text: modelData.artist
+                    text: modelData.subtitle || modelData.artist || ""
                     font.pixelSize: 11
                     color: root.colTextSecondary
                     elide: Text.ElideRight

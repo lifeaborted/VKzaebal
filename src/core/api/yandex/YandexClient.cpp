@@ -7,6 +7,7 @@
 #include <QJsonArray>
 #include <QCryptographicHash>
 #include <QXmlStreamReader>
+#include <QDateTime>
 
 YandexClient::YandexClient(QObject* parent, QNetworkAccessManager* manager) : BaseApiProvider(parent, manager) {
     Logger::Log(LogLevel::INFO, "YandexClient created.");
@@ -385,5 +386,239 @@ void YandexClient::FetchTrackUrl(const std::string& trackId, std::function<void(
     }, [this, callback](const std::string&) {
         m_currentFetchReply = nullptr;
         callback("", true);
+    });
+}
+
+void YandexClient::FetchRecommendations(int count, const std::string& moodFilter,
+                                        std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) {
+    FetchWaveTracks(count, moodFilter, "", std::move(callback));
+}
+
+void YandexClient::FetchWaveTracks(int /*count*/, const std::string& moodFilter, const std::string& seedTrackId,
+                                   std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) {
+    auto fetchChartFallback = [this, callback]() {
+        QUrl chartUrl("https://api.music.yandex.net/landing3?blocks=chart");
+        QNetworkRequest req(chartUrl);
+        if (!m_accessToken.empty()) {
+            req.setRawHeader("Authorization", QByteArray("OAuth ") + QByteArray::fromStdString(m_accessToken));
+        }
+        req.setHeader(QNetworkRequest::UserAgentHeader, "Yandex-Music-API");
+        req.setTransferTimeout(8000);
+
+        SendJsonRequest(req, [callback](const QJsonDocument& json) {
+            QJsonArray blocks = json.object()["result"].toObject()["blocks"].toArray();
+            QJsonArray trackObjs;
+            for (const auto& bVal : blocks) {
+                QJsonArray entities = bVal.toObject()["entities"].toArray();
+                for (const auto& eVal : entities) {
+                    QJsonObject data = eVal.toObject()["data"].toObject();
+                    if (data.contains("track") && data["track"].isObject()) {
+                        trackObjs.append(data["track"].toObject());
+                    } else if (data.contains("title")) {
+                        trackObjs.append(data);
+                    }
+                }
+            }
+            if (callback) callback(ParseYandexTracks(trackObjs), "");
+        }, [callback](const std::string& err) {
+            if (callback) callback({}, err);
+        });
+    };
+
+    if (m_accessToken.empty() || moodFilter == "popular") {
+        fetchChartFallback();
+        return;
+    }
+
+    QString stationId = seedTrackId.empty()
+        ? QString("user:onyourwave")
+        : QString("track:%1").arg(QString::fromStdString(seedTrackId));
+
+    QUrl url(QString("https://api.music.yandex.net/rotor/station/%1/tracks").arg(stationId));
+    QUrlQuery q;
+    q.addQueryItem("settings2", "true");
+    if (moodFilter == "energy" || moodFilter == "calm") {
+        q.addQueryItem("moodEnergy", QString::fromStdString(moodFilter));
+    } else if (moodFilter == "discover" || moodFilter == "favorite") {
+        q.addQueryItem("diversity", QString::fromStdString(moodFilter));
+    }
+    url.setQuery(q);
+
+    QNetworkRequest request(url);
+    request.setRawHeader("Authorization", QByteArray("OAuth ") + QByteArray::fromStdString(m_accessToken));
+    request.setHeader(QNetworkRequest::UserAgentHeader, "Yandex-Music-API");
+    request.setTransferTimeout(8000);
+
+    SendJsonRequest(request, [this, fetchChartFallback, callback](const QJsonDocument& json) {
+        QJsonObject resObj = json.object()["result"].toObject();
+        QString batchId = resObj["batchId"].toString();
+        if (!batchId.isEmpty()) {
+            m_lastRotorBatchId = batchId.toStdString();
+        }
+        QJsonArray seq = resObj["sequence"].toArray();
+        QJsonArray trackItems;
+        for (const auto& itemVal : seq) {
+            QJsonObject itemObj = itemVal.toObject();
+            if (itemObj.contains("track") && itemObj["track"].isObject()) {
+                trackItems.append(itemObj["track"].toObject());
+            }
+        }
+        std::vector<Track> tracks = ParseYandexTracks(trackItems);
+        if (!tracks.empty()) {
+            if (callback) callback(tracks, "");
+        } else {
+            fetchChartFallback();
+        }
+    }, [fetchChartFallback](const std::string&) {
+        fetchChartFallback();
+    });
+}
+
+void YandexClient::SendWaveFeedback(const std::string& eventType, const std::string& trackId, int playedSeconds) {
+    if (m_accessToken.empty() || trackId.empty()) return;
+
+    QUrl url("https://api.music.yandex.net/rotor/station/user:onyourwave/feedback");
+    if (!m_lastRotorBatchId.empty()) {
+        QUrlQuery q;
+        q.addQueryItem("batch-id", QString::fromStdString(m_lastRotorBatchId));
+        url.setQuery(q);
+    }
+
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    request.setRawHeader("Authorization", QByteArray("OAuth ") + QByteArray::fromStdString(m_accessToken));
+    request.setHeader(QNetworkRequest::UserAgentHeader, "Yandex-Music-API");
+
+    QJsonObject bodyObj;
+    bodyObj["type"] = QString::fromStdString(eventType);
+    bodyObj["timestamp"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+    bodyObj["trackId"] = QString::fromStdString(trackId);
+    if (playedSeconds > 0) {
+        bodyObj["totalPlayedSeconds"] = playedSeconds;
+    }
+
+    QByteArray payload = QJsonDocument(bodyObj).toJson(QJsonDocument::Compact);
+    SendJsonRequest(request, [](const QJsonDocument&) {}, [](const std::string&) {}, payload);
+}
+
+void YandexClient::FetchPersonalMixes(std::function<void(const std::vector<RecommendedMix>& mixes, const std::string& error)> callback) {
+    if (m_accessToken.empty()) {
+        if (callback) callback({}, "");
+        return;
+    }
+
+    QUrl url("https://api.music.yandex.net/landing3?blocks=personal-playlists");
+    QNetworkRequest request(url);
+    request.setRawHeader("Authorization", QByteArray("OAuth ") + QByteArray::fromStdString(m_accessToken));
+    request.setHeader(QNetworkRequest::UserAgentHeader, "Yandex-Music-API");
+    request.setTransferTimeout(8000);
+
+    SendJsonRequest(request, [this, callback](const QJsonDocument& json) {
+        std::vector<RecommendedMix> mixes;
+        mixes.push_back({"ya_wave:default", m_userId, "", "Моя волна", "Бесконечный поток Яндекса", "Yandex", ""});
+
+        QJsonArray blocks = json.object()["result"].toObject()["blocks"].toArray();
+        for (const auto& bVal : blocks) {
+            QJsonArray entities = bVal.toObject()["entities"].toArray();
+            for (const auto& eVal : entities) {
+                QJsonObject data = eVal.toObject()["data"].toObject()["data"].toObject();
+                if (data.isEmpty()) data = eVal.toObject()["data"].toObject();
+
+                int kind = data["kind"].toInt();
+                QJsonValue uidVal = data["uid"];
+                QString uidStr = uidVal.isString() ? uidVal.toString() : QString::number(static_cast<qint64>(uidVal.toDouble()));
+                if (kind == 0) continue;
+
+                RecommendedMix mix;
+                mix.id = std::to_string(kind);
+                mix.ownerId = uidStr.toStdString();
+                mix.title = data["title"].toString().toStdString();
+                mix.subtitle = data["description"].toString().trimmed().toStdString();
+                if (mix.subtitle.empty()) mix.subtitle = "Умный плейлист Яндекса";
+                mix.source = "Yandex";
+
+                QString coverUri = data["cover"].toObject()["uri"].toString();
+                if (coverUri.isEmpty()) coverUri = data["ogImage"].toString();
+                if (!coverUri.isEmpty()) {
+                    coverUri.replace("%%", "400x400");
+                    mix.coverUrl = "https://" + coverUri.toStdString();
+                }
+
+                if (!mix.title.empty()) {
+                    mixes.push_back(std::move(mix));
+                }
+            }
+        }
+        if (callback) callback(mixes, "");
+    }, [this, callback](const std::string&) {
+        std::vector<RecommendedMix> fallback = {
+            {"ya_wave:default", m_userId, "", "Моя волна", "Бесконечный поток Яндекса", "Yandex", ""}
+        };
+        if (callback) callback(fallback, "");
+    });
+}
+
+void YandexClient::FetchMixTracks(const RecommendedMix& mix,
+                                  std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) {
+    if (mix.id.rfind("ya_wave:", 0) == 0) {
+        std::string mood = mix.id.substr(8);
+        FetchWaveTracks(30, mood, "", std::move(callback));
+        return;
+    }
+
+    EnsureUserId([this, mix, callback](bool ok) {
+        std::string ownerUid = mix.ownerId.empty() ? m_userId : mix.ownerId;
+        if (!ok && ownerUid.empty()) {
+            if (callback) callback({}, "Yandex UID unavailable");
+            return;
+        }
+
+        QUrl url(QString("https://api.music.yandex.net/users/%1/playlists/%2")
+                     .arg(QString::fromStdString(ownerUid), QString::fromStdString(mix.id)));
+        QNetworkRequest request(url);
+        request.setRawHeader("Authorization", QByteArray("OAuth ") + QByteArray::fromStdString(m_accessToken));
+        request.setHeader(QNetworkRequest::UserAgentHeader, "Yandex-Music-API");
+        request.setTransferTimeout(8000);
+
+        SendJsonRequest(request, [this, callback](const QJsonDocument& json) {
+            QJsonArray rawTracks = json.object()["result"].toObject()["tracks"].toArray();
+            QJsonArray fullTrackObjs;
+            QStringList stubIds;
+
+            for (const auto& tVal : rawTracks) {
+                QJsonObject wrapper = tVal.toObject();
+                if (wrapper.contains("track") && wrapper["track"].isObject()) {
+                    fullTrackObjs.append(wrapper["track"].toObject());
+                } else {
+                    QJsonValue idV = wrapper["id"];
+                    QString idS = idV.isString() ? idV.toString() : QString::number(idV.toInt());
+                    if (!idS.isEmpty() && idS != "0") stubIds.append(idS);
+                }
+            }
+
+            if (!fullTrackObjs.isEmpty()) {
+                if (callback) callback(ParseYandexTracks(fullTrackObjs), "");
+                return;
+            }
+            if (stubIds.isEmpty()) {
+                if (callback) callback({}, "");
+                return;
+            }
+
+            QUrl batchUrl("https://api.music.yandex.net/tracks");
+            QNetworkRequest batchReq(batchUrl);
+            batchReq.setHeader(QNetworkRequest::ContentTypeHeader, "application/x-www-form-urlencoded");
+            batchReq.setRawHeader("Authorization", QByteArray("OAuth ") + QByteArray::fromStdString(m_accessToken));
+            batchReq.setHeader(QNetworkRequest::UserAgentHeader, "Yandex-Music-API");
+            QByteArray postData = "track-ids=" + stubIds.mid(0, 100).join(",").toUtf8();
+
+            SendJsonRequest(batchReq, [callback](const QJsonDocument& bJson) {
+                if (callback) callback(ParseYandexTracks(bJson.object()["result"].toArray()), "");
+            }, [callback](const std::string& err) {
+                if (callback) callback({}, err);
+            }, postData);
+        }, [callback](const std::string& err) {
+            if (callback) callback({}, err);
+        });
     });
 }

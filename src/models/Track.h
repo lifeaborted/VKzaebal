@@ -43,3 +43,13 @@ struct Track {
         return name;
     }
 };
+
+struct RecommendedMix {
+    std::string id;
+    std::string ownerId;
+    std::string accessKey;
+    std::string title;
+    std::string subtitle;
+    std::string source;
+    std::string coverUrl;
+};

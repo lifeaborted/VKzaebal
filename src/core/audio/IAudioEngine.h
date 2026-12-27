@@ -49,6 +49,10 @@ public:
     // Выравнивание громкости (Нормализация)
     virtual void SetNormalizationEnabled(bool enabled) { (void)enabled; }
     virtual bool IsNormalizationEnabled() const { return false; }
+    virtual void SetTrackPrecalculatedGain(float gain) { (void)gain; }
+    virtual void ResetTrackNormalization(const std::string& trackId = "") { (void)trackId; }
+    virtual float GetCurrentTrackCalculatedGain() const { return 1.0f; }
+    virtual float GetCurrentTrackCalculatedRms() const { return 0.0f; }
 
     virtual void SetBufferPaused(bool paused) { (void)paused; }
 

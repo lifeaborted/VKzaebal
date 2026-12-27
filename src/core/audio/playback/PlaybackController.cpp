@@ -5,6 +5,7 @@
 #include "services/network/NetworkStreamer.h"
 #include "services/downloader/TrackDownloader.h"
 #include "services/config/ConfigurationService.h"
+#include "services/database/DatabaseManager.h"
 #include "utils/logger/Logger.h"
 #include "utils/path/PathManager.h"
 
@@ -18,6 +19,8 @@
 #include <QNetworkRequest>
 #include <QSslError>
 
+#include "core/api/vk/VkDeviceManager.h"
+
 PlaybackController::PlaybackController(IAudioEngine& audio, PlaylistManager& playlist, NetworkStreamer& streamer, QNetworkAccessManager* nam, QObject* parent)
     : QObject(parent), m_audio(audio), m_playlist(playlist), m_streamer(streamer), m_nam(nam) {
     if (!m_nam) {
@@ -30,9 +33,48 @@ PlaybackController::PlaybackController(IAudioEngine& audio, PlaylistManager& pla
     });
 
     connect(&m_streamer, &NetworkStreamer::DataReceived, this, [this](const QByteArray& data) {
+        m_streamErrorCount = 0;
         if (m_currentStreamBuffer.size() < 6 * 1024 * 1024) {
             m_currentStreamBuffer.append(data);
         }
+    });
+
+    connect(&m_streamer, &NetworkStreamer::DownloadError, this, [this](const std::string& err) {
+        Logger::Log(LogLevel::WARNING, "PlaybackController: Streamer download error: " + err);
+        m_streamErrorCount++;
+        IAudioProvider* provider = (m_providerResolver && !m_currentPlayingTrack.source.empty())
+            ? m_providerResolver(m_currentPlayingTrack.source)
+            : m_currentProvider;
+
+        if (m_streamErrorCount <= 1 && !m_currentPlayingTrack.artist.empty() && provider) {
+            std::string query = m_currentPlayingTrack.artist + " " + m_currentPlayingTrack.title;
+            Logger::Log(LogLevel::INFO, "PlaybackController: Stream failed with HTTP error, attempting fallback search: " + query);
+            QPointer<PlaybackController> safeThis(this);
+            provider->SearchAudio(query, 5, 0, [safeThis, expectedGen = m_playbackGeneration.load()](const std::vector<Track>& results, const std::string&) {
+                if (!safeThis || expectedGen != safeThis->m_playbackGeneration.load()) return;
+                for (const auto& candidate : results) {
+                    if (!candidate.url.empty() && candidate.url != safeThis->m_currentPlayingUrl) {
+                        Logger::Log(LogLevel::INFO, "PlaybackController: Found alternative stream URL via search: " + candidate.url);
+                        safeThis->m_currentPlayingUrl = candidate.url;
+                        safeThis->m_streamer.StopDownload();
+                        bool shouldCrossfade = safeThis->m_crossfadeEnabled && safeThis->m_audio.IsPlaying();
+                        safeThis->m_audio.ClearBuffers(shouldCrossfade, safeThis->m_currentPlayingTrack.duration);
+                        safeThis->m_streamer.SetTrackDuration(safeThis->m_currentPlayingTrack.duration);
+                        safeThis->m_streamer.StartDownload(candidate.url);
+                        safeThis->m_audio.Resume();
+                        return;
+                    }
+                }
+                Logger::Log(LogLevel::WARNING, "PlaybackController: No alternative URL found via search. Advancing to next track.");
+                safeThis->m_streamErrorCount = 0;
+                safeThis->m_playlist.Next();
+            });
+            return;
+        }
+
+        Logger::Log(LogLevel::WARNING, "PlaybackController: Skipping track due to stream errors.");
+        m_streamErrorCount = 0;
+        m_playlist.Next();
     });
 }
 
@@ -94,7 +136,28 @@ void PlaybackController::CancelPlaybackAndRetries() {
 
 void PlaybackController::HandleTrackFinished() {
     Logger::Log(LogLevel::INFO, "PlaybackController: Auto-switching to next track...");
+    if (m_dbManager && !m_currentPlayingTrack.id.empty()) {
+        float fullGain = m_audio.GetCurrentTrackCalculatedGain();
+        float fullRms = m_audio.GetCurrentTrackCalculatedRms();
+        if (fullRms > 0.01f) {
+            std::string prevKey = m_currentPlayingTrack.GetSafeFilename();
+            m_dbManager->SetTrackLoudness(prevKey, fullGain, fullRms);
+        }
+    }
     m_playlist.Next();
+}
+
+void PlaybackController::ApplyTrackNormalization(const Track& track) {
+    std::string safeKey = track.GetSafeFilename();
+    float cachedGain = 1.0f;
+    float cachedRms = 0.0f;
+    if (m_dbManager && m_dbManager->GetTrackLoudness(safeKey, cachedGain, cachedRms)) {
+        m_audio.SetTrackPrecalculatedGain(cachedGain);
+        Logger::Log(LogLevel::INFO, "PlaybackController: Applied cached loudness gain=" +
+                    std::to_string(cachedGain) + " (rms=" + std::to_string(cachedRms) + ") for " + track.title);
+    } else {
+        m_audio.ResetTrackNormalization(safeKey);
+    }
 }
 
 void PlaybackController::StartPreload(const Track& track, const std::string& url) {
@@ -117,8 +180,17 @@ void PlaybackController::StartPreload(const Track& track, const std::string& url
     QUrl qurl(QString::fromStdString(url));
     QNetworkRequest request(qurl);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    request.setAttribute(QNetworkRequest::CacheSaveControlAttribute, false);
+    request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::AlwaysNetwork);
     static constexpr qint64 TARGET_PRELOAD_BYTES = 192 * 1024; // 196608 bytes (~6-8 sec audio)
     request.setRawHeader("Range", QString("bytes=0-%1").arg(TARGET_PRELOAD_BYTES - 1).toUtf8());
+    QString preloadHost = qurl.host().toLower();
+    if (preloadHost.contains("vk") || preloadHost.contains("okcdn")) {
+        request.setRawHeader("User-Agent", VkDeviceManager::Instance().GetAudioUserAgent().toUtf8());
+        request.setRawHeader("x-vk-android-client", "new");
+    } else {
+        request.setRawHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+    }
 
     m_preloadReply = m_nam->get(request);
     connect(m_preloadReply, &QNetworkReply::sslErrors, this, [this](const QList<QSslError>&) {
@@ -127,7 +199,17 @@ void PlaybackController::StartPreload(const Track& track, const std::string& url
 
     connect(m_preloadReply, &QNetworkReply::readyRead, this, [this]() {
         if (!m_preloadReply) return;
+        QVariant ctHeader = m_preloadReply->header(QNetworkRequest::ContentTypeHeader);
+        QString ct = ctHeader.toString().toLower();
+        if (ct.contains("mpegurl") || ct.contains("m3u8")) {
+            CancelPreload();
+            return;
+        }
         QByteArray data = m_preloadReply->readAll();
+        if (data.startsWith("#EXTM3U")) {
+            CancelPreload();
+            return;
+        }
         if (!data.isEmpty()) {
             m_preloadedAudioChunk.append(data);
         }
@@ -228,6 +310,14 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
     }
 
     if (attempt == 1) {
+        if (m_dbManager && !m_currentPlayingTrack.id.empty()) {
+            float fullGain = m_audio.GetCurrentTrackCalculatedGain();
+            float fullRms = m_audio.GetCurrentTrackCalculatedRms();
+            if (fullRms > 0.01f) {
+                std::string prevKey = m_currentPlayingTrack.GetSafeFilename();
+                m_dbManager->SetTrackLoudness(prevKey, fullGain, fullRms);
+            }
+        }
         m_currentPlayingTrack = Track();
         m_currentPlayingUrl = "";
 
@@ -286,6 +376,7 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
         CancelPreload();
         m_skipCount = 0;
         m_streamer.StopDownload();
+        ApplyTrackNormalization(track);
         bool shouldCrossfade = m_crossfadeEnabled && m_audio.IsPlaying();
         if (m_audio.PlayStream("", track.duration, shouldCrossfade, track.GetSafeFilename())) {
             if (m_savedPosition > 0.0 && m_savedPositionTrackId == track.id) {
@@ -322,11 +413,13 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
         m_currentPlayingUrl = urlToPlay;
 
         m_streamer.StopDownload();
+        ApplyTrackNormalization(track);
         bool shouldCrossfade = m_crossfadeEnabled && m_audio.IsPlaying();
         m_audio.ClearBuffers(shouldCrossfade, track.duration);
         m_streamer.SetTrackDuration(track.duration);
 
-        if (!m_preloadedAudioChunk.isEmpty()) {
+        bool isHls = (urlToPlay.find(".m3u8") != std::string::npos);
+        if (!isHls && !m_preloadedAudioChunk.isEmpty()) {
             qint64 chunkSize = m_preloadedAudioChunk.size();
             Logger::Log(LogLevel::INFO, "PlaybackController: Instant play using pre-buffered audio chunk (" +
                         std::to_string(chunkSize) + " bytes)");
@@ -336,6 +429,7 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
             m_audio.Resume();
             m_streamer.StartDownloadWithOffset(urlToPlay, chunkSize);
         } else {
+            m_preloadedAudioChunk.clear();
             m_streamer.StartDownload(urlToPlay);
             m_audio.Resume();
         }
@@ -352,10 +446,14 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
     }
 
     // 3. Сетевой трек (ссылка еще не получена)
-    // Мгновенно останавливаем предыдущий аудиопоток и отменяем предыдущий запрос ссылки
+    // Мгновенно отменяем предыдущий запрос ссылки и останавливаем скачивание.
+    // Если трек уже играл и кроссфейд включен, запускаем мягкое затухание (fade-out) текущего звука.
     CancelProviderFetch();
-    if (!m_crossfadeEnabled || !m_audio.IsPlaying()) {
-        m_streamer.StopDownload();
+    m_streamer.StopDownload();
+    bool shouldCrossfade = m_crossfadeEnabled && m_audio.IsPlaying();
+    if (shouldCrossfade) {
+        m_audio.ClearBuffers(true, track.duration);
+    } else {
         m_audio.Pause();
         m_audio.ClearBuffers(false, track.duration);
     }
@@ -407,6 +505,7 @@ void PlaybackController::ExecuteAttemptPlay(const Track& track, int attempt, int
             safeThis->m_currentPlayingTrack = track;
             safeThis->m_currentPlayingUrl = freshUrl;
             safeThis->m_streamer.StopDownload();
+            safeThis->ApplyTrackNormalization(track);
             bool shouldCrossfade = safeThis->m_crossfadeEnabled && safeThis->m_audio.IsPlaying();
             safeThis->m_audio.ClearBuffers(shouldCrossfade, track.duration);
             safeThis->m_streamer.SetTrackDuration(track.duration);

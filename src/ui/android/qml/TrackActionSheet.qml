@@ -7,7 +7,7 @@ Popup {
     x: 0
     y: parent ? (parent.height - height) : 0
     width: parent ? parent.width : 360
-    height: Math.min(480, parent ? parent.height * 0.75 : 480)
+    height: Math.min(568, parent ? parent.height * 0.85 : 568)
     padding: 0
     z: 1000
     modal: true
@@ -15,16 +15,20 @@ Popup {
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
     property int trackIndex: -1
+    property int recIndex: -1
     property string trackTitle: ""
     property string trackArtist: ""
+    property string trackSource: ""
     property bool isLibrary: false
+    readonly property bool effectiveIsLibrary: (trackIndex < 0 && recIndex < 0 && player) ? player.isCurrentFavorite : isLibrary
 
-    signal playRequested(int index)
-    signal favoriteToggled(int index, bool isLibrary)
-    signal downloadRequested(int index)
-    signal queueToggled(int index)
-    signal addToPlaylistRequested(int index)
-    signal goToAlbumRequested(int index, string title, string artist)
+    signal playRequested(int index, int recIdx)
+    signal favoriteToggled(int index, int recIdx, bool isLibrary)
+    signal waveRequested(int index, int recIdx)
+    signal downloadRequested(int index, int recIdx)
+    signal queueToggled(int index, int recIdx)
+    signal addToPlaylistRequested(int index, int recIdx)
+    signal goToAlbumRequested(int index, int recIdx, string title, string artist, string source)
 
     readonly property color colBgSurface: "#15151C"
     readonly property color colBgHighlight: "#1F1F28"
@@ -50,7 +54,10 @@ Popup {
     contentItem: ColumnLayout {
         id: contentCol
         anchors.fill: parent
-        anchors.margins: 16
+        anchors.leftMargin: 16
+        anchors.rightMargin: 16
+        anchors.topMargin: 16
+        anchors.bottomMargin: 24
         spacing: 6
 
         // Handle
@@ -116,7 +123,7 @@ Popup {
                 anchors.fill: parent
                 onClicked: {
                     root.close()
-                    root.playRequested(root.trackIndex)
+                    root.playRequested(root.trackIndex, root.recIndex)
                 }
             }
         }
@@ -133,12 +140,12 @@ Popup {
                 anchors.leftMargin: 12
                 spacing: 12
                 ArgonIcon {
-                    name: root.isLibrary ? "heart-fill" : "heart"
+                    name: root.effectiveIsLibrary ? "heart-fill" : "heart"
                     size: 16
-                    color: root.isLibrary ? root.colAccentGreen : root.colTextSecondary
+                    color: root.effectiveIsLibrary ? root.colAccentGreen : root.colTextSecondary
                 }
                 Text {
-                    text: root.isLibrary ? "Удалить из «Избранное»" : "Добавить в «Избранное»"
+                    text: root.effectiveIsLibrary ? "Удалить из «Избранное»" : "Добавить в «Избранное»"
                     font.pixelSize: 13
                     color: root.colTextPrimary
                 }
@@ -149,7 +156,32 @@ Popup {
                 anchors.fill: parent
                 onClicked: {
                     root.close()
-                    root.favoriteToggled(root.trackIndex, root.isLibrary)
+                    root.favoriteToggled(root.trackIndex, root.recIndex, root.effectiveIsLibrary)
+                }
+            }
+        }
+
+        // 2.5. Волна по треку
+        Rectangle {
+            Layout.fillWidth: true
+            height: 44
+            radius: 8
+            color: actWaveM.pressed ? root.colBgHighlight : "transparent"
+
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: 12
+                spacing: 12
+                ArgonIcon { name: "radar"; size: 16; color: root.colAccentGreen }
+                Text { text: "Запустить волну по треку"; font.pixelSize: 13; color: root.colTextPrimary }
+            }
+
+            MouseArea {
+                id: actWaveM
+                anchors.fill: parent
+                onClicked: {
+                    root.close()
+                    root.waveRequested(root.trackIndex, root.recIndex)
                 }
             }
         }
@@ -174,7 +206,7 @@ Popup {
                 anchors.fill: parent
                 onClicked: {
                     root.close()
-                    root.downloadRequested(root.trackIndex)
+                    root.downloadRequested(root.trackIndex, root.recIndex)
                 }
             }
         }
@@ -193,10 +225,10 @@ Popup {
                 ArgonIcon {
                     name: "queue"
                     size: 16
-                    color: player.isTrackInQueue(root.trackIndex) ? root.colAccentGreen : root.colTextSecondary
+                    color: (root.trackIndex >= 0 && player.isTrackInQueue(root.trackIndex)) ? root.colAccentGreen : root.colTextSecondary
                 }
                 Text {
-                    text: player.isTrackInQueue(root.trackIndex) ? "Убрать из очереди" : "Добавить в очередь"
+                    text: (root.trackIndex >= 0 && player.isTrackInQueue(root.trackIndex)) ? "Убрать из очереди" : "Добавить в очередь"
                     font.pixelSize: 13
                     color: root.colTextPrimary
                 }
@@ -207,7 +239,7 @@ Popup {
                 anchors.fill: parent
                 onClicked: {
                     root.close()
-                    root.queueToggled(root.trackIndex)
+                    root.queueToggled(root.trackIndex, root.recIndex)
                 }
             }
         }
@@ -232,7 +264,7 @@ Popup {
                 anchors.fill: parent
                 onClicked: {
                     root.close()
-                    root.addToPlaylistRequested(root.trackIndex)
+                    root.addToPlaylistRequested(root.trackIndex, root.recIndex)
                 }
             }
         }
@@ -257,7 +289,7 @@ Popup {
                 anchors.fill: parent
                 onClicked: {
                     root.close()
-                    root.goToAlbumRequested(root.trackIndex, root.trackTitle, root.trackArtist)
+                    root.goToAlbumRequested(root.trackIndex, root.recIndex, root.trackTitle, root.trackArtist, root.trackSource)
                 }
             }
         }

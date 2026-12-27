@@ -30,6 +30,9 @@ public:
         m_downloader = dl;
         m_configService = cfg;
     }
+    void SetDatabaseManager(class DatabaseManager* db) {
+        m_dbManager = db;
+    }
 
     void AttemptPlay(const Track& track, int attempt = 1);
     void HandleTrackFinished();
@@ -45,6 +48,7 @@ private:
     void StartPreload(const Track& track, const std::string& url);
     void CancelPreload();
     void MaybeCacheTrack(const Track& track, const std::string& url);
+    void ApplyTrackNormalization(const Track& track);
 
     IAudioEngine& m_audio;
     PlaylistManager& m_playlist;
@@ -54,12 +58,14 @@ private:
     std::function<IAudioProvider*(const std::string& source)> m_providerResolver;
     class TrackDownloader* m_downloader = nullptr;
     class ConfigurationService* m_configService = nullptr;
+    class DatabaseManager* m_dbManager = nullptr;
 
     bool m_crossfadeEnabled = false;
     double m_savedPosition = 0.0;
     std::string m_savedPositionTrackId = "";
 
     int m_skipCount = 0;
+    int m_streamErrorCount = 0;
     std::atomic<int> m_playbackGeneration{0};
 
     Track m_preloadedTrack;

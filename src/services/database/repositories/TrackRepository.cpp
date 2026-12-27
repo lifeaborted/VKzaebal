@@ -123,7 +123,10 @@ std::vector<Track> TrackRepository::LoadTracks(const std::string& source, const 
     if (source != "Offline" && !standardOrder.empty()) {
         std::unordered_map<std::string, Track> trackMap;
         trackMap.reserve(tracks.size());
+        std::vector<std::string> originalOrder;
+        originalOrder.reserve(tracks.size());
         for (auto& t : tracks) {
+            originalOrder.push_back(t.id);
             trackMap.emplace(t.id, std::move(t));
         }
 
@@ -136,8 +139,13 @@ std::vector<Track> TrackRepository::LoadTracks(const std::string& source, const 
                 trackMap.erase(it);
             }
         }
-        for (auto& pair : trackMap) {
-            ordered.push_back(std::move(pair.second));
+        // Preserve original database position order for remaining tracks (never randomize via unordered_map iteration)
+        for (const auto& id : originalOrder) {
+            auto it = trackMap.find(id);
+            if (it != trackMap.end()) {
+                ordered.push_back(std::move(it->second));
+                trackMap.erase(it);
+            }
         }
         tracks = std::move(ordered);
     }

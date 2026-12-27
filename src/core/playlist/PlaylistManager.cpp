@@ -6,7 +6,26 @@
 void PlaylistManager::AddTrack(const Track& track) {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_tracks.push_back(track);
-    m_playQueue.push_back(m_tracks.size() - 1);
+    m_playQueue.push_back(static_cast<int>(m_tracks.size()) - 1);
+}
+
+void PlaylistManager::AppendTracks(const std::vector<Track>& tracks) {
+    if (tracks.empty()) return;
+    std::lock_guard<std::mutex> lock(m_mutex);
+    int startIdx = static_cast<int>(m_tracks.size());
+    m_tracks.insert(m_tracks.end(), tracks.begin(), tracks.end());
+
+    std::vector<int> newIndices;
+    newIndices.reserve(tracks.size());
+    for (size_t i = 0; i < tracks.size(); ++i) {
+        newIndices.push_back(startIdx + static_cast<int>(i));
+    }
+    if (m_isShuffle) {
+        std::random_device rd;
+        std::mt19937 g(rd());
+        std::shuffle(newIndices.begin(), newIndices.end(), g);
+    }
+    m_playQueue.insert(m_playQueue.end(), newIndices.begin(), newIndices.end());
 }
 
 void PlaylistManager::SetTracks(const std::vector<Track>& tracks) {
@@ -67,6 +86,12 @@ Track PlaylistManager::GetCurrentTrack() const {
     return m_tracks[m_playQueue[m_queueIndex]];
 }
 
+bool PlaylistManager::HasCurrentTrack() const {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_activeTrack.id.empty() || !m_activeTrack.title.empty()) return true;
+    return !m_tracks.empty() && m_queueIndex >= 0 && m_queueIndex < static_cast<int>(m_playQueue.size());
+}
+
 int PlaylistManager::GetCurrentAbsoluteIndex() const {
     std::lock_guard<std::mutex> lock(m_mutex);
     return m_tracks.empty() ? -1 : m_playQueue[m_queueIndex];
@@ -94,10 +119,19 @@ void PlaylistManager::RebuildQueue(bool keepCurrentTrack) {
     // Внимание: Этот метод вызывается ИЗ ДРУГИХ методов, которые УЖЕ залочили мьютекс.
     if (m_tracks.empty()) return;
 
-    int currentTrackIndex = m_playQueue.empty() ? 0 : m_playQueue[m_queueIndex];
+    bool hasActiveTrack = !m_activeTrack.id.empty();
+    int currentTrackIndex = -1;
+    if (hasActiveTrack) {
+        for (int i = 0; i < static_cast<int>(m_tracks.size()); ++i) {
+            if (m_tracks[i].id == m_activeTrack.id) {
+                currentTrackIndex = i;
+                break;
+            }
+        }
+    }
 
     m_playQueue.clear();
-    for (int i = 0; i < m_tracks.size(); ++i) {
+    for (int i = 0; i < static_cast<int>(m_tracks.size()); ++i) {
         m_playQueue.push_back(i);
     }
 
@@ -106,7 +140,7 @@ void PlaylistManager::RebuildQueue(bool keepCurrentTrack) {
         std::mt19937 g(rd());
         std::shuffle(m_playQueue.begin(), m_playQueue.end(), g);
 
-        if (keepCurrentTrack) {
+        if (keepCurrentTrack && currentTrackIndex != -1) {
             auto it = std::find(m_playQueue.begin(), m_playQueue.end(), currentTrackIndex);
             if (it != m_playQueue.end()) {
                 std::iter_swap(m_playQueue.begin(), it);
@@ -114,7 +148,7 @@ void PlaylistManager::RebuildQueue(bool keepCurrentTrack) {
         }
         m_queueIndex = 0;
     } else {
-        if (keepCurrentTrack) {
+        if (keepCurrentTrack && currentTrackIndex != -1) {
             m_queueIndex = currentTrackIndex;
         } else {
             m_queueIndex = 0;
@@ -403,6 +437,16 @@ void PlaylistManager::ClearKeepActive() {
     m_queueIndex = 0;
 }
 
+void PlaylistManager::TruncateQueueAfterCurrent() {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (m_queueIndex >= 0 && m_queueIndex < static_cast<int>(m_playQueue.size())) {
+        m_playQueue.erase(m_playQueue.begin() + m_queueIndex + 1, m_playQueue.end());
+    } else {
+        m_playQueue.clear();
+        m_queueIndex = 0;
+    }
+}
+
 void PlaylistManager::SetActiveTrack(const Track& track) {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_activeTrack = track;
@@ -535,5 +579,33 @@ void PlaylistManager::SetRepeatMode(int mode) {
     std::lock_guard<std::mutex> lock(m_mutex);
     if (mode >= 0 && mode <= 2) {
         m_repeatMode = static_cast<RepeatMode>(mode);
+    }
+}
+
+void PlaylistManager::UpdateTrackLibraryStatus(const std::string& trackId, bool isLibrary, const std::string& resolvedNewId) {
+    if (trackId.empty() && resolvedNewId.empty()) return;
+    std::lock_guard<std::mutex> lock(m_mutex);
+
+    auto matches = [&](const std::string& id) {
+        if (id.empty()) return false;
+        if (!trackId.empty() && id == trackId) return true;
+        if (!resolvedNewId.empty() && id == resolvedNewId) return true;
+        return false;
+    };
+
+    if (matches(m_activeTrack.id)) {
+        m_activeTrack.isLibrary = isLibrary;
+        if (isLibrary && !resolvedNewId.empty()) {
+            m_activeTrack.id = resolvedNewId;
+        }
+    }
+
+    for (auto& t : m_tracks) {
+        if (matches(t.id)) {
+            t.isLibrary = isLibrary;
+            if (isLibrary && !resolvedNewId.empty()) {
+                t.id = resolvedNewId;
+            }
+        }
     }
 }

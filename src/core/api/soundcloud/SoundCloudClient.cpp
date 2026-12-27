@@ -11,6 +11,7 @@
 SoundCloudClient::SoundCloudClient(QObject* parent, QNetworkAccessManager* manager) : BaseApiProvider(parent, manager) {
     QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
     m_clientId = settings.value("SoundCloud/ClientId", "").toString().toStdString();
+    m_userId = settings.value("SoundCloud/UserId", "").toString().toStdString();
     Logger::Log(LogLevel::INFO, std::string("SoundCloudClient created.") + (m_clientId.empty() ? "" : " (using cached client_id)"));
 }
 SoundCloudClient::~SoundCloudClient() {
@@ -20,12 +21,16 @@ SoundCloudClient::~SoundCloudClient() {
 
 bool SoundCloudClient::HandleApiError(const QJsonDocument& json, int httpStatusCode) {
     if (httpStatusCode == 401) {
-        Logger::Log(LogLevel::WARNING, "SoundCloud: 401 Unauthorized. Client ID may be invalid, clearing cache...");
-        m_clientId.clear();
-        QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
-        settings.remove("SoundCloud/ClientId");
-        if (!m_isFetchingClientId) {
-            FetchClientId();
+        if (m_accessToken.empty()) {
+            Logger::Log(LogLevel::WARNING, "SoundCloud: 401 Unauthorized. Client ID may be invalid, clearing cache...");
+            m_clientId.clear();
+            QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
+            settings.remove("SoundCloud/ClientId");
+            if (!m_isFetchingClientId) {
+                FetchClientId();
+            }
+        } else {
+            Logger::Log(LogLevel::WARNING, "SoundCloud: 401 Unauthorized for authenticated request. Access token may need refresh.");
         }
         return true;
     }
@@ -118,13 +123,19 @@ void SoundCloudClient::ExtractClientIdFromJs(const QString& jsUrl) {
 }
 
 void SoundCloudClient::FetchMe() {
-    QUrl url("https://api-v2.soundcloud.com/me");
+    if (m_clientId.empty()) {
+        FetchClientId();
+        return;
+    }
+    QUrl url(QString("https://api-v2.soundcloud.com/me?client_id=%1").arg(QString::fromStdString(m_clientId)));
     QNetworkRequest request(url);
     request.setRawHeader("Authorization", QByteArray("OAuth ") + QByteArray::fromStdString(m_accessToken));
 
     SendJsonRequest(request, [this](const QJsonDocument& json) {
         m_userId = std::to_string(json.object()["id"].toInt());
         Logger::Log(LogLevel::INFO, "SoundCloud: User ID: " + m_userId);
+        QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
+        settings.setValue("SoundCloud/UserId", QString::fromStdString(m_userId));
         FetchAllUserAudio(0, 50);
     }, [this](const std::string&) { emit ApiError("Failed to fetch profile info."); });
 }
@@ -389,5 +400,291 @@ void SoundCloudClient::FetchTrackUrl(const std::string& trackId, std::function<v
     }, [this, callback](const std::string&) {
         m_currentFetchReply = nullptr;
         callback("", true);
+    });
+}
+void SoundCloudClient::FetchRecommendations(std::function<void(const std::vector<Track>&)> callback) {
+    if (m_clientId.empty()) {
+        if (!m_isFetchingClientId) FetchClientId();
+        QTimer::singleShot(1000, this, [this, callback]() { FetchRecommendations(callback); });
+        return;
+    }
+
+    auto fetchRelatedForTrack = [this, callback](const std::string& seedId) {
+        QUrl url(QString("https://api-v2.soundcloud.com/tracks/%1/related?client_id=%2&limit=20")
+                     .arg(QString::fromStdString(seedId), QString::fromStdString(m_clientId)));
+        QNetworkRequest req(url);
+        if (!m_accessToken.empty()) {
+            req.setRawHeader("Authorization", QByteArray("OAuth ") + QByteArray::fromStdString(m_accessToken));
+        }
+        req.setTransferTimeout(8000);
+        SendJsonRequest(req, [this, callback](const QJsonDocument& json) {
+            QJsonArray collection = json.object()["collection"].toArray();
+            std::vector<Track> tracks = ParseSoundCloudTracks(collection);
+            if (callback) callback(tracks);
+        }, [callback](const std::string&) {
+            if (callback) callback({});
+        });
+    };
+
+    auto fallbackFetch = [this, fetchRelatedForTrack, callback]() {
+        if (!m_userId.empty()) {
+            QUrl url(QString("https://api-v2.soundcloud.com/users/%1/likes?client_id=%2&limit=3")
+                         .arg(QString::fromStdString(m_userId), QString::fromStdString(m_clientId)));
+            QNetworkRequest req(url);
+            if (!m_accessToken.empty()) {
+                req.setRawHeader("Authorization", QByteArray("OAuth ") + QByteArray::fromStdString(m_accessToken));
+            }
+            req.setTransferTimeout(8000);
+            SendJsonRequest(req, [fetchRelatedForTrack, callback](const QJsonDocument& json) {
+                QJsonArray collection = json.object()["collection"].toArray();
+                if (!collection.isEmpty()) {
+                    QJsonObject item = collection[0].toObject();
+                    QJsonObject trackObj = item.contains("track") ? item["track"].toObject() : item;
+                    int trackIdInt = trackObj["id"].toInt();
+                    if (trackIdInt > 0) {
+                        fetchRelatedForTrack(std::to_string(trackIdInt));
+                        return;
+                    }
+                }
+                fetchRelatedForTrack("1779261945");
+            }, [fetchRelatedForTrack](const std::string&) {
+                fetchRelatedForTrack("1779261945");
+            });
+        } else {
+            fetchRelatedForTrack("1779261945");
+        }
+    };
+
+    // 1. Попытка загрузить подборки из mixed-selections
+    QUrl url(QString("https://api-v2.soundcloud.com/mixed-selections?client_id=%1&limit=10")
+                 .arg(QString::fromStdString(m_clientId)));
+    QNetworkRequest req(url);
+    if (!m_accessToken.empty()) {
+        req.setRawHeader("Authorization", QByteArray("OAuth ") + QByteArray::fromStdString(m_accessToken));
+    }
+    req.setTransferTimeout(8000);
+
+    SendJsonRequest(req, [this, fallbackFetch, callback](const QJsonDocument& json) {
+        QJsonArray selections = json.object()["collection"].toArray();
+        QStringList trackIds;
+        for (const auto& selVal : selections) {
+            QJsonObject selObj = selVal.toObject();
+            QJsonArray items = selObj["items"].toObject()["collection"].toArray();
+            for (const auto& itVal : items) {
+                QJsonObject itObj = itVal.toObject();
+                if (itObj.contains("tracks")) {
+                    QJsonArray tracksArr = itObj["tracks"].toArray();
+                    for (const auto& tVal : tracksArr) {
+                        int tid = tVal.toObject()["id"].toInt();
+                        if (tid > 0) {
+                            QString idStr = QString::number(tid);
+                            if (!trackIds.contains(idStr)) {
+                                trackIds.append(idStr);
+                            }
+                        }
+                        if (trackIds.size() >= 25) break;
+                    }
+                }
+                if (trackIds.size() >= 25) break;
+            }
+            if (trackIds.size() >= 25) break;
+        }
+
+        if (trackIds.isEmpty()) {
+            fallbackFetch();
+            return;
+        }
+
+        // Пакетная загрузка полных метаданных треков через /tracks?ids=...
+        QString idsParam = trackIds.join(",");
+        QUrl batchUrl(QString("https://api-v2.soundcloud.com/tracks?ids=%1&client_id=%2")
+                          .arg(idsParam, QString::fromStdString(m_clientId)));
+        QNetworkRequest batchReq(batchUrl);
+        if (!m_accessToken.empty()) {
+            batchReq.setRawHeader("Authorization", QByteArray("OAuth ") + QByteArray::fromStdString(m_accessToken));
+        }
+        batchReq.setTransferTimeout(8000);
+
+        SendJsonRequest(batchReq, [this, fallbackFetch, callback](const QJsonDocument& batchJson) {
+            QJsonArray tracksArray = batchJson.isArray() ? batchJson.array() : batchJson.object()["collection"].toArray();
+            std::vector<Track> resultTracks = ParseSoundCloudTracks(tracksArray);
+            if (!resultTracks.empty()) {
+                if (callback) callback(resultTracks);
+            } else {
+                fallbackFetch();
+            }
+        }, [fallbackFetch](const std::string&) {
+            fallbackFetch();
+        });
+    }, [fallbackFetch](const std::string&) {
+        fallbackFetch();
+    });
+}
+
+void SoundCloudClient::FetchRecommendations(int count, const std::string& moodFilter,
+                                            std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) {
+    FetchWaveTracks(count, moodFilter, "", std::move(callback));
+}
+
+void SoundCloudClient::FetchWaveTracks(int count, const std::string& /*moodFilter*/, const std::string& seedTrackId,
+                                       std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) {
+    if (m_clientId.empty()) {
+        if (!m_isFetchingClientId) FetchClientId();
+        QTimer::singleShot(1000, this, [this, count, seedTrackId, callback]() {
+            FetchWaveTracks(count, "", seedTrackId, callback);
+        });
+        return;
+    }
+
+    if (!seedTrackId.empty()) {
+        int safeCount = (count < 10) ? 25 : ((count > 50) ? 50 : count);
+        QUrl url(QString("https://api-v2.soundcloud.com/tracks/%1/related?client_id=%2&limit=%3")
+                     .arg(QString::fromStdString(seedTrackId), QString::fromStdString(m_clientId), QString::number(safeCount)));
+        QNetworkRequest req(url);
+        if (!m_accessToken.empty()) {
+            req.setRawHeader("Authorization", QByteArray("OAuth ") + QByteArray::fromStdString(m_accessToken));
+        }
+        req.setTransferTimeout(8000);
+        SendJsonRequest(req, [this, callback](const QJsonDocument& json) {
+            std::vector<Track> tracks = ParseSoundCloudTracks(json.object()["collection"].toArray());
+            if (callback) callback(tracks, "");
+        }, [callback](const std::string& err) {
+            if (callback) callback({}, err);
+        });
+        return;
+    }
+
+    FetchRecommendations([callback](const std::vector<Track>& tracks) {
+        if (callback) callback(tracks, "");
+    });
+}
+
+void SoundCloudClient::FetchPersonalMixes(std::function<void(const std::vector<RecommendedMix>& mixes, const std::string& error)> callback) {
+    if (m_clientId.empty()) {
+        if (!m_isFetchingClientId) FetchClientId();
+        QTimer::singleShot(1000, this, [this, callback]() { FetchPersonalMixes(callback); });
+        return;
+    }
+
+    QUrl url(QString("https://api-v2.soundcloud.com/mixed-selections?client_id=%1&limit=10")
+                 .arg(QString::fromStdString(m_clientId)));
+    QNetworkRequest req(url);
+    if (!m_accessToken.empty()) {
+        req.setRawHeader("Authorization", QByteArray("OAuth ") + QByteArray::fromStdString(m_accessToken));
+    }
+    req.setTransferTimeout(8000);
+
+    SendJsonRequest(req, [callback](const QJsonDocument& json) {
+        std::vector<RecommendedMix> mixes;
+        QJsonArray selections = json.object()["collection"].toArray();
+        for (const auto& selVal : selections) {
+            QJsonObject selObj = selVal.toObject();
+            QString sectionTitle = selObj["title"].toString();
+            QJsonArray items = selObj["items"].toObject()["collection"].toArray();
+            for (const auto& itVal : items) {
+                QJsonObject itObj = itVal.toObject();
+                QString urn = itObj["urn"].toString();
+                if (urn.isEmpty() && itObj.contains("id")) {
+                    urn = QString::number(itObj["id"].toVariant().toLongLong());
+                }
+                QString title = itObj["title"].toString();
+                if (urn.isEmpty() || title.isEmpty()) continue;
+
+                RecommendedMix mix;
+                mix.id = urn.toStdString();
+                mix.title = title.toStdString();
+                QString desc = itObj["short_description"].toString().trimmed();
+                mix.subtitle = desc.isEmpty() ? sectionTitle.toStdString() : desc.toStdString();
+                if (mix.subtitle.empty()) mix.subtitle = "SoundCloud Mix";
+                mix.source = "SoundCloud";
+
+                QString art = itObj["artwork_url"].toString();
+                if (art.isEmpty()) art = itObj["calculated_artwork_url"].toString();
+                if (!art.isEmpty()) {
+                    art.replace("-large", "-t500x500");
+                    mix.coverUrl = art.toStdString();
+                }
+                mixes.push_back(std::move(mix));
+                if (mixes.size() >= 12) break;
+            }
+            if (mixes.size() >= 12) break;
+        }
+        if (callback) callback(mixes, "");
+    }, [callback](const std::string& err) {
+        if (callback) callback({}, err);
+    });
+}
+
+void SoundCloudClient::FetchMixTracks(const RecommendedMix& mix,
+                                      std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) {
+    if (m_clientId.empty()) {
+        if (!m_isFetchingClientId) FetchClientId();
+        QTimer::singleShot(1000, this, [this, mix, callback]() { FetchMixTracks(mix, callback); });
+        return;
+    }
+
+    QString endpoint;
+    if (mix.id.find("soundcloud:system-playlists:") == 0) {
+        endpoint = QString("https://api-v2.soundcloud.com/system-playlists/%1?client_id=%2")
+                       .arg(QString::fromStdString(mix.id), QString::fromStdString(m_clientId));
+    } else {
+        QString cleanId = QString::fromStdString(mix.id);
+        int lastColon = cleanId.lastIndexOf(':');
+        if (lastColon != -1) cleanId = cleanId.mid(lastColon + 1);
+        endpoint = QString("https://api-v2.soundcloud.com/playlists/%1?client_id=%2")
+                       .arg(cleanId, QString::fromStdString(m_clientId));
+    }
+
+    QNetworkRequest req((QUrl(endpoint)));
+    if (!m_accessToken.empty()) {
+        req.setRawHeader("Authorization", QByteArray("OAuth ") + QByteArray::fromStdString(m_accessToken));
+    }
+    req.setTransferTimeout(8000);
+
+    SendJsonRequest(req, [this, callback](const QJsonDocument& json) {
+        QJsonArray rawTracks = json.object()["tracks"].toArray();
+        QJsonArray fullObjs;
+        QStringList stubIds;
+
+        for (const auto& tVal : rawTracks) {
+            QJsonObject tObj = tVal.toObject();
+            if (tObj.contains("title") && tObj.contains("media")) {
+                fullObjs.append(tObj);
+            } else {
+                qint64 tid = tObj["id"].toVariant().toLongLong();
+                if (tid > 0 && stubIds.size() < 45) {
+                    stubIds.append(QString::number(tid));
+                }
+            }
+        }
+
+        std::vector<Track> parsed = ParseSoundCloudTracks(fullObjs);
+        if (stubIds.isEmpty()) {
+            if (callback) callback(parsed, "");
+            return;
+        }
+
+        QUrl batchUrl(QString("https://api-v2.soundcloud.com/tracks?ids=%1&client_id=%2")
+                          .arg(stubIds.join(","), QString::fromStdString(m_clientId)));
+        QNetworkRequest batchReq(batchUrl);
+        if (!m_accessToken.empty()) {
+            batchReq.setRawHeader("Authorization", QByteArray("OAuth ") + QByteArray::fromStdString(m_accessToken));
+        }
+        batchReq.setTransferTimeout(8000);
+
+        SendJsonRequest(batchReq, [this, parsed = std::move(parsed), callback](const QJsonDocument& bJson) mutable {
+            QJsonArray arr = bJson.isArray() ? bJson.array() : bJson.object()["collection"].toArray();
+            std::vector<Track> more = ParseSoundCloudTracks(arr);
+            parsed.insert(parsed.end(), std::make_move_iterator(more.begin()), std::make_move_iterator(more.end()));
+            if (callback) callback(parsed, "");
+        }, [parsed, callback](const std::string& err) {
+            if (!parsed.empty()) {
+                if (callback) callback(parsed, "");
+            } else {
+                if (callback) callback({}, err);
+            }
+        });
+    }, [callback](const std::string& err) {
+        if (callback) callback({}, err);
     });
 }

@@ -20,8 +20,13 @@ void UnifiedSearchAggregator::Search(const std::string& source, const std::strin
     for (char& ch : lowerS) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
 
     bool isAll = (lowerS == "all" || lowerS == "все" || lowerS.empty() ||
-                  lowerS == "offline" || s.rfind("Custom:", 0) == 0 ||
-                  (lowerS != "vk" && lowerS != "yandex" && lowerS != "youtube" && lowerS != "soundcloud" && lowerS != "spotify"));
+                  s.rfind("Custom:", 0) == 0 ||
+                  (lowerS != "vk" && lowerS != "yandex" && lowerS != "youtube" && lowerS != "soundcloud" && lowerS != "spotify" && lowerS != "offline"));
+
+    if (lowerS == "offline") {
+        if (callback) callback({}, "");
+        return;
+    }
 
     if (isAll) {
         std::vector<std::string> activeSources = {"VK", "Yandex", "YouTube", "SoundCloud"};
@@ -88,6 +93,16 @@ void UnifiedSearchAggregator::AddTrackToFavorites(const Track& track, std::funct
         return;
     }
     prov->AddTrackToFavorites(track.id, track.ownerId, callback);
+}
+
+void UnifiedSearchAggregator::AddTrackToFavoritesWithId(const Track& track,
+                                                        std::function<void(bool success, const std::string& error, const std::string& resolvedId)> callback) {
+    IAudioProvider* prov = m_resolver ? m_resolver(track.source) : nullptr;
+    if (!prov) {
+        if (callback) callback(false, "Unknown provider for track: " + track.source, track.id);
+        return;
+    }
+    prov->AddTrackToFavoritesWithId(track.id, track.ownerId, std::move(callback));
 }
 
 void UnifiedSearchAggregator::RemoveTrackFromFavorites(const Track& track, std::function<void(bool success, const std::string& error)> callback) {

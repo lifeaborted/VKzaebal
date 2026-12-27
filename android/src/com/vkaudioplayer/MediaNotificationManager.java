@@ -12,6 +12,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Build;
+import android.os.SystemClock;
 import android.support.v4.media.MediaMetadataCompat;
 import android.support.v4.media.session.MediaSessionCompat;
 import android.support.v4.media.session.PlaybackStateCompat;
@@ -48,6 +49,42 @@ public class MediaNotificationManager {
     // Cache of last state
     private String mLastCoverPath = "";
     private Bitmap mLastCoverBitmap = null;
+    private BroadcastReceiver mNoisyReceiver = null;
+
+    private synchronized void updateNoisyReceiver(boolean isPlaying) {
+        if (mContext == null) return;
+        if (isPlaying) {
+            if (mNoisyReceiver == null) {
+                mNoisyReceiver = new BroadcastReceiver() {
+                    @Override
+                    public void onReceive(Context context, Intent intent) {
+                        if (intent != null && android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction())) {
+                            Log.i(TAG, "Audio becoming noisy (headphones disconnected), auto-pausing playback");
+                            try {
+                                onNativeMediaPause();
+                            } catch (Throwable t) {
+                                Log.e(TAG, "Error pausing on noisy event", t);
+                            }
+                        }
+                    }
+                };
+                try {
+                    mContext.registerReceiver(mNoisyReceiver, new android.content.IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY));
+                    Log.i(TAG, "Registered AUDIO_BECOMING_NOISY receiver");
+                } catch (Throwable t) {
+                    Log.e(TAG, "Failed to register AUDIO_BECOMING_NOISY receiver", t);
+                }
+            }
+        } else {
+            if (mNoisyReceiver != null) {
+                try {
+                    mContext.unregisterReceiver(mNoisyReceiver);
+                    Log.i(TAG, "Unregistered AUDIO_BECOMING_NOISY receiver");
+                } catch (Throwable ignored) {}
+                mNoisyReceiver = null;
+            }
+        }
+    }
 
     public static class ActionReceiver extends BroadcastReceiver {
         public ActionReceiver() {}
@@ -71,6 +108,7 @@ public class MediaNotificationManager {
                     try { onNativeMediaPrev(); } catch (Throwable t) { Log.e(TAG, "Error in onNativeMediaPrev", t); }
                     break;
                 case ACTION_DISMISS:
+                    onNativeMediaPause();
                     dismiss();
                     break;
             }
@@ -145,7 +183,7 @@ public class MediaNotificationManager {
                 // Per user explicit instruction: headphone button / hardware click support excluded
                 return false;
             }
-        });
+        }, new android.os.Handler(android.os.Looper.getMainLooper()));
     }
 
     private static Bitmap decodeSampledBitmap(String path, int reqWidth, int reqHeight) {
@@ -188,6 +226,7 @@ public class MediaNotificationManager {
         if (coverPath == null) coverPath = "";
 
         initMediaSession();
+        updateNoisyReceiver(isPlaying);
 
         // 1. Update MediaSession state
         long actions = PlaybackStateCompat.ACTION_PLAY
@@ -197,9 +236,10 @@ public class MediaNotificationManager {
                      | PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS;
 
         int playbackState = isPlaying ? PlaybackStateCompat.STATE_PLAYING : PlaybackStateCompat.STATE_PAUSED;
+        long currentPos = positionMs >= 0 ? positionMs : 0;
         PlaybackStateCompat.Builder stateBuilder = new PlaybackStateCompat.Builder()
             .setActions(actions)
-            .setState(playbackState, positionMs >= 0 ? positionMs : PlaybackStateCompat.PLAYBACK_POSITION_UNKNOWN, isPlaying ? 1.0f : 0.0f);
+            .setState(playbackState, currentPos, isPlaying ? 1.0f : 0.0f, SystemClock.elapsedRealtime());
         mMediaSession.setPlaybackState(stateBuilder.build());
 
         // 2. Load or reuse cover bitmap
@@ -252,7 +292,8 @@ public class MediaNotificationManager {
         builder.setSmallIcon(smallIcon);
         builder.setContentTitle(title.isEmpty() ? "VKAudioPlayer" : title);
         builder.setContentText(artist);
-        builder.setOngoing(isPlaying);
+        // Ongoing: keep notification persistent so it cannot be dismissed by swipe
+        builder.setOngoing(true);
         builder.setShowWhen(false);
         builder.setOnlyAlertOnce(true);
         builder.setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
@@ -315,10 +356,20 @@ public class MediaNotificationManager {
         );
         builder.addAction(android.R.drawable.ic_media_next, "Следующий", nextPending);
 
-        // MediaStyle configuration
+        // Action 3: Close (Крестик)
+        Intent dismissIntent = new Intent(mContext, ActionReceiver.class).setAction(ACTION_DISMISS);
+        PendingIntent dismissPending = PendingIntent.getBroadcast(
+            mContext, 4, dismissIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+        builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Закрыть", dismissPending);
+
+        // MediaStyle configuration with close button
         MediaStyle mediaStyle = new MediaStyle()
             .setMediaSession(mMediaSession.getSessionToken())
-            .setShowActionsInCompactView(0, 1, 2);
+            .setShowActionsInCompactView(0, 1, 2)
+            .setShowCancelButton(true)
+            .setCancelButtonIntent(dismissPending);
         builder.setStyle(mediaStyle);
 
         // 5. Post notification
@@ -336,6 +387,7 @@ public class MediaNotificationManager {
 
     public synchronized void dismissInternal() {
         Log.d(TAG, "Dismissing media notification");
+        updateNoisyReceiver(false);
         try {
             if (mMediaSession != null) {
                 PlaybackStateCompat.Builder stateBuilder = new PlaybackStateCompat.Builder()

@@ -7,7 +7,7 @@ Popup {
     x: 0
     y: parent.height - height
     width: parent.width
-    height: Math.min(parent.height * 0.72, 510)
+    height: Math.min(parent.height * 0.76, 530)
     padding: 0
     z: 1000
     modal: true
@@ -50,7 +50,10 @@ Popup {
 
     contentItem: ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 16
+        anchors.leftMargin: 16
+        anchors.rightMargin: 16
+        anchors.topMargin: 16
+        anchors.bottomMargin: 28
         spacing: 10
 
         // Handle

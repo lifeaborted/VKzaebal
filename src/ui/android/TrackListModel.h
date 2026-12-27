@@ -8,6 +8,7 @@ namespace ui::android {
 
 class TrackListModel : public QAbstractListModel {
     Q_OBJECT
+    Q_PROPERTY(int count READ rowCount NOTIFY tracksCountChanged)
 public:
     enum TrackRoles {
         TitleRole = Qt::UserRole + 1,
@@ -33,7 +34,7 @@ public:
     void AppendTracks(const std::vector<Track>& tracks);
     void ClearTracks();
     void SetPlayingIndex(int index);
-    void UpdateTrackLibraryStatus(const std::string& trackId, bool isLibrary);
+    void UpdateTrackLibraryStatus(const std::string& trackId, bool isLibrary, const std::string& resolvedNewId = "");
     void Sort(const QString& mode);
     void Shuffle();
 

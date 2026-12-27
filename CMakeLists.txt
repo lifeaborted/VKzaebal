@@ -43,7 +43,7 @@ if(NOT TARGET Qt6::WebEngineQuick)
 endif()
 
 # Ищем базовые модули Qt
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network Sql Qml Quick QuickControls2 Concurrent)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network Sql Qml Quick QuickControls2 Concurrent Svg)
 find_package(Qt6 OPTIONAL_COMPONENTS WebView)
 
 # Указываем путь к исходникам и заголовкам
@@ -347,6 +347,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
         Qt6::QuickControls2
         qt6keychain
         Qt6::Concurrent
+        Qt6::Svg
 )
 
 if(TARGET Qt6::WebView)

@@ -21,6 +21,15 @@ public:
     void RemoveTrackFromFavorites(const std::string& trackId, const std::string& ownerId,
                                   std::function<void(bool success, const std::string& error)> callback) override;
 
+    void FetchRecommendations(int count, const std::string& moodFilter,
+                              std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) override;
+    void FetchWaveTracks(int count, const std::string& moodFilter, const std::string& seedTrackId,
+                         std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) override;
+    void FetchPersonalMixes(std::function<void(const std::vector<RecommendedMix>& mixes, const std::string& error)> callback) override;
+    void FetchMixTracks(const RecommendedMix& mix,
+                        std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) override;
+    void SendWaveFeedback(const std::string& eventType, const std::string& trackId, int playedSeconds) override;
+
     static std::vector<Track> ParseYandexTracks(const QJsonArray& items);
 
     void SetUserId(const std::string& uid);
@@ -39,5 +48,6 @@ private:
     void FetchTracksMetadata(const QStringList& trackIds, std::function<void()> onComplete = nullptr);
 
     std::string m_userId;
+    std::string m_lastRotorBatchId;
     QPointer<QNetworkReply> m_currentFetchReply = nullptr;
 };

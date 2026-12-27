@@ -225,6 +225,7 @@ Popup {
 
                 MouseArea {
                     anchors.fill: parent
+                    anchors.margins: -4
                     onClicked: {
                         player.triggerHaptic()
                         player.toggleCurrentFavorite()

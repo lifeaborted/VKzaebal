@@ -315,6 +315,51 @@ std::vector<Track> YouTubeClient::parseTracksFromBrowseResponse(const QJsonObjec
                     result.push_back(track);
                 }
             }
+            // 3. Формат радио-очереди /youtubei/v1/next (RDMM Supermix и RDAMVM радио по треку)
+            else if (obj.contains("playlistPanelVideoRenderer")) {
+                QJsonObject r = obj["playlistPanelVideoRenderer"].toObject();
+                QString videoId = r["videoId"].toString();
+                if (!videoId.isEmpty() && !seenIds.contains(videoId)) {
+                    seenIds.insert(videoId);
+                    Track track;
+                    track.id = videoId.toStdString();
+                    track.source = "YouTube";
+
+                    QJsonArray titleRuns = r["title"].toObject()["runs"].toArray();
+                    if (!titleRuns.isEmpty()) {
+                        track.title = titleRuns[0].toObject()["text"].toString().toStdString();
+                    }
+
+                    QJsonArray bylineRuns = r["longBylineText"].toObject()["runs"].toArray();
+                    if (bylineRuns.isEmpty()) {
+                        bylineRuns = r["shortBylineText"].toObject()["runs"].toArray();
+                    }
+                    if (!bylineRuns.isEmpty()) {
+                        track.artist = bylineRuns[0].toObject()["text"].toString().toStdString();
+                    }
+
+                    QJsonArray lenRuns = r["lengthText"].toObject()["runs"].toArray();
+                    if (!lenRuns.isEmpty()) {
+                        QString t = lenRuns[0].toObject()["text"].toString().trimmed();
+                        QStringList parts = t.split(':');
+                        if (parts.size() == 2) {
+                            track.duration = parts[0].toInt() * 60 + parts[1].toInt();
+                        } else if (parts.size() == 3) {
+                            track.duration = parts[0].toInt() * 3600 + parts[1].toInt() * 60 + parts[2].toInt();
+                        }
+                    }
+
+                    QJsonArray thumbs = r["thumbnail"].toObject()["thumbnails"].toArray();
+                    if (!thumbs.isEmpty()) {
+                        track.thumbnailUrl = thumbs.first().toObject()["url"].toString().toStdString();
+                        track.coverUrl = thumbs.last().toObject()["url"].toString().toStdString();
+                    }
+
+                    if (track.artist.empty()) track.artist = "YouTube Music";
+                    if (track.title.empty()) track.title = "Untitled Track";
+                    result.push_back(track);
+                }
+            }
 
             for (auto it = obj.begin(); it != obj.end(); ++it) {
                 findRenderers(it.value());
@@ -549,5 +594,212 @@ void YouTubeClient::RemoveTrackFromFavorites(const std::string& trackId, const s
         }
     }, [callback](const std::string& err) {
         if (callback) callback(false, err);
+    }, payload);
+}
+
+void YouTubeClient::FetchRecommendations(int count, const std::string& moodFilter,
+                                         std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) {
+    Q_UNUSED(count);
+    QUrl url("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false");
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    request.setHeader(QNetworkRequest::UserAgentHeader, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36");
+    request.setRawHeader("Origin", "https://music.youtube.com");
+    request.setRawHeader("Referer", "https://music.youtube.com/");
+    request.setRawHeader("X-Origin", "https://music.youtube.com");
+    request.setRawHeader("X-YouTube-Client-Name", "67");
+    request.setRawHeader("X-YouTube-Client-Version", "1.20250101.01.00");
+    request.setRawHeader("X-Goog-AuthUser", "0");
+    request.setTransferTimeout(8000);
+
+    QString cookieStr = QString::fromStdString(m_accessToken);
+    if (!cookieStr.isEmpty()) {
+        request.setRawHeader("Cookie", cookieStr.toUtf8());
+        QString sapisidAuth = generateSapisidHash(cookieStr, "https://music.youtube.com");
+        if (!sapisidAuth.isEmpty()) {
+            request.setRawHeader("Authorization", sapisidAuth.toUtf8());
+        }
+    }
+
+    QJsonObject clientObj{{"clientName", "WEB_REMIX"}, {"clientVersion", "1.20250101.01.00"}, {"hl", "ru"}, {"gl", "RU"}};
+    QJsonObject requestObj{{"context", QJsonObject{{"client", clientObj}}}, {"browseId", "FEmusic_home"}};
+    QByteArray payload = QJsonDocument(requestObj).toJson(QJsonDocument::Compact);
+
+    SendJsonRequest(request, [this, moodFilter, callback](const QJsonDocument& json) {
+        std::vector<Track> tracks = parseTracksFromBrowseResponse(json.object());
+        if (!tracks.empty()) {
+            if (callback) callback(tracks, "");
+        } else {
+            FetchWaveTracks(30, moodFilter, "", callback);
+        }
+    }, [this, moodFilter, callback](const std::string&) {
+        FetchWaveTracks(30, moodFilter, "", callback);
+    }, payload);
+}
+
+void YouTubeClient::FetchWaveTracks(int /*count*/, const std::string& /*moodFilter*/, const std::string& seedTrackId,
+                                    std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) {
+    QUrl url("https://music.youtube.com/youtubei/v1/next?prettyPrint=false");
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    request.setHeader(QNetworkRequest::UserAgentHeader, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36");
+    request.setRawHeader("Origin", "https://music.youtube.com");
+    request.setRawHeader("Referer", "https://music.youtube.com/");
+    request.setRawHeader("X-Origin", "https://music.youtube.com");
+    request.setRawHeader("X-YouTube-Client-Name", "67");
+    request.setRawHeader("X-YouTube-Client-Version", "1.20250101.01.00");
+    request.setRawHeader("X-Goog-AuthUser", "0");
+    request.setTransferTimeout(8000);
+
+    QString cookieStr = QString::fromStdString(m_accessToken);
+    if (!cookieStr.isEmpty()) {
+        request.setRawHeader("Cookie", cookieStr.toUtf8());
+        QString sapisidAuth = generateSapisidHash(cookieStr, "https://music.youtube.com");
+        if (!sapisidAuth.isEmpty()) {
+            request.setRawHeader("Authorization", sapisidAuth.toUtf8());
+        }
+    }
+
+    QJsonObject clientObj{{"clientName", "WEB_REMIX"}, {"clientVersion", "1.20250101.01.00"}, {"hl", "ru"}, {"gl", "RU"}};
+    QJsonObject requestObj{{"context", QJsonObject{{"client", clientObj}}}};
+    if (!seedTrackId.empty()) {
+        requestObj["videoId"] = QString::fromStdString(seedTrackId);
+        requestObj["playlistId"] = QString("RDAMVM%1").arg(QString::fromStdString(seedTrackId));
+    } else {
+        requestObj["playlistId"] = "RDMM";
+    }
+    requestObj["isAudioOnly"] = true;
+
+    QByteArray payload = QJsonDocument(requestObj).toJson(QJsonDocument::Compact);
+
+    SendJsonRequest(request, [this, callback](const QJsonDocument& json) {
+        std::vector<Track> tracks = parseTracksFromBrowseResponse(json.object());
+        if (callback) callback(tracks, "");
+    }, [callback](const std::string& err) {
+        if (callback) callback({}, err);
+    }, payload);
+}
+
+void YouTubeClient::FetchPersonalMixes(std::function<void(const std::vector<RecommendedMix>& mixes, const std::string& error)> callback) {
+    QUrl url("https://music.youtube.com/youtubei/v1/browse?prettyPrint=false");
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    request.setHeader(QNetworkRequest::UserAgentHeader, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36");
+    request.setRawHeader("Origin", "https://music.youtube.com");
+    request.setRawHeader("Referer", "https://music.youtube.com/");
+    request.setRawHeader("X-Origin", "https://music.youtube.com");
+    request.setRawHeader("X-YouTube-Client-Name", "67");
+    request.setRawHeader("X-YouTube-Client-Version", "1.20250101.01.00");
+    request.setRawHeader("X-Goog-AuthUser", "0");
+    request.setTransferTimeout(8000);
+
+    QString cookieStr = QString::fromStdString(m_accessToken);
+    if (!cookieStr.isEmpty()) {
+        request.setRawHeader("Cookie", cookieStr.toUtf8());
+        QString sapisidAuth = generateSapisidHash(cookieStr, "https://music.youtube.com");
+        if (!sapisidAuth.isEmpty()) {
+            request.setRawHeader("Authorization", sapisidAuth.toUtf8());
+        }
+    }
+
+    QJsonObject clientObj{{"clientName", "WEB_REMIX"}, {"clientVersion", "1.20250101.01.00"}, {"hl", "ru"}, {"gl", "RU"}};
+    QJsonObject requestObj{{"context", QJsonObject{{"client", clientObj}}}, {"browseId", "FEmusic_home"}};
+    QByteArray payload = QJsonDocument(requestObj).toJson(QJsonDocument::Compact);
+
+    SendJsonRequest(request, [callback](const QJsonDocument& json) {
+        std::vector<RecommendedMix> mixes;
+        mixes.push_back({"RDMM", "", "", "My Supermix", "Бесконечный поток YouTube", "YouTube", ""});
+
+        QSet<QString> seenIds;
+        seenIds.insert("RDMM");
+
+        std::function<void(const QJsonValue&)> walk = [&](const QJsonValue& v) {
+            if (mixes.size() >= 12) return;
+            if (v.isObject()) {
+                QJsonObject obj = v.toObject();
+                if (obj.contains("musicTwoRowItemRenderer")) {
+                    QJsonObject r = obj["musicTwoRowItemRenderer"].toObject();
+                    QJsonObject nav = r["navigationEndpoint"].toObject();
+                    QString plId = nav["watchPlaylistEndpoint"].toObject()["playlistId"].toString();
+                    if (plId.isEmpty()) plId = nav["watchEndpoint"].toObject()["playlistId"].toString();
+                    if (plId.isEmpty()) plId = nav["browseEndpoint"].toObject()["browseId"].toString();
+
+                    QJsonArray tRuns = r["title"].toObject()["runs"].toArray();
+                    QString title = tRuns.isEmpty() ? "" : tRuns[0].toObject()["text"].toString();
+
+                    if (!plId.isEmpty() && !title.isEmpty() && !seenIds.contains(plId)) {
+                        seenIds.insert(plId);
+                        RecommendedMix mix;
+                        mix.id = plId.toStdString();
+                        mix.title = title.toStdString();
+                        QJsonArray subRuns = r["subtitle"].toObject()["runs"].toArray();
+                        QString sub;
+                        for (const auto& sr : subRuns) sub += sr.toObject()["text"].toString();
+                        mix.subtitle = sub.trimmed().isEmpty() ? "YouTube Music Mix" : sub.trimmed().toStdString();
+                        mix.source = "YouTube";
+
+                        QJsonArray thumbs = r["thumbnailRenderer"].toObject()["musicThumbnailRenderer"].toObject()["thumbnail"].toObject()["thumbnails"].toArray();
+                        if (!thumbs.isEmpty()) {
+                            mix.coverUrl = thumbs.last().toObject()["url"].toString().toStdString();
+                        }
+                        mixes.push_back(std::move(mix));
+                    }
+                }
+                for (auto it = obj.begin(); it != obj.end(); ++it) walk(it.value());
+            } else if (v.isArray()) {
+                for (const auto& el : v.toArray()) walk(el);
+            }
+        };
+        walk(json.object());
+        if (callback) callback(mixes, "");
+    }, [callback](const std::string&) {
+        std::vector<RecommendedMix> fallback = {
+            {"RDMM", "", "", "My Supermix", "Бесконечный поток YouTube", "YouTube", ""}
+        };
+        if (callback) callback(fallback, "");
+    }, payload);
+}
+
+void YouTubeClient::FetchMixTracks(const RecommendedMix& mix,
+                                   std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) {
+    bool useBrowse = (mix.id.rfind("VL", 0) == 0 || mix.id.rfind("MPREb", 0) == 0 || mix.id.rfind("FEmusic", 0) == 0);
+    QUrl url(useBrowse
+                 ? "https://music.youtube.com/youtubei/v1/browse?prettyPrint=false"
+                 : "https://music.youtube.com/youtubei/v1/next?prettyPrint=false");
+
+    QNetworkRequest request(url);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+    request.setHeader(QNetworkRequest::UserAgentHeader, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36");
+    request.setRawHeader("Origin", "https://music.youtube.com");
+    request.setRawHeader("Referer", "https://music.youtube.com/");
+    request.setRawHeader("X-Origin", "https://music.youtube.com");
+    request.setRawHeader("X-YouTube-Client-Name", "67");
+    request.setRawHeader("X-YouTube-Client-Version", "1.20250101.01.00");
+    request.setRawHeader("X-Goog-AuthUser", "0");
+    request.setTransferTimeout(8000);
+
+    QString cookieStr = QString::fromStdString(m_accessToken);
+    if (!cookieStr.isEmpty()) {
+        request.setRawHeader("Cookie", cookieStr.toUtf8());
+        QString sapisidAuth = generateSapisidHash(cookieStr, "https://music.youtube.com");
+        if (!sapisidAuth.isEmpty()) {
+            request.setRawHeader("Authorization", sapisidAuth.toUtf8());
+        }
+    }
+
+    QJsonObject clientObj{{"clientName", "WEB_REMIX"}, {"clientVersion", "1.20250101.01.00"}, {"hl", "ru"}, {"gl", "RU"}};
+    QJsonObject requestObj{{"context", QJsonObject{{"client", clientObj}}}};
+    if (useBrowse) {
+        requestObj["browseId"] = QString::fromStdString(mix.id);
+    } else {
+        requestObj["playlistId"] = QString::fromStdString(mix.id);
+        requestObj["isAudioOnly"] = true;
+    }
+
+    QByteArray payload = QJsonDocument(requestObj).toJson(QJsonDocument::Compact);
+    SendJsonRequest(request, [this, callback](const QJsonDocument& json) {
+        if (callback) callback(parseTracksFromBrowseResponse(json.object()), "");
+    }, [callback](const std::string& err) {
+        if (callback) callback({}, err);
     }, payload);
 }

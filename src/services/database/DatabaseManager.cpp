@@ -5,6 +5,7 @@
 #include <QSqlError>
 #include <QVariant>
 #include <QStringList>
+#include <QDateTime>
 
 namespace {
 int ParseDurationSeconds(const QString& durationStr) {
@@ -229,6 +230,34 @@ void DatabaseManager::CreateTables() {
                "shuffle_queue TEXT, "
                "standard_queue TEXT, "
                "updated_at DATETIME DEFAULT CURRENT_TIMESTAMP)");
+
+    query.exec("CREATE TABLE IF NOT EXISTS TrackLoudness ("
+               "track_key TEXT PRIMARY KEY, "
+               "gain REAL NOT NULL, "
+               "rms REAL NOT NULL, "
+               "updated_at INTEGER)");
+
+    if (GetSetting("loudness_schema_v2") != "1") {
+        query.exec("DELETE FROM TrackLoudness");
+        SetSetting("loudness_schema_v2", "1");
+    }
+
+    if (GetSetting("vk_orphan_catalog_fav_cleanup_v1") != "1") {
+        query.exec("UPDATE Tracks SET is_library = 0 WHERE source = 'VK' AND is_library = 1 AND external_id LIKE '-%' AND external_id NOT LIKE '%|%'");
+        SetSetting("vk_orphan_catalog_fav_cleanup_v1", "1");
+    }
+
+    if (GetSetting("vk_clean_library_order_v3") != "1") {
+        query.exec("UPDATE SourceSessions SET standard_queue = ''");
+        query.exec("UPDATE Tracks SET is_library = 0 "
+                   "WHERE source = 'VK' AND is_library = 1 AND instr(external_id, '_') > 1 "
+                   "AND substr(external_id, 1, instr(external_id, '_') - 1) != ("
+                   "  SELECT substr(external_id, 1, instr(external_id, '_') - 1) "
+                   "  FROM Tracks WHERE source = 'VK' AND is_library = 1 AND external_id NOT LIKE '-%' "
+                   "  GROUP BY 1 ORDER BY count(*) DESC LIMIT 1"
+                   ")");
+        SetSetting("vk_clean_library_order_v3", "1");
+    }
 }
 
 void DatabaseManager::SetSetting(const QString& key, const QString& value) {
@@ -376,4 +405,30 @@ std::optional<SourceSession> DatabaseManager::LoadSourceSession(const std::strin
 
 void DatabaseManager::ClearSourceSession(const std::string& source) {
     m_sessionRepo->ClearSourceSession(source);
+}
+
+bool DatabaseManager::GetTrackLoudness(const std::string& trackKey, float& outGain, float& outRms) {
+    if (trackKey.empty() || !m_db.isOpen()) return false;
+    QSqlQuery q(m_db);
+    q.prepare("SELECT gain, rms FROM TrackLoudness WHERE track_key = :key");
+    q.bindValue(":key", QString::fromStdString(trackKey));
+    if (q.exec() && q.next()) {
+        outGain = static_cast<float>(q.value(0).toDouble());
+        outRms = static_cast<float>(q.value(1).toDouble());
+        return true;
+    }
+    return false;
+}
+
+void DatabaseManager::SetTrackLoudness(const std::string& trackKey, float gain, float rms) {
+    if (trackKey.empty() || !m_db.isOpen()) return;
+    QSqlQuery q(m_db);
+    q.prepare("INSERT INTO TrackLoudness (track_key, gain, rms, updated_at) "
+              "VALUES (:key, :gain, :rms, :time) "
+              "ON CONFLICT(track_key) DO UPDATE SET gain = :gain, rms = :rms, updated_at = :time");
+    q.bindValue(":key", QString::fromStdString(trackKey));
+    q.bindValue(":gain", static_cast<double>(gain));
+    q.bindValue(":rms", static_cast<double>(rms));
+    q.bindValue(":time", QDateTime::currentSecsSinceEpoch());
+    q.exec();
 }

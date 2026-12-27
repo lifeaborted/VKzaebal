@@ -175,54 +175,54 @@ Popup {
             color: root.colBorderInner
         }
 
-        // Empty state
-        ColumnLayout {
+        // Content container
+        Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            visible: !player.upNextTracks || player.upNextTracks.length === 0
-            spacing: 12
 
-            Item { Layout.fillHeight: true }
+            // Empty state
+            ColumnLayout {
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 40, 320)
+                visible: !player.upNextTracks || player.upNextTracks.length === 0
+                spacing: 12
 
-            ArgonIcon {
-                Layout.alignment: Qt.AlignHCenter
-                name: "queue"
-                size: 54
-                color: root.colTextSubdued
-                opacity: 0.35
+                ArgonIcon {
+                    Layout.alignment: Qt.AlignHCenter
+                    name: "queue"
+                    size: 54
+                    color: root.colTextSubdued
+                    opacity: 0.35
+                }
+
+                Text {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: "Очередь пуста"
+                    font.pixelSize: 16
+                    font.bold: true
+                    color: root.colTextPrimary
+                }
+
+                Text {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.fillWidth: true
+                    text: "Воспроизведение закончится после текущего трека."
+                    font.pixelSize: 13
+                    color: root.colTextSecondary
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.WordWrap
+                }
             }
 
-            Text {
-                Layout.alignment: Qt.AlignHCenter
-                text: "Очередь пуста"
-                font.pixelSize: 16
-                font.bold: true
-                color: root.colTextPrimary
-            }
-
-            Text {
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: Math.min(parent.width - 40, 300)
-                text: "Воспроизведение закончится после текущего трека."
-                font.pixelSize: 13
-                color: root.colTextSecondary
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.WordWrap
-            }
-
-            Item { Layout.fillHeight: true }
-        }
-
-        // List of upcoming tracks
-        ListView {
-            id: queueList
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            visible: player.upNextTracks && player.upNextTracks.length > 0
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            spacing: 6
-            model: player.upNextTracks
+            // List of upcoming tracks
+            ListView {
+                id: queueList
+                anchors.fill: parent
+                visible: player.upNextTracks && player.upNextTracks.length > 0
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                spacing: 6
+                model: player.upNextTracks
 
             delegate: Rectangle {
                 id: itemRoot
@@ -357,4 +357,6 @@ Popup {
             }
         }
     }
+}
+
 }
