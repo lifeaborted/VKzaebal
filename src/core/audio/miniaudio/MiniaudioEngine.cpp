@@ -697,10 +697,6 @@ void MiniaudioEngine::DecodeLoop() {
             }
 
             if (!m_aacBuffer.empty()) {
-                if (!m_demuxer.IsTsStreamDetermined()) {
-                    m_demuxer.DetermineStreamType(m_aacBuffer.data(), m_aacBuffer.size());
-                }
-
                 size_t take = std::min(m_aacBuffer.size(), static_cast<size_t>(65536));
                 if (m_demuxer.IsTsStream() && m_aacBuffer.size() > take) {
                     take -= (take % 188);
@@ -728,10 +724,6 @@ void MiniaudioEngine::DecodeLoop() {
         }
 
         if (!localChunk.empty()) {
-            if (!m_demuxer.IsTsStreamDetermined()) {
-                m_demuxer.DetermineStreamType(localChunk.data(), localChunk.size());
-            }
-
             m_demuxer.ProcessBytes(localChunk.data(), localChunk.size());
 
             if (m_demuxer.IsTsStreamDetermined() && !m_demuxer.IsTsStream()) {

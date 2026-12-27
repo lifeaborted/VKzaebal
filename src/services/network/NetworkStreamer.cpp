@@ -117,6 +117,9 @@ void NetworkStreamer::StopDownload() {
     m_chunkQueue.clear();
     m_hlsChunks.clear();
     m_currentChunk = HlsChunk();
+    m_hasInitMap = false;
+    m_initMapEmitted = false;
+    m_initMapChunk = HlsChunk();
     m_isPaused = false;
     m_bytesToSkip = 0;
     m_readyChunks.clear();
@@ -158,6 +161,7 @@ void NetworkStreamer::AbortInFlightChunks() {
 void NetworkStreamer::ParseM3u8(const QString& manifestData, const QUrl& baseUrl) {
     QRegularExpression keyRegex("#EXT-X-KEY:METHOD=([A-Za-z0-9_-]+)(?:,URI=\"([^\"]+)\")?(?:,IV=(?:0x)?([0-9a-fA-F]+))?");
     QRegularExpression seqRegex("#EXT-X-MEDIA-SEQUENCE:(\\d+)");
+    QRegularExpression mapRegex("#EXT-X-MAP:.*URI=\"([^\"]+)\"");
 
     uint64_t currentMediaSeq = 0;
     QRegularExpressionMatch seqMatch = seqRegex.match(manifestData);
@@ -165,9 +169,13 @@ void NetworkStreamer::ParseM3u8(const QString& manifestData, const QUrl& baseUrl
         currentMediaSeq = seqMatch.captured(1).toULongLong();
     }
     m_baseMediaSequence = currentMediaSeq;
-    m_nextEmitSequence = currentMediaSeq;
+    uint64_t nextEmitSeq = 0;
+    m_nextEmitSequence = 0;
     m_readyChunks.clear();
     m_chunksInFlight = 0;
+    m_hasInitMap = false;
+    m_initMapEmitted = false;
+    m_initMapChunk = HlsChunk();
 
     QUrlQuery baseQuery(baseUrl);
     m_hlsChunks.clear();
@@ -211,6 +219,34 @@ void NetworkStreamer::ParseM3u8(const QString& manifestData, const QUrl& baseUrl
             continue;
         }
 
+        if (!m_hasInitMap && trimmed.startsWith(u"#EXT-X-MAP:")) {
+            QRegularExpressionMatch mapMatch = mapRegex.match(trimmed);
+            if (mapMatch.hasMatch()) {
+                QUrl mapUrl = baseUrl.resolved(QUrl(mapMatch.captured(1)));
+                QUrlQuery mapQuery(mapUrl);
+                for (const auto& item : baseQuery.queryItems()) {
+                    if (!mapQuery.hasQueryItem(item.first)) {
+                        mapQuery.addQueryItem(item.first, item.second);
+                    }
+                }
+                mapUrl.setQuery(mapQuery);
+
+                m_initMapChunk = HlsChunk();
+                m_initMapChunk.url = mapUrl;
+                m_initMapChunk.durationSec = 0.0;
+                m_initMapChunk.isEncrypted = currentIsEncrypted;
+                m_initMapChunk.keyUrl = currentKeyUrl;
+                m_initMapChunk.iv = currentIv;
+                m_initMapChunk.mediaSequence = currentMediaSeq;
+                m_initMapChunk.emitSequence = nextEmitSeq++;
+
+                m_hasInitMap = true;
+                m_chunkQueue.enqueue(m_initMapChunk);
+                Logger::Log(LogLevel::INFO, "NetworkStreamer: Parsed EXT-X-MAP init segment: " + mapUrl.toString().toStdString());
+            }
+            continue;
+        }
+
         if (trimmed.startsWith(u"#EXTINF:")) {
             QStringView valStr = trimmed.sliced(8);
             auto commaPos = valStr.indexOf(u',');
@@ -237,6 +273,7 @@ void NetworkStreamer::ParseM3u8(const QString& manifestData, const QUrl& baseUrl
         chunk.keyUrl = currentKeyUrl;
         chunk.iv = currentIv;
         chunk.mediaSequence = currentMediaSeq++;
+        chunk.emitSequence = nextEmitSeq++;
 
         m_hlsChunks.push_back(chunk);
         m_chunkQueue.enqueue(chunk);
@@ -434,7 +471,9 @@ void NetworkStreamer::OnChunkFinished() {
     QByteArray chunkData = std::move(m_currentChunkData);
     m_currentChunkData.clear();
 
-    uint64_t seq = completedChunk.mediaSequence;
+    uint64_t mediaSeq = completedChunk.mediaSequence;
+    uint64_t emitSeq = completedChunk.emitSequence;
+    bool isInitMapChunk = m_hasInitMap && !m_initMapEmitted && (completedChunk.url == m_initMapChunk.url);
     uint64_t currentGen = m_streamGeneration.load(std::memory_order_relaxed);
 
     m_downloadedPositionSec += completedChunk.durationSec;
@@ -451,7 +490,7 @@ void NetworkStreamer::OnChunkFinished() {
         // Защита от мусорных HTML-страниц от ВК
         if (chunkData.startsWith("<!DOCTYPE") || chunkData.startsWith("<html")) {
             Logger::Log(LogLevel::ERROR, "NetworkStreamer: Returned HTML instead of audio!");
-            DeliverChunk(seq, QByteArray(), currentGen, false);
+            DeliverChunk(emitSeq, QByteArray(), currentGen, false);
             return;
         }
 
@@ -460,11 +499,11 @@ void NetworkStreamer::OnChunkFinished() {
         QByteArray iv = completedChunk.iv;
         QPointer<NetworkStreamer> safeThis(this);
 
-        QThreadPool::globalInstance()->start([safeThis, chunkData = std::move(chunkData), key, iv, seq, currentGen]() mutable {
+        QThreadPool::globalInstance()->start([safeThis, chunkData = std::move(chunkData), key, iv, mediaSeq, emitSeq, isInitMapChunk, currentGen]() mutable {
             if (chunkData.isEmpty() || !safeThis || safeThis->m_streamGeneration.load(std::memory_order_relaxed) != currentGen) {
                 if (safeThis) {
-                    QMetaObject::invokeMethod(QCoreApplication::instance(), [safeThis, seq, currentGen]() {
-                        if (safeThis) safeThis->DeliverChunk(seq, QByteArray(), currentGen, true);
+                    QMetaObject::invokeMethod(QCoreApplication::instance(), [safeThis, emitSeq, currentGen]() {
+                        if (safeThis) safeThis->DeliverChunk(emitSeq, QByteArray(), currentGen, true);
                     }, Qt::QueuedConnection);
                 }
                 return;
@@ -494,7 +533,7 @@ void NetworkStreamer::OnChunkFinished() {
                         if (currentIV.size() != 16) {
                             if (currentIV.isEmpty()) {
                                 currentIV = QByteArray(16, 0);
-                                uint64_t tempSeq = seq;
+                                uint64_t tempSeq = mediaSeq;
                                 for (int i = 15; i >= 8; --i) {
                                     currentIV[i] = tempSeq & 0xFF;
                                     tempSeq >>= 8;
@@ -548,16 +587,19 @@ void NetworkStreamer::OnChunkFinished() {
 
             if (!safeThis || safeThis->m_streamGeneration.load(std::memory_order_relaxed) != currentGen) {
                 if (safeThis) {
-                    QMetaObject::invokeMethod(QCoreApplication::instance(), [safeThis, seq, currentGen]() {
-                        if (safeThis) safeThis->DeliverChunk(seq, QByteArray(), currentGen, true);
+                    QMetaObject::invokeMethod(QCoreApplication::instance(), [safeThis, emitSeq, currentGen]() {
+                        if (safeThis) safeThis->DeliverChunk(emitSeq, QByteArray(), currentGen, true);
                     }, Qt::QueuedConnection);
                 }
                 return;
             }
 
-            QMetaObject::invokeMethod(QCoreApplication::instance(), [safeThis, chunkData = std::move(chunkData), seq, currentGen]() mutable {
+            QMetaObject::invokeMethod(QCoreApplication::instance(), [safeThis, chunkData = std::move(chunkData), emitSeq, isInitMapChunk, currentGen]() mutable {
                 if (safeThis) {
-                    safeThis->DeliverChunk(seq, std::move(chunkData), currentGen, true);
+                    if (isInitMapChunk && !chunkData.isEmpty() && safeThis->m_streamGeneration.load(std::memory_order_relaxed) == currentGen) {
+                        safeThis->m_initMapEmitted = true;
+                    }
+                    safeThis->DeliverChunk(emitSeq, std::move(chunkData), currentGen, true);
                 }
             }, Qt::QueuedConnection);
         });
@@ -577,7 +619,10 @@ void NetworkStreamer::OnChunkFinished() {
                 }
             }
         }
-        DeliverChunk(seq, std::move(chunkData), currentGen, false);
+        if (isInitMapChunk && !chunkData.isEmpty()) {
+            m_initMapEmitted = true;
+        }
+        DeliverChunk(emitSeq, std::move(chunkData), currentGen, false);
     }
 }
 
@@ -722,10 +767,18 @@ void NetworkStreamer::SeekTo(double targetSeconds) {
 
 
         m_chunkQueue.clear();
-        for (int i = targetIndex; i < m_hlsChunks.size(); ++i) {
-            m_chunkQueue.enqueue(m_hlsChunks[i]);
+        uint64_t seekEmitSeq = 0;
+        if (m_hasInitMap && !m_initMapEmitted) {
+            HlsChunk initCopy = m_initMapChunk;
+            initCopy.emitSequence = seekEmitSeq++;
+            m_chunkQueue.enqueue(initCopy);
         }
-        m_nextEmitSequence = m_hlsChunks[targetIndex].mediaSequence;
+        for (int i = targetIndex; i < m_hlsChunks.size(); ++i) {
+            HlsChunk c = m_hlsChunks[i];
+            c.emitSequence = seekEmitSeq++;
+            m_chunkQueue.enqueue(c);
+        }
+        m_nextEmitSequence = 0;
         m_readyChunks.clear();
         m_chunksInFlight = 0;
         m_isPaused = false;

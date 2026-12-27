@@ -29,6 +29,7 @@ struct HlsChunk {
     QUrl keyUrl;
     QByteArray iv;
     uint64_t mediaSequence = 0;
+    uint64_t emitSequence = 0;
 };
 
 class NetworkStreamer : public QObject {
@@ -86,6 +87,9 @@ private:
     QQueue<HlsChunk> m_chunkQueue;
     QVector<HlsChunk> m_hlsChunks;
     HlsChunk m_currentChunk;
+    bool m_hasInitMap = false;
+    bool m_initMapEmitted = false;
+    HlsChunk m_initMapChunk;
     uint64_t m_baseMediaSequence = 0;
     QUrl m_loadedKeyUrl;
     QByteArray m_aesKey;
