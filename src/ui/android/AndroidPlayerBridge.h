@@ -452,6 +452,7 @@ signals:
     void sourceAuthChanged();
     void onboardingCompletedChanged(bool completed);
     void customDefaultCoverChanged();
+    void openCustomCoverPickerRequested();
 
 private slots:
     void pollAudioState();

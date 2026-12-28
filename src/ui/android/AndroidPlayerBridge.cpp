@@ -2493,7 +2493,8 @@ QString AndroidPlayerBridge::customDefaultCoverUrl() const {
 }
 
 void AndroidPlayerBridge::pickCustomDefaultCover() {
-    Logger::Log(LogLevel::INFO, "AndroidPlayerBridge: pickCustomDefaultCover called; UI uses FileDialog directly.");
+    Logger::Log(LogLevel::INFO, "AndroidPlayerBridge: Opening custom default cover picker.");
+    emit openCustomCoverPickerRequested();
 }
 
 void AndroidPlayerBridge::setCustomDefaultCoverUrlFromQml(const QString& fileUrl) {
@@ -2517,6 +2518,7 @@ void AndroidPlayerBridge::setCustomDefaultCoverUrlFromQml(const QString& fileUrl
 
     if (img.isNull()) {
         Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Failed to load selected image: " + fileUrl.toStdString());
+        emit statusMessageChanged("Не удалось загрузить выбранное изображение");
         return;
     }
 
@@ -2549,8 +2551,10 @@ void AndroidPlayerBridge::setCustomDefaultCoverUrlFromQml(const QString& fileUrl
         }
 
         Logger::Log(LogLevel::INFO, "AndroidPlayerBridge: Custom default cover updated: " + destPath.toStdString());
+        emit statusMessageChanged("Обложка по умолчанию обновлена");
     } else {
         Logger::Log(LogLevel::ERROR, "AndroidPlayerBridge: Failed to save custom default cover to: " + destPath.toStdString());
+        emit statusMessageChanged("Не удалось сохранить выбранную обложку");
     }
 }
 

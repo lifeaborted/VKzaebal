@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtQuick.Layouts
 
 ApplicationWindow {
@@ -2392,7 +2393,7 @@ ApplicationWindow {
 
                                 // Button "Выбрать изображение"
                                 Rectangle {
-                                    height: 38
+                                    height: 48
                                     implicitWidth: btnPickRow.implicitWidth + 24
                                     radius: 8
                                     color: btnPickMa.pressed ? Qt.darker(window.colAccentGreen, 1.15) : window.colAccentGreen
@@ -2431,7 +2432,7 @@ ApplicationWindow {
 
                                 // Button "Сбросить"
                                 Rectangle {
-                                    height: 38
+                                    height: 48
                                     implicitWidth: btnResetRow.implicitWidth + 20
                                     radius: 8
                                     color: btnResetMa.pressed ? window.colBgHighlight : "transparent"
@@ -4139,11 +4140,25 @@ ApplicationWindow {
         }
     }
 
+    FileDialog {
+        id: customCoverFileDialog
+        title: "Выберите изображение обложки"
+        nameFilters: ["Изображения (*.png *.jpg *.jpeg *.webp)"]
+        onAccepted: {
+            if (player) {
+                player.setCustomDefaultCoverUrlFromQml(selectedFile.toString())
+            }
+        }
+    }
+
     Connections {
         target: player
         function onAuthDialogOpenChanged(open) {
             if (open) authDialog.open()
             else authDialog.close()
+        }
+        function onOpenCustomCoverPickerRequested() {
+            customCoverFileDialog.open()
         }
         function onStatusMessageChanged(msg) {
             if (msg && msg !== "") {
