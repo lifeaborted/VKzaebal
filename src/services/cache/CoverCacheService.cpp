@@ -70,8 +70,11 @@ QString CoverCacheService::GetCoverUrl(const QString& remoteUrl, bool isThumbnai
     auto it = m_verifiedLocalUrls.find(dedupeKey);
     if (it != m_verifiedLocalUrls.end()) {
         QString localPath = QUrl(it.value()).toLocalFile();
-        PathManager::TouchFile(localPath);
-        return it.value();
+        if (QFile::exists(localPath)) {
+            PathManager::TouchFile(localPath);
+            return it.value();
+        }
+        m_verifiedLocalUrls.erase(it);
     }
 
     QString diskPath = GetDiskPath(remoteUrl, isThumbnail);
@@ -113,38 +116,47 @@ void CoverCacheService::StartDownload(const DownloadTask& task) {
     connect(reply, &QNetworkReply::finished, this, [this, reply, task]() {
         reply->deleteLater();
         m_activeDownloads--;
+        QString dedupeKey = task.url + (task.isThumbnail ? "_t" : "_f");
 
         if (reply->error() == QNetworkReply::NoError) {
             QByteArray data = reply->readAll();
             if (!data.isEmpty()) {
                 QPointer<CoverCacheService> safeThis(this);
-                QThreadPool::globalInstance()->start([safeThis, task, data = std::move(data)]() {
+                QThreadPool::globalInstance()->start([safeThis, task, dedupeKey, data = std::move(data)]() {
+                    bool savedOk = false;
                     QImage img;
                     if (img.loadFromData(data)) {
                         if (task.isThumbnail) {
                             img = img.scaled(140, 140, Qt::KeepAspectRatio, Qt::SmoothTransformation);
                         }
                         if (img.save(task.localPath, "JPG", 85)) {
+                            savedOk = true;
                             PathManager::TouchFile(task.localPath);
                             static std::atomic<int> s_enforceCounter{0};
                             if (++s_enforceCounter % 25 == 0) {
                                 int limit = safeThis ? safeThis->GetMaxCacheMb() : 50;
                                 PathManager::EnforceCacheLimit(PathManager::GetCoversDir(), limit);
                             }
-
-                            if (safeThis) {
-                                QMetaObject::invokeMethod(safeThis, [safeThis, task]() {
-                                    if (!safeThis) return;
-                                    QString localUrl = QUrl::fromLocalFile(task.localPath).toString();
-                                    QString dedupeKey = task.url + (task.isThumbnail ? "_t" : "_f");
-                                    safeThis->m_verifiedLocalUrls.insert(dedupeKey, localUrl);
-                                    emit safeThis->CoverCached(task.url, localUrl);
-                                }, Qt::QueuedConnection);
-                            }
                         }
                     }
+
+                    if (safeThis) {
+                        QMetaObject::invokeMethod(safeThis, [safeThis, task, dedupeKey, savedOk]() {
+                            if (!safeThis) return;
+                            safeThis->m_activeAndPendingUrls.remove(dedupeKey);
+                            if (savedOk) {
+                                QString localUrl = QUrl::fromLocalFile(task.localPath).toString();
+                                safeThis->m_verifiedLocalUrls.insert(dedupeKey, localUrl);
+                                emit safeThis->CoverCached(task.url, localUrl);
+                            }
+                        }, Qt::QueuedConnection);
+                    }
                 });
+            } else {
+                m_activeAndPendingUrls.remove(dedupeKey);
             }
+        } else {
+            m_activeAndPendingUrls.remove(dedupeKey);
         }
 
         ProcessDownloadQueue();

@@ -17,6 +17,11 @@ YandexClient::~YandexClient() {
 }
 
 bool YandexClient::HandleApiError(const QJsonDocument& json, int httpStatusCode) {
+    if (httpStatusCode == 401) {
+        Logger::Log(LogLevel::WARNING, "Yandex API Error [401]: Token expired or unauthorized.");
+        emit TokenExpired();
+        return true;
+    }
     QJsonObject root = json.object();
     if (root.contains("error")) {
         std::string errMsg = root["error"].isString() ? root["error"].toString().toStdString() : "Unknown Error";
@@ -62,16 +67,22 @@ void YandexClient::EnsureUserId(std::function<void(bool)> callback) {
 
     SendJsonRequest(request, [this, callback](const QJsonDocument& json) {
         QJsonValue uidVal = json.object()["result"].toObject()["account"].toObject()["uid"];
+        std::string parsedUid;
         if (uidVal.isDouble()) {
-            m_userId = QString::number(static_cast<qint64>(uidVal.toDouble())).toStdString();
+            qint64 num = uidVal.toInteger(0);
+            if (num > 0) parsedUid = std::to_string(num);
         } else if (uidVal.isString()) {
-            m_userId = uidVal.toString().toStdString();
-        } else {
-            m_userId = std::to_string(uidVal.toInt());
+            parsedUid = uidVal.toString().trimmed().toStdString();
         }
+        if (parsedUid.empty() || parsedUid == "0") {
+            Logger::Log(LogLevel::ERROR, "Yandex: Invalid or empty User ID in /account/status response.");
+            callback(false);
+            return;
+        }
+        m_userId = parsedUid;
         Logger::Log(LogLevel::INFO, "Yandex: Successfully got User ID: " + m_userId);
         emit UserIdFetched(m_userId);
-        callback(!m_userId.empty());
+        callback(true);
     }, [callback](const std::string&) {
         callback(false);
     });

@@ -58,6 +58,7 @@ private:
     QString m_flowName;
     QString m_verificationMethod;
     bool m_needPassword = false;
+    bool m_captchaFromTokenStep = false;
     QString m_lastCaptchaSid;
     QString m_lastCaptchaKey;
     QString m_lastSuccessToken;

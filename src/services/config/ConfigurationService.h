@@ -46,6 +46,9 @@ public:
     int GetDiskCacheSizeMb() const;
     void SetDiskCacheSizeMb(int mb);
 
+    int GetCoversCacheMaxMb() const;
+    void SetCoversCacheMaxMb(int mb);
+
     bool GetAudioDiskCacheEnabled() const;
     void SetAudioDiskCacheEnabled(bool enabled);
 

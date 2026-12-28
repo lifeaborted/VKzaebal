@@ -84,6 +84,7 @@ private:
     int m_trackDurationSec = 0;
     qint64 m_downloadedBytes = 0;
     qint64 m_bytesToSkip = 0;
+    bool m_expectRangeResponse = false;
     double m_seekStartSec = 0.0;
 
     // --- ПЕРЕМЕННЫЕ ДЛЯ HLS ---

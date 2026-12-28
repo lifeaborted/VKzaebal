@@ -82,6 +82,7 @@ QNetworkRequest VkClient::BuildSignedPostRequest(const std::string& method,
     }
 
     outBody = query.query(QUrl::FullyEncoded).toUtf8();
+    outBody.replace("+", "%2B");
     return request;
 }
 

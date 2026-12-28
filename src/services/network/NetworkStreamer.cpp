@@ -63,9 +63,11 @@ void NetworkStreamer::StartDownloadWithOffset(const std::string& urlString, qint
     if (!isHls && startByteOffset > 0) {
         request.setRawHeader("Range", QString("bytes=%1-").arg(startByteOffset).toUtf8());
         m_bytesToSkip = startByteOffset;
+        m_expectRangeResponse = true;
         m_downloadedBytes = startByteOffset;
     } else {
         m_bytesToSkip = 0;
+        m_expectRangeResponse = false;
         m_downloadedBytes = 0;
     }
 
@@ -124,6 +126,7 @@ void NetworkStreamer::StopDownload() {
     m_isBytePaused = false;
     m_isTimePaused = false;
     m_bytesToSkip = 0;
+    m_expectRangeResponse = false;
     m_readyChunks.clear();
     m_chunksInFlight = 0;
     m_consecutiveChunkErrors = 0;
@@ -149,6 +152,7 @@ void NetworkStreamer::AbortInFlightChunks() {
     m_isBytePaused = false;
     m_isTimePaused = false;
     m_bytesToSkip = 0;
+    m_expectRangeResponse = false;
     m_readyChunks.clear();
     m_chunksInFlight = 0;
     m_consecutiveChunkErrors = 0;
@@ -401,15 +405,18 @@ void NetworkStreamer::OnReadyRead() {
     if (!m_reply) return;
     if (IsPaused()) return;
 
-    if (m_streamType == StreamType::DirectHttp && m_totalFileSize == 0) {
+    if (m_streamType == StreamType::DirectHttp && (m_totalFileSize == 0 || m_expectRangeResponse)) {
+        m_expectRangeResponse = false;
         int statusCode = m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         if (statusCode == 206) {
             m_bytesToSkip = 0; // Range header was respected by server
-            QByteArray cr = m_reply->rawHeader("Content-Range");
-            if (!cr.isEmpty()) {
-                int slashIdx = cr.lastIndexOf('/');
-                if (slashIdx != -1) {
-                    m_totalFileSize = cr.mid(slashIdx + 1).toLongLong();
+            if (m_totalFileSize == 0) {
+                QByteArray cr = m_reply->rawHeader("Content-Range");
+                if (!cr.isEmpty()) {
+                    int slashIdx = cr.lastIndexOf('/');
+                    if (slashIdx != -1) {
+                        m_totalFileSize = cr.mid(slashIdx + 1).toLongLong();
+                    }
                 }
             }
         }
@@ -786,6 +793,8 @@ void NetworkStreamer::SeekTo(double targetSeconds) {
             m_isBytePaused = false;
             m_isTimePaused = false;
             qint64 targetByte = static_cast<qint64>((targetSeconds / m_trackDurationSec) * m_totalFileSize);
+            m_bytesToSkip = targetByte;
+            m_expectRangeResponse = true;
             Logger::Log(LogLevel::INFO, "NetworkStreamer: [Direct HTTP] Requesting bytes=" + std::to_string(targetByte) + "-");
 
             QNetworkRequest request(m_baseUrl);

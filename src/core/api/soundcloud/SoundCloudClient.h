@@ -51,12 +51,13 @@ private:
     void FetchMe();
     void RunWhenClientIdReady(std::function<void()> onReady, std::function<void(const std::string&)> onFail);
     void FailPendingRequests(const std::string& error = "SoundCloud client_id unavailable");
-    void RequestCdnUrl(const QString& transUrl, const QString& trackAuth, std::function<void(const std::string&, bool)> callback);
+    void RequestCdnUrl(const std::string& trackId, const QString& transUrl, const QString& trackAuth, std::function<void(const std::string&, bool)> callback);
 
     std::string m_clientId;
     std::string m_userId;
     QString m_nextHref;
     bool m_isFetchingClientId = false;
+    bool m_retriedClientIdOn401 = false;
     std::vector<std::pair<std::string, std::function<void(const std::string&, bool)>>> m_pendingTrackRequests;
     std::vector<std::pair<std::function<void()>, std::function<void(const std::string&)>>> m_pendingClientIdWaiters;
     std::unordered_map<std::string, TranscodingInfo> m_trackTranscodings;

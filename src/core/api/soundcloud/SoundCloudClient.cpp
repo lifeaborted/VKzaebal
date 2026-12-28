@@ -20,8 +20,9 @@ SoundCloudClient::~SoundCloudClient() {
 
 bool SoundCloudClient::HandleApiError(const QJsonDocument& json, int httpStatusCode) {
     if (httpStatusCode == 401) {
-        if (m_accessToken.empty()) {
-            Logger::Log(LogLevel::WARNING, "SoundCloud: 401 Unauthorized. Client ID may be invalid, clearing cache...");
+        if (m_accessToken.empty() || !m_retriedClientIdOn401) {
+            m_retriedClientIdOn401 = !m_accessToken.empty();
+            Logger::Log(LogLevel::WARNING, "SoundCloud: 401 Unauthorized. Clearing cached client_id and refreshing...");
             m_clientId.clear();
             QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
             settings.remove("SoundCloud/ClientId");
@@ -29,7 +30,8 @@ bool SoundCloudClient::HandleApiError(const QJsonDocument& json, int httpStatusC
                 FetchClientId();
             }
         } else {
-            Logger::Log(LogLevel::WARNING, "SoundCloud: 401 Unauthorized for authenticated request. Access token may need refresh.");
+            Logger::Log(LogLevel::WARNING, "SoundCloud: 401 Unauthorized persists after client_id refresh. Token expired.");
+            emit TokenExpired();
         }
         return true;
     }
@@ -118,6 +120,7 @@ void SoundCloudClient::ExtractClientIdFromJs(const QString& jsUrl) {
             QRegularExpressionMatch match = re.match(js);
             if (match.hasMatch()) {
                 m_clientId = match.captured(1).toStdString();
+                m_retriedClientIdOn401 = false;
                 QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
                 settings.setValue("SoundCloud/ClientId", QString::fromStdString(m_clientId));
                 Logger::Log(LogLevel::INFO, "SoundCloud: Client ID acquired and cached.");
@@ -359,7 +362,7 @@ void SoundCloudClient::RemoveTrackFromFavorites(const std::string& trackId, cons
     });
 }
 
-void SoundCloudClient::RequestCdnUrl(const QString& transUrl, const QString& trackAuth, std::function<void(const std::string&, bool)> callback) {
+void SoundCloudClient::RequestCdnUrl(const std::string& trackId, const QString& transUrl, const QString& trackAuth, std::function<void(const std::string&, bool)> callback) {
     QUrl url(transUrl);
     QUrlQuery transQuery(url.query());
     transQuery.addQueryItem("client_id", QString::fromStdString(m_clientId));
@@ -372,8 +375,9 @@ void SoundCloudClient::RequestCdnUrl(const QString& transUrl, const QString& tra
     m_currentFetchReply = SendJsonRequest(cdnReq, [this, callback](const QJsonDocument& cdnJson) {
         m_currentFetchReply = nullptr;
         callback(cdnJson.object()["url"].toString().toStdString(), false);
-    }, [this, callback](const std::string&) {
+    }, [this, trackId, callback](const std::string&) {
         m_currentFetchReply = nullptr;
+        m_trackTranscodings.erase(trackId);
         callback("", true);
     });
 }
@@ -403,7 +407,7 @@ void SoundCloudClient::FetchTrackUrl(const std::string& trackId, std::function<v
     auto it = m_trackTranscodings.find(trackId);
     if (it != m_trackTranscodings.end()) {
         Logger::Log(LogLevel::INFO, "SoundCloud: Fast-path for track " + trackId + " (skipping track metadata fetch)");
-        RequestCdnUrl(it->second.transUrl, it->second.trackAuth, callback);
+        RequestCdnUrl(trackId, it->second.transUrl, it->second.trackAuth, callback);
         return;
     }
 
@@ -428,7 +432,7 @@ void SoundCloudClient::FetchTrackUrl(const std::string& trackId, std::function<v
         if (transUrl.isEmpty()) { callback("", false); return; }
 
         m_trackTranscodings[trackId] = {transUrl, trackAuth};
-        RequestCdnUrl(transUrl, trackAuth, callback);
+        RequestCdnUrl(trackId, transUrl, trackAuth, callback);
     }, [this, callback](const std::string&) {
         m_currentFetchReply = nullptr;
         callback("", true);

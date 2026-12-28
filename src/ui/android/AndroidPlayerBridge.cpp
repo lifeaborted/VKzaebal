@@ -240,7 +240,7 @@ AndroidPlayerBridge::AndroidPlayerBridge(ApplicationCore& core, TrackListModel& 
     // Initialize custom playlists synchronously on main thread
     updateCustomPlaylistsCache();
     if (m_core.GetConfigService()) {
-        int savedCoverLimit = m_core.GetConfigService()->GetDiskCacheSizeMb();
+        int savedCoverLimit = m_core.GetConfigService()->GetCoversCacheMaxMb();
         if (savedCoverLimit > 0) {
             services::cache::CoverCacheService::Instance().SetMaxCacheMb(savedCoverLimit);
         }
@@ -2301,10 +2301,10 @@ int AndroidPlayerBridge::coversCacheLimitMb() const {
 }
 
 void AndroidPlayerBridge::setCoversCacheLimitMb(int mb) {
-    int clamped = std::clamp(mb, 10, 3072);
+    int clamped = std::clamp(mb, 20, 200);
     services::cache::CoverCacheService::Instance().SetMaxCacheMb(clamped);
     if (m_core.GetConfigService()) {
-        m_core.GetConfigService()->SetDiskCacheSizeMb(clamped);
+        m_core.GetConfigService()->SetCoversCacheMaxMb(clamped);
     }
     emit coversCacheLimitChanged();
     QPointer<AndroidPlayerBridge> safeThis(this);
@@ -2790,7 +2790,8 @@ QVariantList AndroidPlayerBridge::upNextTracks() const {
         map["durationStr"] = QString::fromStdString(t.GetFormattedDuration());
         map["durationSec"] = t.duration;
         map["source"] = QString::fromStdString(t.source);
-        map["coverUrl"] = QString::fromStdString(t.GetDisplayCoverUrl(true));
+        map["coverUrl"] = services::cache::CoverCacheService::Instance().GetCoverUrl(
+            QString::fromStdString(t.GetDisplayCoverUrl(false)), true);
         map["queueIndex"] = i;
         list.append(map);
     }

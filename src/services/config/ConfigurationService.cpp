@@ -250,6 +250,18 @@ void ConfigurationService::SetDiskCacheSizeMb(int mb) {
     settings.sync();
 }
 
+int ConfigurationService::GetCoversCacheMaxMb() const {
+    QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
+    int mb = settings.value("Cache/CoversMaxMb", 50).toInt();
+    return std::clamp(mb, 20, 200);
+}
+
+void ConfigurationService::SetCoversCacheMaxMb(int mb) {
+    QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
+    settings.setValue("Cache/CoversMaxMb", std::clamp(mb, 20, 200));
+    settings.sync();
+}
+
 bool ConfigurationService::GetAudioDiskCacheEnabled() const {
     QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
     return settings.value("Audio/DiskCacheEnabled", false).toBool();

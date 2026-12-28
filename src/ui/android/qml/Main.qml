@@ -1628,7 +1628,7 @@ ApplicationWindow {
                     spacing: 8
                     boundsBehavior: Flickable.StopAtBounds
 
-                    model: player.customPlaylists
+                    model: window.libraryFilter === "saved" ? [] : player.customPlaylists
 
                     delegate: Rectangle {
                         width: playlistListView.width
@@ -1720,14 +1720,14 @@ ApplicationWindow {
                     radius: 12
                     color: window.colBgSurfaceElevated
                     border.color: window.colBorderShell
-                    visible: player.customPlaylists.length === 0
+                    visible: playlistListView.count === 0
 
                     ColumnLayout {
                         anchors.centerIn: parent
                         spacing: 8
 
                         Text {
-                            text: "Нет созданных плейлистов"
+                            text: window.libraryFilter === "saved" ? "Нет сохраненных плейлистов" : "Нет созданных плейлистов"
                             font.pixelSize: 13
                             color: window.colTextSecondary
                             Layout.alignment: Qt.AlignHCenter
@@ -2556,13 +2556,13 @@ ApplicationWindow {
                                 Slider {
                                     Layout.fillWidth: true
                                     from: 1
-                                    to: 12
+                                    to: 10
                                     stepSize: 1
                                     value: player.crossfadeDuration
                                     onMoved: player.setCrossfadeDuration(Math.round(value))
                                 }
 
-                                Text { text: "12с"; font.pixelSize: 10; color: window.colTextSubdued }
+                                Text { text: "10с"; font.pixelSize: 10; color: window.colTextSubdued }
                             }
 
                             Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }

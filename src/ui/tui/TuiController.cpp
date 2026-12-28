@@ -252,17 +252,8 @@ void TuiController::SetupComponents() {
             });
             m_screen.PostEvent(ftxui::Event::Custom);
         });
-        connect(vkAuth, &VkAuthService::AuthSuccess, this, [this](const std::string& token, const std::string& secret, int userId) {
-            (void)userId;
-            m_router.GetAuthManager()->SaveToken(token, "VK");
-            m_router.GetAuthManager()->SaveSecret(secret, "VK");
+        connect(vkAuth, &VkAuthService::AuthSuccess, this, [this](const std::string& /*token*/, const std::string& /*secret*/, int /*userId*/) {
             SetStatusMessage("[УСПЕХ] Авторизация в VK успешно завершена!");
-            auto* vk = m_router.GetVkClient();
-            if (vk) {
-                vk->SetAccessToken(token);
-                vk->SetSecret(secret);
-                vk->FetchAllUserAudio(0, 200);
-            }
             QPointer<TuiController> safeThis(this);
             m_screen.Post([safeThis]() {
                 if (!safeThis) return;

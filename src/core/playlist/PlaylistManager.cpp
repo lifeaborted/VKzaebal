@@ -425,6 +425,7 @@ void PlaylistManager::Clear() {
     m_playQueue.clear();
     m_queueIndex = 0;
     m_activeTrack = Track();
+    m_isLibraryQueue = true;
 }
 
 void PlaylistManager::ClearKeepActive() {

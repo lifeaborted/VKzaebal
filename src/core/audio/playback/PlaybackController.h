@@ -55,6 +55,7 @@ private:
     NetworkStreamer& m_streamer;
     QPointer<QNetworkAccessManager> m_nam;
     IAudioProvider* m_currentProvider = nullptr;
+    QPointer<IAudioProvider> m_activeFetchProvider;
     std::function<IAudioProvider*(const std::string& source)> m_providerResolver;
     class TrackDownloader* m_downloader = nullptr;
     class ConfigurationService* m_configService = nullptr;

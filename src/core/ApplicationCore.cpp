@@ -259,6 +259,7 @@ void ApplicationCore::WireConnections() {
 
     connect(m_router.get(), &SourceRouter::ProviderReady, this, [this](bool isOnline) {
         m_syncIndex = 0;
+        m_playlist->SetIsLibraryQueue(true);
         if (!m_isPlaybackStarted) {
             InitPlaylistAndStart(isOnline);
         } else {

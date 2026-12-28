@@ -154,6 +154,10 @@ void VkAuthService::ValidateAccount() {
         reply->deleteLater();
         QByteArray data = reply->readAll();
         QJsonDocument doc = QJsonDocument::fromJson(data);
+        if (reply->error() != QNetworkReply::NoError && (data.isEmpty() || doc.isNull())) {
+            emit AuthError("Ошибка сети при проверке аккаунта: " + reply->errorString());
+            return;
+        }
         QJsonObject root = doc.object();
 
         if (root.contains("error")) {
@@ -168,6 +172,8 @@ void VkAuthService::ValidateAccount() {
                     captchaSid = err["captcha_sid"].toString();
                 }
 
+                m_captchaFromTokenStep = false;
+                m_lastCaptchaSid = captchaSid;
                 Logger::Log(LogLevel::WARNING, "VkAuthService: Captcha required! redirectUri=" + redirectUri.toStdString());
                 emit CaptchaRequired(redirectUri, captchaImg, captchaSid);
                 return;
@@ -259,8 +265,13 @@ void VkAuthService::SubmitCaptcha(const QString& captchaSid, const QString& capt
     m_lastCaptchaKey = captchaKey;
     m_lastSuccessToken = successToken;
 
-    emit StatusChanged("Повторная валидация после капчи...");
-    ValidateAccount();
+    if (m_captchaFromTokenStep) {
+        emit StatusChanged("Повторный вход после капчи...");
+        RequestToken();
+    } else {
+        emit StatusChanged("Повторная валидация после капчи...");
+        ValidateAccount();
+    }
 }
 
 void VkAuthService::SubmitCaptchaKey(const QString& captchaKey) {
@@ -337,6 +348,10 @@ void VkAuthService::RequestToken() {
         reply->deleteLater();
         QByteArray data = reply->readAll();
         QJsonDocument doc = QJsonDocument::fromJson(data);
+        if (reply->error() != QNetworkReply::NoError && (data.isEmpty() || doc.isNull())) {
+            emit AuthError("Ошибка сети при авторизации: " + reply->errorString());
+            return;
+        }
         QJsonObject root = doc.object();
 
         if (root.contains("error")) {
@@ -351,6 +366,8 @@ void VkAuthService::RequestToken() {
                 if (captchaSid == "0" && root["captcha_sid"].isString()) {
                     captchaSid = root["captcha_sid"].toString();
                 }
+                m_captchaFromTokenStep = true;
+                m_lastCaptchaSid = captchaSid;
                 emit CaptchaRequired(redirectUri, captchaImg, captchaSid);
                 return;
             }
@@ -422,7 +439,9 @@ void VkAuthService::ExchangeTokenForSecret(const std::string& accessToken, int u
     body.addQueryItem("device_id", VkDeviceManager::Instance().GetDeviceId());
     body.addQueryItem("v", VkDeviceManager::kApiVersionAuth);
 
-    QNetworkReply* reply = m_netManager->post(request, body.query(QUrl::FullyEncoded).toUtf8());
+    QByteArray postData = body.query(QUrl::FullyEncoded).toUtf8();
+    postData.replace("+", "%2B");
+    QNetworkReply* reply = m_netManager->post(request, postData);
     connect(reply, &QNetworkReply::finished, [this, reply, accessToken, userId]() {
         reply->deleteLater();
         QByteArray data = reply->readAll();
@@ -476,7 +495,9 @@ void VkAuthService::RefreshToken(const std::string& secret,
     body.addQueryItem("api_id", VkDeviceManager::kClientId);
     body.addQueryItem("v", VkDeviceManager::kApiVersionAuth);
 
-    QNetworkReply* reply = m_netManager->post(request, body.query(QUrl::FullyEncoded).toUtf8());
+    QByteArray postData = body.query(QUrl::FullyEncoded).toUtf8();
+    postData.replace("+", "%2B");
+    QNetworkReply* reply = m_netManager->post(request, postData);
     connect(reply, &QNetworkReply::finished, this, [reply, callback]() {
         reply->deleteLater();
         int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();

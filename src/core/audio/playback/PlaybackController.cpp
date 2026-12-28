@@ -122,7 +122,13 @@ void PlaybackController::SetSavedPosition(double pos, const std::string& trackId
 }
 
 void PlaybackController::CancelProviderFetch() {
-    if (m_currentProvider) {
+    if (m_activeFetchProvider) {
+        m_activeFetchProvider->CancelFetchTrackUrl();
+        if (m_currentProvider && m_currentProvider != m_activeFetchProvider.data()) {
+            m_currentProvider->CancelFetchTrackUrl();
+        }
+        m_activeFetchProvider = nullptr;
+    } else if (m_currentProvider) {
         m_currentProvider->CancelFetchTrackUrl();
     }
 }
@@ -228,6 +234,13 @@ void PlaybackController::StartPreload(const Track& track, const std::string& url
 
     connect(m_preloadReply, &QNetworkReply::readyRead, this, [this]() {
         if (!m_preloadReply) return;
+        int statusCode = m_preloadReply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (statusCode != 0 && statusCode != 200 && statusCode != 206) {
+            Logger::Log(LogLevel::WARNING, "PlaybackController: Preload rejected HTTP status " + std::to_string(statusCode));
+            CancelPreload();
+            m_cachedNextUrl.clear();
+            return;
+        }
         QVariant ctHeader = m_preloadReply->header(QNetworkRequest::ContentTypeHeader);
         QString ct = ctHeader.toString().toLower();
         if (ct.contains("mpegurl") || ct.contains("m3u8")) {
@@ -264,6 +277,9 @@ void PlaybackController::StartPreload(const Track& track, const std::string& url
             m_preloadReply->error() != QNetworkReply::OperationCanceledError) {
             Logger::Log(LogLevel::WARNING, "PlaybackController: Preload request error: " +
                         m_preloadReply->errorString().toStdString());
+            m_preloadedAudioChunk.clear();
+            m_cachedNextUrl.clear();
+            m_preloadUrl.clear();
         } else {
             Logger::Log(LogLevel::INFO, "PlaybackController: Preload completed with " +
                         std::to_string(m_preloadedAudioChunk.size()) + " bytes.");
@@ -391,7 +407,6 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
         m_audio.PushNetworkData(reinterpret_cast<const uint8_t*>(m_prevTrackData.constData()), m_prevTrackData.size());
         m_audio.SetNetworkStreamFinished();
         m_audio.Resume();
-        HandleTrackNearEnd();
         return;
     }
 
@@ -427,7 +442,6 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
             }
 
             if (m_startPaused) { m_audio.Pause(); m_startPaused = false; }
-            HandleTrackNearEnd(); // Предзагружаем URL следующего трека сразу же
         } else {
             m_playlist.Next();
         }
@@ -482,7 +496,6 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
         }
 
         if (m_startPaused) { m_audio.Pause(); m_startPaused = false; }
-        HandleTrackNearEnd(); // Предзагружаем URL следующего трека сразу же
         return;
     }
 
@@ -565,7 +578,6 @@ void PlaybackController::ExecuteAttemptPlay(const Track& track, int attempt, int
                 safeThis->m_audio.Pause();
                 safeThis->m_startPaused = false;
             }
-            safeThis->HandleTrackNearEnd(); // Предзагружаем URL следующего трека сразу после старта!
             return;
         }
 
@@ -581,6 +593,7 @@ void PlaybackController::ExecuteAttemptPlay(const Track& track, int attempt, int
         }
     };
 
+    m_activeFetchProvider = provider;
     provider->FetchTrackUrl(track.id, executePlay);
 }
 
