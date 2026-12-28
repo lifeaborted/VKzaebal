@@ -4,7 +4,7 @@
 extern "C" {
 #endif
 
-#ifdef _WIN32
+#ifdef HAS_SHAZAM_FFI
 char* generate_shazam_signature(const char* file_path);
 void free_shazam_string(char* s);
 #else

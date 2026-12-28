@@ -386,12 +386,22 @@ if (WIN32)
         target_link_libraries(${PROJECT_NAME} PRIVATE
                 "${CMAKE_CURRENT_SOURCE_DIR}/shazam_ffi/target/release/shazam_ffi.dll.lib"
         )
+        target_compile_definitions(${PROJECT_NAME} PRIVATE HAS_SHAZAM_FFI)
 
         add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
                 COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 "${CMAKE_CURRENT_SOURCE_DIR}/shazam_ffi/target/release/shazam_ffi.dll"
                 $<TARGET_FILE_DIR:${PROJECT_NAME}>
         )
+    endif()
+elseif (ANDROID)
+    if (ANDROID_ABI STREQUAL "arm64-v8a")
+        set(SHAZAM_ANDROID_SO "${CMAKE_CURRENT_SOURCE_DIR}/shazam_ffi/target/aarch64-linux-android/release/libshazam_ffi.so")
+        if (EXISTS "${SHAZAM_ANDROID_SO}")
+            target_link_libraries(${PROJECT_NAME} PRIVATE "${SHAZAM_ANDROID_SO}")
+            set_property(TARGET ${PROJECT_NAME} APPEND PROPERTY QT_ANDROID_EXTRA_LIBS "${SHAZAM_ANDROID_SO}")
+            target_compile_definitions(${PROJECT_NAME} PRIVATE HAS_SHAZAM_FFI)
+        endif()
     endif()
 endif()
 

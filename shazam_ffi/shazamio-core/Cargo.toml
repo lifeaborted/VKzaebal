@@ -7,11 +7,10 @@ rust-version = "1.87"
 
 [lib]
 name = "shazamio_core"
-crate-type = ["cdylib", "lib"]
+crate-type = ["lib"]
 
 
 [dependencies]
-tokio = { version = "1.43.0" }
 tempfile = "3.16.0"
 # `default-features = false` drops `playback`, which is the only thing that pulls
 # `cpal` and therefore `alsa-sys`. This crate decodes audio, it never plays it, so
@@ -21,23 +20,39 @@ tempfile = "3.16.0"
 # The feature list restates 0.22's own defaults minus `playback`, `recording` and
 # `dither`. https://github.com/RustAudio/rodio/blob/v0.22.2/Cargo.toml#L15-L23
 rodio = { version = "0.22.2", default-features = false, features = ["flac", "mp3", "mp4", "vorbis", "wav"] }
-serde_json = "1.0.138"
-blocking = { version = "1.5.1", features = [] }
 byteorder = "1.5.0"
 crc32fast = "1.4.2"
 base64 = { version = "0.22.1", features = [] }
-chfft = {version = "0.3.4"}
-futures = { version = "0.3.31", features = [] }
-serde = { version = "1.0.217", features = ["derive"] }
-bytes = "1.10.0"
+chfft = { version = "0.3.4" }
+
+# Optional dependencies used only when building the Python extension module
+tokio = { version = "1.43.0", optional = true }
+serde_json = { version = "1.0.138", optional = true }
+blocking = { version = "1.5.1", features = [], optional = true }
+futures = { version = "0.3.31", features = [], optional = true }
+serde = { version = "1.0.217", features = ["derive"], optional = true }
+bytes = { version = "1.10.0", optional = true }
 # `abi3-py39` builds one wheel per platform that loads on every CPython from 3.9
 # up, instead of one wheel per interpreter version. A new CPython release then
 # needs no new wheel and no release at all -- which is what 3.13 and 3.14 each
 # needed under the old layout.
-pyo3 = { version = "=0.29.2", features = ["abi3-py39"] }
-pyo3-async-runtimes = { version = "0.29.0", features = ["tokio-runtime"] }
-pyo3-log = "=0.13.4"
-log = "0.4.20"
+pyo3 = { version = "=0.29.2", features = ["abi3-py39"], optional = true }
+pyo3-async-runtimes = { version = "0.29.0", features = ["tokio-runtime"], optional = true }
+pyo3-log = { version = "=0.13.4", optional = true }
+log = { version = "0.4.20", optional = true }
 
 [features]
-default = ["pyo3/extension-module"]
+default = []
+python = [
+    "dep:tokio",
+    "dep:serde_json",
+    "dep:blocking",
+    "dep:futures",
+    "dep:serde",
+    "dep:bytes",
+    "dep:pyo3",
+    "dep:pyo3-async-runtimes",
+    "dep:pyo3-log",
+    "dep:log",
+    "pyo3/extension-module",
+]

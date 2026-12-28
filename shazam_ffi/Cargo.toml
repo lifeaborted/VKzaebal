@@ -7,4 +7,4 @@ edition = "2021"
 crate-type = ["cdylib"]
 
 [dependencies]
-shazamio-core = { path = "./shazamio-core" }
+shazamio-core = { path = "./shazamio-core", default-features = false }

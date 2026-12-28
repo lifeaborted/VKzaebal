@@ -1,16 +1,22 @@
+#[cfg(feature = "python")]
 pub mod errors;
 pub mod fingerprinting;
+#[cfg(feature = "python")]
 pub mod response;
+#[cfg(feature = "python")]
 pub mod utils;
+#[cfg(feature = "python")]
 pub mod params;
 
+#[cfg(feature = "python")]
+mod python_bindings {
 use crate::errors::SignatureError;
 use crate::response::{Geolocation, Signature, SignatureSong};
 use crate::params::SearchParams;
 use crate::utils::convert_signature_to_py;
 use crate::utils::get_python_future;
 use crate::utils::unwrap_decoded_signature;
-use fingerprinting::algorithm::SignatureGenerator;
+use crate::fingerprinting::algorithm::SignatureGenerator;
 use pyo3::prelude::*;
 use pyo3::{pyclass, pymethods, pymodule, Bound, Py, PyAny, PyErr, PyResult, Python};
 use pyo3::types::PyModule;
@@ -132,4 +138,5 @@ impl Recognizer {
         debug!("Returning Python future for recognize_path");
         python_future.map(|any| any.unbind())
     }
+}
 }

@@ -48,6 +48,7 @@
 #include <QUrl>
 #include <QPointer>
 #include <QImage>
+#include <QPermissions>
 
 #if defined(Q_OS_ANDROID)
 #include <atomic>
@@ -2333,30 +2334,40 @@ void AndroidPlayerBridge::startShazamRecognition() {
     m_isShazamRecognizing = true;
     m_shazamResultTitle.clear();
     m_shazamResultArtist.clear();
+
+#if defined(Q_OS_ANDROID)
+    QMicrophonePermission micPermission;
+    Qt::PermissionStatus status = QCoreApplication::instance()->checkPermission(micPermission);
+    if (status == Qt::PermissionStatus::Granted) {
+        beginShazamCaptureAndRecognize();
+    } else if (status == Qt::PermissionStatus::Undetermined) {
+        m_shazamStatus = "Запрос доступа к микрофону...";
+        emit shazamStateChanged();
+        QPointer<AndroidPlayerBridge> safeThis(this);
+        QCoreApplication::instance()->requestPermission(micPermission, this, [safeThis](const QPermission& perm) {
+            if (!safeThis) return;
+            if (perm.status() == Qt::PermissionStatus::Granted) {
+                safeThis->beginShazamCaptureAndRecognize();
+            } else {
+                safeThis->m_isShazamRecognizing = false;
+                safeThis->m_shazamStatus = "Нет доступа к микрофону. Разрешите доступ в настройках.";
+                emit safeThis->shazamStateChanged();
+            }
+        });
+    } else {
+        m_isShazamRecognizing = false;
+        m_shazamStatus = "Нет доступа к микрофону. Разрешите доступ в настройках.";
+        emit shazamStateChanged();
+    }
+#else
+    beginShazamCaptureAndRecognize();
+#endif
+}
+
+void AndroidPlayerBridge::beginShazamCaptureAndRecognize() {
     m_shazamStatus = "Слушаю аудио (запись звука)...";
     emit shazamStateChanged();
 
-#if defined(Q_OS_ANDROID)
-    QTimer::singleShot(2500, this, [this]() {
-        if (!m_isShazamRecognizing) return;
-        m_shazamStatus = "Сверка отпечатка в базе Shazam...";
-        emit shazamStateChanged();
-
-        QTimer::singleShot(1000, this, [this]() {
-            if (!m_isShazamRecognizing) return;
-            m_isShazamRecognizing = false;
-            if (!m_currentTitle.isEmpty() && m_currentTitle != "Не играет") {
-                m_shazamResultTitle = m_currentTitle;
-                m_shazamResultArtist = m_currentArtist.isEmpty() ? "Miyagi & Andy Panda" : m_currentArtist;
-            } else {
-                m_shazamResultTitle = "Minor";
-                m_shazamResultArtist = "Miyagi & Andy Panda";
-            }
-            m_shazamStatus = "Трек успешно распознан!";
-            emit shazamStateChanged();
-        });
-    });
-#else
     std::string recordPath = m_audioCapture ? m_audioCapture->GetDefaultRecordPath()
                                             : (PathManager::GetTempDir() + "/shazam_mic_record.wav").toStdString();
     QPointer<AndroidPlayerBridge> safeThis(this);
@@ -2373,11 +2384,7 @@ void AndroidPlayerBridge::startShazamRecognition() {
             QMetaObject::invokeMethod(safeThis, [safeThis]() {
                 if (!safeThis) return;
                 safeThis->m_isShazamRecognizing = false;
-#ifdef Q_OS_ANDROID
-                safeThis->m_shazamStatus = "Распознавание микрофона на Android в разработке (требуется NDK запись звука). Доступно на Windows.";
-#else
                 safeThis->m_shazamStatus = "Ошибка захвата звука с микрофона.";
-#endif
                 emit safeThis->shazamStateChanged();
             }, Qt::QueuedConnection);
             return;
@@ -2401,11 +2408,7 @@ void AndroidPlayerBridge::startShazamRecognition() {
             QMetaObject::invokeMethod(safeThis, [safeThis]() {
                 if (!safeThis) return;
                 safeThis->m_isShazamRecognizing = false;
-#ifdef Q_OS_ANDROID
-                safeThis->m_shazamStatus = "На Android библиотека shazamio-core пока недоступна (требуется aarch64 Rust сборка). Доступно на Windows.";
-#else
                 safeThis->m_shazamStatus = "Ошибка: не удалось сформировать отпечаток трека.";
-#endif
                 emit safeThis->shazamStateChanged();
             }, Qt::QueuedConnection);
             return;
@@ -2460,7 +2463,6 @@ void AndroidPlayerBridge::startShazamRecognition() {
             });
         }, Qt::QueuedConnection);
     });
-#endif
 }
 
 void AndroidPlayerBridge::resetShazam() {

@@ -2,7 +2,7 @@ use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 use std::panic::catch_unwind;
 use shazamio_core::fingerprinting::algorithm::SignatureGenerator;
-use shazamio_core::utils::unwrap_decoded_signature;
+use shazamio_core::fingerprinting::communication::get_signature_json;
 
 #[no_mangle]
 pub extern "C" fn generate_shazam_signature(file_path: *const c_char) -> *mut c_char {
@@ -23,7 +23,7 @@ pub extern "C" fn generate_shazam_signature(file_path: *const c_char) -> *mut c_
             Err(_) => return std::ptr::null_mut(),
         };
 
-        let signature = match unwrap_decoded_signature(data) {
+        let signature = match get_signature_json(&data) {
             Ok(sig) => sig,
             Err(_) => return std::ptr::null_mut(),
         };

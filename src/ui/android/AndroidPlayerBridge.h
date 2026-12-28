@@ -459,6 +459,7 @@ private slots:
 
 private:
     void addLogLine(const QString& line);
+    void beginShazamCaptureAndRecognize();
     mutable std::mutex m_logMutex;
     std::deque<QString> m_logLines;
     bool m_isShuffleCached{false};
