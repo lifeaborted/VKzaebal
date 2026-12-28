@@ -14,6 +14,7 @@
 #include <QPointer>
 #include <QCoreApplication>
 #include <QSettings>
+#include <QThreadPool>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -379,14 +380,17 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
     }
 
     QString localPath = PathManager::GetDownloadFilePath(track.GetSafeFilename(), "mp3");
+    bool isFromAudioCache = false;
     if (!QFile::exists(localPath)) {
         localPath = PathManager::GetDownloadFilePath(track.GetSafeFilename(), "aac");
     }
     if (!QFile::exists(localPath)) {
         localPath = PathManager::GetAudioCacheDir() + "/" + QString::fromStdString(track.GetSafeFilename()) + ".mp3";
+        if (QFile::exists(localPath)) isFromAudioCache = true;
     }
     if (!QFile::exists(localPath)) {
         localPath = PathManager::GetAudioCacheDir() + "/" + QString::fromStdString(track.GetSafeFilename()) + ".aac";
+        if (QFile::exists(localPath)) isFromAudioCache = true;
     }
     bool isDownloaded = QFile::exists(localPath);
 
@@ -435,6 +439,9 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
         ApplyTrackNormalization(track);
         bool shouldCrossfade = m_crossfadeEnabled && m_audio.IsPlaying();
         if (m_audio.PlayStream("", track.duration, shouldCrossfade, track.GetSafeFilename())) {
+            if (isFromAudioCache) {
+                PathManager::TouchFile(localPath);
+            }
             if (m_savedPosition > 0.0 && m_savedPositionTrackId == track.id) {
                 m_audio.SetPositionSeconds(m_savedPosition);
                 m_savedPosition = 0.0;
@@ -488,6 +495,7 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
             m_streamer.StartDownload(urlToPlay);
             m_audio.Resume();
         }
+        MaybeCacheTrack(track, urlToPlay);
 
         if (m_savedPosition > 0.0 && m_savedPositionTrackId == track.id) {
             m_audio.SetPositionSeconds(m_savedPosition);
@@ -565,6 +573,7 @@ void PlaybackController::ExecuteAttemptPlay(const Track& track, int attempt, int
             safeThis->m_streamer.SetTrackDuration(track.duration);
             safeThis->m_streamer.StartDownload(freshUrl);
             safeThis->m_audio.Resume();
+            safeThis->MaybeCacheTrack(track, freshUrl);
 
             if (safeThis->m_savedPosition > 0.0 && safeThis->m_savedPositionTrackId == track.id) {
                 double posToSeek = safeThis->m_savedPosition;
@@ -604,12 +613,18 @@ void PlaybackController::MaybeCacheTrack(const Track& track, const std::string& 
     if (track.id.empty() || url.empty()) {
         return;
     }
-    QString mp3Path = PathManager::GetAudioCacheDir() + "/" + QString::fromStdString(track.GetSafeFilename()) + ".mp3";
-    QString aacPath = PathManager::GetAudioCacheDir() + "/" + QString::fromStdString(track.GetSafeFilename()) + ".aac";
+    QString cacheDir = PathManager::GetAudioCacheDir();
+    QString mp3Path = cacheDir + "/" + QString::fromStdString(track.GetSafeFilename()) + ".mp3";
+    QString aacPath = cacheDir + "/" + QString::fromStdString(track.GetSafeFilename()) + ".aac";
     if (QFile::exists(mp3Path) || QFile::exists(aacPath)) {
         return;
     }
+    int maxMb = m_configService->GetAudioDiskCacheMaxMb();
     Logger::Log(LogLevel::INFO, "PlaybackController: Caching track to disk -> " + track.title);
-    m_downloader->Download(track, url, PathManager::GetAudioCacheDir());
-    PathManager::EnforceCacheLimit(PathManager::GetAudioCacheDir(), m_configService->GetAudioDiskCacheMaxMb());
+    m_downloader->Download(track, url, cacheDir, [cacheDir, maxMb](bool success) {
+        if (!success) return;
+        QThreadPool::globalInstance()->start([cacheDir, maxMb]() {
+            PathManager::EnforceCacheLimit(cacheDir, maxMb);
+        });
+    });
 }

@@ -47,6 +47,9 @@ void NetworkStreamer::StartDownloadWithOffset(const std::string& urlString, qint
     Logger::Log(LogLevel::INFO, "Starting network stream from: " + urlString +
                 (startByteOffset > 0 ? " (offset=" + std::to_string(startByteOffset) + ")" : ""));
     StopDownload();
+    m_decryptedMonolith.clear();
+    m_decryptedMonolith.squeeze();
+    m_monolithSeekTargetSec = -1.0;
     uint64_t currentGen = m_streamGeneration.load(std::memory_order_relaxed);
     m_pendingSeekPos = -1.0;
     m_totalFileSize = 0;
@@ -134,6 +137,9 @@ void NetworkStreamer::StopDownload() {
     m_currentChunkData.squeeze();
     m_aesKey.clear();
     m_loadedKeyUrl = QUrl();
+    m_decryptedMonolith.clear();
+    m_decryptedMonolith.squeeze();
+    m_monolithSeekTargetSec = -1.0;
     if (m_reply) {
         Logger::Log(LogLevel::INFO, "Aborting network stream.");
         
@@ -705,6 +711,19 @@ void NetworkStreamer::DeliverChunk(uint64_t seq, QByteArray data, uint64_t curre
         m_nextEmitSequence++;
 
         if (!chunkToEmit.isEmpty()) {
+            if (m_streamType == StreamType::EncryptedMonolith) {
+                if (chunkToEmit.size() <= MAX_MONOLITH_CACHE_BYTES) {
+                    m_decryptedMonolith = chunkToEmit;
+                }
+                if (m_monolithSeekTargetSec >= 0.0) {
+                    double target = m_monolithSeekTargetSec;
+                    m_monolithSeekTargetSec = -1.0;
+                    if (!m_decryptedMonolith.isEmpty()) {
+                        EmitMonolithSliceFrom(target);
+                        return;
+                    }
+                }
+            }
             Logger::Log(LogLevel::INFO, "Emitted chunk seq=" + std::to_string(emittedSeq) + " size=" + std::to_string(chunkToEmit.size()));
             emit DataReceived(chunkToEmit);
         }
@@ -863,6 +882,68 @@ void NetworkStreamer::SeekTo(double targetSeconds) {
         DownloadNextChunk();
     }
     else if (m_streamType == StreamType::EncryptedMonolith) {
-        Logger::Log(LogLevel::WARNING, "NetworkStreamer: Monolith seek pending implementation.");
+        if (!m_decryptedMonolith.isEmpty()) {
+            EmitMonolithSliceFrom(targetSeconds);
+        } else if (!m_hlsChunks.isEmpty()) {
+            m_monolithSeekTargetSec = targetSeconds;
+            m_chunkQueue.clear();
+            HlsChunk c = m_hlsChunks[0];
+            c.emitSequence = 0;
+            m_chunkQueue.enqueue(c);
+            m_nextEmitSequence = 0;
+            m_readyChunks.clear();
+            m_chunksInFlight = 0;
+            m_isBytePaused = false;
+            m_isTimePaused = false;
+            Logger::Log(LogLevel::INFO, "NetworkStreamer: [EncryptedMonolith] Downloading monolith to seek to " + std::to_string(targetSeconds) + "s.");
+            DownloadNextChunk();
+        }
     }
+}
+
+void NetworkStreamer::EmitMonolithSliceFrom(double targetSeconds) {
+    double totalDur = (!m_hlsChunks.isEmpty() && m_hlsChunks[0].durationSec > 0.0)
+        ? m_hlsChunks[0].durationSec
+        : static_cast<double>(m_trackDurationSec);
+    if (targetSeconds < 0.0) targetSeconds = 0.0;
+    if (totalDur > 0.0 && targetSeconds > totalDur) targetSeconds = totalDur;
+
+    qint64 totalSize = m_decryptedMonolith.size();
+    qint64 targetByte = (totalDur > 0.0 && totalSize > 0)
+        ? static_cast<qint64>((targetSeconds / totalDur) * static_cast<double>(totalSize))
+        : 0;
+    if (targetByte < 0) targetByte = 0;
+    if (totalSize > 0 && targetByte >= totalSize) targetByte = totalSize - 1;
+
+    double skipSeconds = 0.0;
+    if (totalSize >= 188 && static_cast<uint8_t>(m_decryptedMonolith[0]) == 0x47) {
+        targetByte -= (targetByte % 188);
+        double byteSec = (totalDur > 0.0)
+            ? (static_cast<double>(targetByte) / static_cast<double>(totalSize)) * totalDur
+            : 0.0;
+        skipSeconds = std::max(0.0, targetSeconds - byteSec);
+    } else if (totalSize > 1) {
+        qint64 scanEnd = std::min<qint64>(targetByte + 8192, totalSize - 1);
+        for (qint64 i = targetByte; i < scanEnd; ++i) {
+            uint8_t b0 = static_cast<uint8_t>(m_decryptedMonolith[static_cast<qsizetype>(i)]);
+            uint8_t b1 = static_cast<uint8_t>(m_decryptedMonolith[static_cast<qsizetype>(i + 1)]);
+            if (b0 == 0xFF && (b1 & 0xE0) == 0xE0) {
+                targetByte = i;
+                break;
+            }
+        }
+        skipSeconds = 0.0;
+    }
+
+    m_currentPlaybackSec = targetSeconds;
+    m_downloadedPositionSec = totalDur;
+    m_isBytePaused = false;
+    m_isTimePaused = false;
+
+    Logger::Log(LogLevel::INFO, "NetworkStreamer: [EncryptedMonolith] Seeking to " + std::to_string(targetSeconds) +
+                "s (byte=" + std::to_string(targetByte) + "/" + std::to_string(totalSize) +
+                ", skipPcm=" + std::to_string(skipSeconds) + "s)");
+    emit ExactSeekOffset(skipSeconds);
+    emit DataReceived(m_decryptedMonolith.mid(static_cast<qsizetype>(targetByte)));
+    emit DownloadFinished();
 }

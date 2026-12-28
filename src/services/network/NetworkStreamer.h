@@ -69,6 +69,7 @@ private:
     void DownloadKey(const QUrl& keyUrl);
     void StartChunkDownload();
     void DeliverChunk(uint64_t seq, QByteArray data, uint64_t currentGen, bool wasEncrypted);
+    void EmitMonolithSliceFrom(double targetSeconds);
     void AbortInFlightChunks();
     void TryResumeNetworkRead();
 
@@ -99,6 +100,9 @@ private:
     QByteArray m_aesKey;
     QByteArray m_currentChunkData; // Буфер для накопления целого чанка
     double m_pendingSeekPos = -1.0;
+    QByteArray m_decryptedMonolith;
+    double m_monolithSeekTargetSec = -1.0;
+    static constexpr qsizetype MAX_MONOLITH_CACHE_BYTES = 32 * 1024 * 1024;
     std::atomic<uint64_t> m_streamGeneration{0};
 
     // --- PIPELINING & REORDER BUFFER ---

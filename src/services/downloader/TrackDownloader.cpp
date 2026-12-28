@@ -147,6 +147,10 @@ TrackDownloader::TrackDownloader(QObject* parent, QNetworkAccessManager* manager
     if (!customDir.isEmpty() && customDir != downloadsDir) {
         CleanupStaleTempFiles(customDir);
     }
+    const QString audioCacheDir = PathManager::GetAudioCacheDir();
+    if (!audioCacheDir.isEmpty() && audioCacheDir != downloadsDir && audioCacheDir != customDir) {
+        CleanupStaleTempFiles(audioCacheDir);
+    }
 }
 
 TrackDownloader::~TrackDownloader() {
@@ -156,7 +160,7 @@ TrackDownloader::~TrackDownloader() {
     m_activePartPaths.clear();
 }
 
-void TrackDownloader::Download(const Track& track, const std::string& urlStr, const QString& customDir) {
+void TrackDownloader::Download(const Track& track, const std::string& urlStr, const QString& customDir, std::function<void(bool success)> onFinished) {
     std::string safeName = track.GetSafeFilename();
 
     QString filePath = PathManager::GetDownloadFilePath(safeName, "mp3", customDir);
@@ -168,10 +172,12 @@ void TrackDownloader::Download(const Track& track, const std::string& urlStr, co
 
     if (QFile::exists(filePath) || QFile::exists(aacPath)) {
         Logger::Log(LogLevel::INFO, "[Загрузчик] Трек уже скачан: " + safeName);
+        if (onFinished) onFinished(true);
         return;
     }
     if (m_activePartPaths.contains(partPath)) {
         Logger::Log(LogLevel::INFO, "[Загрузчик] Трек уже скачивается: " + safeName);
+        if (onFinished) onFinished(false);
         return;
     }
 
@@ -186,6 +192,7 @@ void TrackDownloader::Download(const Track& track, const std::string& urlStr, co
     if (!file->open(QIODevice::WriteOnly)) {
         Logger::Log(LogLevel::ERROR, "[Ошибка] Не удалось создать временный файл для сохранения: " + safeName);
         streamer->deleteLater();
+        if (onFinished) onFinished(false);
         return;
     }
     m_activePartPaths.insert(partPath);
@@ -206,7 +213,7 @@ void TrackDownloader::Download(const Track& track, const std::string& urlStr, co
 
     QPointer<TrackDownloader> safeThis(this);
 
-    connect(streamer, &NetworkStreamer::DownloadError, this, [safeThis, streamer, file, partPath, safeName](const std::string& err) {
+    connect(streamer, &NetworkStreamer::DownloadError, this, [safeThis, streamer, file, partPath, safeName, onFinished](const std::string& err) {
         file->close();
         QFile::remove(partPath);
         if (safeThis) {
@@ -214,20 +221,22 @@ void TrackDownloader::Download(const Track& track, const std::string& urlStr, co
         }
         streamer->deleteLater();
         Logger::Log(LogLevel::ERROR, "[Загрузчик] Ошибка скачивания " + safeName + ": " + err);
+        if (onFinished) onFinished(false);
     });
 
-    connect(streamer, &NetworkStreamer::DownloadFinished, this, [safeThis, streamer, file, track, filePath, aacPath, partPath, safeName, isAacFormat, syncPrint]() {
+    connect(streamer, &NetworkStreamer::DownloadFinished, this, [safeThis, streamer, file, track, filePath, aacPath, partPath, safeName, isAacFormat, syncPrint, onFinished]() {
         file->close();
         streamer->deleteLater();
 
         if (!safeThis) {
             QFile::remove(partPath);
+            if (onFinished) onFinished(false);
             return;
         }
 
         QString finalPath = *isAacFormat ? aacPath : filePath;
-        auto finalizeAsync = [safeThis, partPath, finalPath, track, syncPrint](const QByteArray& coverData) {
-            QThreadPool::globalInstance()->start([safeThis, partPath, finalPath, track, coverData, syncPrint]() {
+        auto finalizeAsync = [safeThis, partPath, finalPath, track, syncPrint, onFinished](const QByteArray& coverData) {
+            QThreadPool::globalInstance()->start([safeThis, partPath, finalPath, track, coverData, syncPrint, onFinished]() {
                 bool ok = InjectID3v2(partPath, finalPath, track, coverData);
                 if (!ok) {
                     if (QFile::exists(finalPath)) {
@@ -244,11 +253,14 @@ void TrackDownloader::Download(const Track& track, const std::string& urlStr, co
                     Logger::Log(LogLevel::ERROR, "TrackDownloader: Failed to finalize download for " + finalPath.toStdString());
                 }
                 if (safeThis) {
-                    QMetaObject::invokeMethod(safeThis, [safeThis, partPath]() {
+                    QMetaObject::invokeMethod(safeThis, [safeThis, partPath, onFinished, ok]() {
                         if (safeThis) {
                             safeThis->m_activePartPaths.remove(partPath);
                         }
+                        if (onFinished) onFinished(ok);
                     }, Qt::QueuedConnection);
+                } else if (onFinished) {
+                    onFinished(ok);
                 }
             });
         };
@@ -263,10 +275,11 @@ void TrackDownloader::Download(const Track& track, const std::string& urlStr, co
         request.setTransferTimeout(10000);
         QNetworkReply* reply = safeThis->m_manager->get(request);
 
-        connect(reply, &QNetworkReply::finished, safeThis, [safeThis, reply, partPath, finalizeAsync]() {
+        connect(reply, &QNetworkReply::finished, safeThis, [safeThis, reply, partPath, finalizeAsync, onFinished]() {
             reply->deleteLater();
             if (!safeThis) {
                 QFile::remove(partPath);
+                if (onFinished) onFinished(false);
                 return;
             }
 
