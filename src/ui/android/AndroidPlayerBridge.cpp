@@ -1050,6 +1050,7 @@ void AndroidPlayerBridge::playTrackAtIndex(int index) {
     }
     if (needsSync) {
         m_core.GetPlaylist().SetIsLibraryQueue(m_isViewingFavorites);
+        m_core.SetQueueSource(m_isViewingFavorites ? m_currentSource.toStdString() : "");
         m_core.GetPlaylist().SetTracks(currentTracks);
         m_syncedQueueRevision = m_modelOrderRevision;
     }
@@ -1120,6 +1121,7 @@ void AndroidPlayerBridge::loadTracksForSourceAsync(const QString& sourceName, bo
         if (shouldUpdateModel) {
             m_trackModel.SetTracks(m_myTracks);
             if (!hasActivePlayback) {
+                m_core.SetQueueSource(sourceName.toStdString());
                 m_core.GetPlaylist().SetTracks(m_myTracks);
             }
         }
@@ -2690,6 +2692,7 @@ void AndroidPlayerBridge::shuffleTracks() {
     const auto& shuffled = m_trackModel.GetTracks();
     if (!shuffled.empty()) {
         m_core.GetPlaylist().SetIsLibraryQueue(false);
+        m_core.SetQueueSource("");
         m_core.GetPlaylist().SetTracks(shuffled);
         m_syncedQueueRevision = m_modelOrderRevision;
         m_core.GetPlaylist().SetShuffle(false);
@@ -2767,6 +2770,7 @@ void AndroidPlayerBridge::openFavoritesForSource(const QString& source) {
 
     if (!m_isPlaying && !m_core.GetPlaylist().HasCurrentTrack()) {
         m_core.GetPlaylist().SetIsLibraryQueue(true);
+        m_core.SetQueueSource(m_currentSource.toStdString());
         m_core.GetPlaylist().SetTracks(m_myTracks);
     }
     emit currentSourceChanged(m_currentSource);
@@ -2993,6 +2997,7 @@ void AndroidPlayerBridge::startMyWave(const QString& sourceFilter, const QString
             emit waveStateChanged();
             m_core.GetPlaybackCtrl().SetStartPaused(false);
             m_core.GetPlaylist().SetIsLibraryQueue(false);
+            m_core.SetQueueSource("");
             m_core.GetPlaylist().SetTracks(shuf);
             m_core.GetPlaylist().JumpTo(0);
             SetStatus("Оффлайн-волна запущена");
@@ -3070,6 +3075,7 @@ void AndroidPlayerBridge::startMyWave(const QString& sourceFilter, const QString
                     safeThis->m_wavePlayedIds.insert(blended[0].id);
                     safeThis->m_core.GetPlaybackCtrl().SetStartPaused(false);
                     safeThis->m_core.GetPlaylist().SetIsLibraryQueue(false);
+                    safeThis->m_core.SetQueueSource("");
                     safeThis->m_core.GetPlaylist().SetShuffle(false);
                     safeThis->m_core.GetPlaylist().SetTracks(blended);
                     safeThis->m_core.GetPlaylist().JumpTo(0);
@@ -3200,6 +3206,7 @@ static void StartRadioFromSeedHelper(AndroidPlayerBridge* self, ApplicationCore&
                     fullList.insert(fullList.end(), tail.begin(), tail.end());
                     core.GetPlaybackCtrl().SetStartPaused(false);
                     core.GetPlaylist().SetIsLibraryQueue(false);
+                    core.SetQueueSource("");
                     core.GetPlaylist().SetShuffle(false);
                     core.GetPlaylist().SetTracks(fullList);
                     core.GetPlaylist().JumpTo(0);
@@ -3290,6 +3297,7 @@ void AndroidPlayerBridge::playRecommendedTrackAt(int recIndex) {
     }
     m_core.GetPlaybackCtrl().SetStartPaused(false);
     m_core.GetPlaylist().SetIsLibraryQueue(false);
+    m_core.SetQueueSource("");
     m_core.GetPlaylist().SetTracks(m_recommendedTrackObjects);
     m_core.GetPlaylist().JumpTo(recIndex);
 }
@@ -3367,6 +3375,7 @@ void AndroidPlayerBridge::playCustomTrack(const QVariantMap& trackMap) {
 
     std::vector<Track> singleList = { t };
     m_trackModel.SetTracks(singleList);
+    m_core.SetQueueSource("");
     m_core.GetPlaylist().SetTracks(singleList);
     playTrackAtIndex(0);
 }

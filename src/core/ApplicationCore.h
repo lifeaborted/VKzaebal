@@ -38,6 +38,9 @@ public:
     void SetUiMode(UiMode mode) { m_uiMode = mode; }
     UiMode GetUiMode() const { return m_uiMode; }
 
+    void SetQueueSource(const std::string& source) { m_queueSource = source; }
+    const std::string& GetQueueSource() const { return m_queueSource; }
+
     void SetUiFactory(UiFactoryFn factory) { m_uiFactory = std::move(factory); }
     void SetUi(std::unique_ptr<IUiController> ui) { m_ui = std::move(ui); }
     IUiController* GetUi() const { return m_ui.get(); }
@@ -87,6 +90,7 @@ private:
 
     QMap<QString, QString> m_envVars;
     std::string m_activeSource;
+    std::string m_queueSource;
     bool m_isPlaybackStarted = false;
     int m_syncIndex = 0;
     std::unordered_set<std::string> m_syncExistingIds;

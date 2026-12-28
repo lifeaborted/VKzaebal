@@ -31,6 +31,16 @@ public:
                                                      DatabaseManager& dbManager,
                                                      const ConfigurationService& config);
 
+    std::vector<Track> LoadTracksFromStorage(const std::string& activeSource,
+                                             bool isOnline,
+                                             DatabaseManager& dbManager) const;
+
+    bool PopulatePlaylistWithTracks(const std::string& activeSource,
+                                    const std::vector<Track>& tracks,
+                                    DatabaseManager& dbManager,
+                                    PlaylistManager& playlist,
+                                    const ConfigurationService& config);
+
     bool PopulatePlaylistFromStorage(const std::string& activeSource,
                                      bool isOnline,
                                      DatabaseManager& dbManager,

@@ -929,6 +929,63 @@ private slots:
         QVERIFY(!streamer.IsPaused());
         QCOMPARE(received, expected);
     }
+
+    void testEmptyCustomPlaylistDoesNotBreakActiveQueue() {
+        QTemporaryDir tmpDir;
+        QVERIFY(tmpDir.isValid());
+        const QString oldCwd = QDir::currentPath();
+        QVERIFY(QDir::setCurrent(tmpDir.path()));
+
+        int plId = -1;
+        std::vector<Track> emptyTracks;
+        bool createdDbDir = false;
+        QString dbDirPath;
+        {
+            PathManager::Init();
+            dbDirPath = PathManager::GetAppDataDir();
+            if (!QDir(dbDirPath).exists()) {
+                QVERIFY(QDir().mkpath(dbDirPath));
+                createdDbDir = true;
+            }
+            DatabaseManager db;
+            QVERIFY(db.Init());
+            QVERIFY(db.CreatePlaylist("empty_test"));
+            emptyTracks = db.LoadPlaylistTracksByName("empty_test", plId);
+        }
+        if (createdDbDir && !dbDirPath.isEmpty()) {
+            QDir(dbDirPath).removeRecursively();
+        }
+        QDir::setCurrent(oldCwd);
+        QVERIFY(plId >= 0);
+        QVERIFY(emptyTracks.empty());
+
+        PlaylistManager pm;
+        Track t1, t2;
+        t1.id = "vk_1"; t1.title = "One"; t1.artist = "A"; t1.source = "VK";
+        t2.id = "vk_2"; t2.title = "Two"; t2.artist = "B"; t2.source = "VK";
+        pm.SetTracks({t1, t2});
+        pm.SetRepeatMode(static_cast<int>(RepeatMode::All));
+
+        std::string requestedId;
+        pm.OnTrackRequested = [&](const Track& t) { requestedId = t.id; };
+
+        // Keeping the queue intact when browsing an empty playlist preserves Next/Previous
+        if (!emptyTracks.empty()) {
+            pm.ClearKeepActive();
+        }
+        QVERIFY(pm.HasTracks());
+        pm.Next();
+        QCOMPARE(requestedId, std::string("vk_2"));
+        pm.Previous();
+        QCOMPARE(requestedId, std::string("vk_1"));
+
+        // Confirm ClearKeepActive() really empties m_tracks (the old bug path)
+        pm.ClearKeepActive();
+        QVERIFY(!pm.HasTracks());
+        requestedId.clear();
+        pm.Next();
+        QVERIFY(requestedId.empty());
+    }
 };
 
 QTEST_GUILESS_MAIN(VKAudioPlayerTests)

@@ -57,13 +57,9 @@ std::optional<SourceSession> PlaybackSessionService::LoadSessionForSource(const 
     return std::nullopt;
 }
 
-bool PlaybackSessionService::PopulatePlaylistFromStorage(const std::string& activeSource,
-                                                         bool isOnline,
-                                                         DatabaseManager& dbManager,
-                                                         PlaylistManager& playlist,
-                                                         const ConfigurationService& config) {
-    if (playlist.HasTracks()) return true;
-
+std::vector<Track> PlaybackSessionService::LoadTracksFromStorage(const std::string& activeSource,
+                                                                  bool isOnline,
+                                                                  DatabaseManager& dbManager) const {
     std::vector<Track> cachedTracks;
     if (activeSource == "All") {
         cachedTracks = dbManager.LoadAllSourcesTracks();
@@ -79,33 +75,43 @@ bool PlaybackSessionService::PopulatePlaylistFromStorage(const std::string& acti
     }
 
     if (isOnline) {
-        for (const auto& t : cachedTracks) {
-            playlist.AddTrack(t);
-        }
-    } else {
-        QSet<QString> downloadedFiles;
-        auto scanDir = [&](const QString& dirPath) {
-            if (dirPath.isEmpty()) return;
-            QDir dir(dirPath);
-            if (dir.exists()) {
-                const auto entries = dir.entryList(QDir::Files | QDir::NoDotAndDotDot);
-                for (const auto& f : entries) {
-                    downloadedFiles.insert(f.toLower());
-                }
-            }
-        };
+        return cachedTracks;
+    }
 
-        scanDir(PathManager::GetDownloadsDir());
-        QString custom = PathManager::GetCustomDownloadsDir();
-        if (!custom.isEmpty()) scanDir(custom);
-
-        for (const auto& t : cachedTracks) {
-            QString safeBase = QString::fromStdString(t.GetSafeFilename()).toLower();
-            if (downloadedFiles.contains(safeBase + ".mp3") ||
-                downloadedFiles.contains(safeBase + ".aac")) {
-                playlist.AddTrack(t);
+    QSet<QString> downloadedFiles;
+    auto scanDir = [&](const QString& dirPath) {
+        if (dirPath.isEmpty()) return;
+        QDir dir(dirPath);
+        if (dir.exists()) {
+            const auto entries = dir.entryList(QDir::Files | QDir::NoDotAndDotDot);
+            for (const auto& f : entries) {
+                downloadedFiles.insert(f.toLower());
             }
         }
+    };
+
+    scanDir(PathManager::GetDownloadsDir());
+    QString custom = PathManager::GetCustomDownloadsDir();
+    if (!custom.isEmpty()) scanDir(custom);
+
+    std::vector<Track> offlineTracks;
+    for (const auto& t : cachedTracks) {
+        QString safeBase = QString::fromStdString(t.GetSafeFilename()).toLower();
+        if (downloadedFiles.contains(safeBase + ".mp3") ||
+            downloadedFiles.contains(safeBase + ".aac")) {
+            offlineTracks.push_back(t);
+        }
+    }
+    return offlineTracks;
+}
+
+bool PlaybackSessionService::PopulatePlaylistWithTracks(const std::string& activeSource,
+                                                        const std::vector<Track>& tracks,
+                                                        DatabaseManager& dbManager,
+                                                        PlaylistManager& playlist,
+                                                        const ConfigurationService& config) {
+    for (const auto& t : tracks) {
+        playlist.AddTrack(t);
     }
 
     if (config.GetShuffle()) {
@@ -115,6 +121,16 @@ bool PlaybackSessionService::PopulatePlaylistFromStorage(const std::string& acti
     }
 
     return playlist.HasTracks();
+}
+
+bool PlaybackSessionService::PopulatePlaylistFromStorage(const std::string& activeSource,
+                                                         bool isOnline,
+                                                         DatabaseManager& dbManager,
+                                                         PlaylistManager& playlist,
+                                                         const ConfigurationService& config) {
+    if (playlist.HasTracks()) return true;
+    auto tracks = LoadTracksFromStorage(activeSource, isOnline, dbManager);
+    return PopulatePlaylistWithTracks(activeSource, tracks, dbManager, playlist, config);
 }
 
 void PlaybackSessionService::ApplySessionToPlayback(const SourceSession& session,

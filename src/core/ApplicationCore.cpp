@@ -198,6 +198,7 @@ void ApplicationCore::WireConnections() {
 
     // Плейлист -> Воспроизведение
     m_playlist->OnTrackRequested = [this](const Track& track) {
+        m_isPlaybackStarted = true;
         m_playbackCtrl->AttemptPlay(track);
         if (m_ui) m_ui->OnTrackChanged(track);
     };
@@ -230,7 +231,7 @@ void ApplicationCore::WireConnections() {
 
     // Роутер событий
     connect(m_router.get(), &SourceRouter::SourceChanged, this, [this](const std::string& newSource) {
-        if (!m_activeSource.empty() && m_playlist->HasTracks()) {
+        if (!m_activeSource.empty() && m_playlist->HasTracks() && m_queueSource == m_activeSource) {
             m_sessionService->SaveSessionState(m_activeSource, *m_audio, *m_playlist, *m_dbManager, *m_configService);
         }
         m_activeSource = newSource;
@@ -238,13 +239,12 @@ void ApplicationCore::WireConnections() {
         if (m_ui) m_ui->SetCurrentProvider(m_router->GetCurrentProvider());
         m_playbackCtrl->SetCurrentProvider(m_router->GetCurrentProvider());
 
-        bool isAudioActive = m_audio->IsPlaying() || m_isPlaybackStarted;
+        bool isAudioActive = m_audio->IsPlaying() || m_isPlaybackStarted || m_playlist->HasCurrentTrack();
         if (!isAudioActive) {
             m_playbackCtrl->ClearState();
             m_isPlaybackStarted = false;
             m_playlist->Clear();
-        } else {
-            m_playlist->ClearKeepActive();
+            m_queueSource.clear();
         }
     });
 
@@ -259,16 +259,35 @@ void ApplicationCore::WireConnections() {
 
     connect(m_router.get(), &SourceRouter::ProviderReady, this, [this](bool isOnline) {
         m_syncIndex = 0;
-        m_playlist->SetIsLibraryQueue(true);
         if (!m_isPlaybackStarted) {
+            m_playlist->SetIsLibraryQueue(true);
+            m_queueSource = m_activeSource;
             InitPlaylistAndStart(isOnline);
+        } else if (m_uiMode == UiMode::ANDROID_UI && m_playlist->HasTracks()) {
+            // Android browses via m_trackModel; keep active playback queue untouched until user plays a track.
         } else {
-            m_sessionService->PopulatePlaylistFromStorage(m_activeSource, isOnline, *m_dbManager, *m_playlist, *m_configService);
-            m_playlist->AlignWithActiveTrack();
+            auto candidateTracks = m_sessionService->LoadTracksFromStorage(m_activeSource, isOnline, *m_dbManager);
+            if (!candidateTracks.empty()) {
+                m_playlist->ClearKeepActive();
+                m_playlist->SetIsLibraryQueue(true);
+                m_sessionService->PopulatePlaylistWithTracks(m_activeSource, candidateTracks, *m_dbManager, *m_playlist, *m_configService);
+                m_playlist->AlignWithActiveTrack();
+                m_queueSource = m_activeSource;
+            } else if (!m_playlist->HasTracks()) {
+                m_playlist->SetIsLibraryQueue(true);
+                m_queueSource = m_activeSource;
+            } else {
+                Logger::Log(LogLevel::INFO, "ApplicationCore: Target source '" + m_activeSource + "' is empty; preserving active playback queue.");
+                if (m_ui) {
+                    m_ui->SetStatusMessage("Источник '" + m_activeSource + "' пуст; текущая очередь сохранена");
+                }
+            }
         }
         m_syncExistingIds.clear();
-        for (const auto& t : m_playlist->GetAllTracks()) {
-            m_syncExistingIds.insert(t.id);
+        if (m_queueSource == m_activeSource) {
+            for (const auto& t : m_playlist->GetAllTracks()) {
+                m_syncExistingIds.insert(t.id);
+            }
         }
     });
 
@@ -294,6 +313,7 @@ void ApplicationCore::InitPlaylistAndStart(bool isOnline) {
 
     if (m_playlist->HasTracks()) {
         m_isPlaybackStarted = true;
+        m_queueSource = m_activeSource;
         int savePosMode = m_configService->GetSavePositionMode();
         if (sessionOpt.has_value()) {
             m_sessionService->ApplySessionToPlayback(sessionOpt.value(), savePosMode, *m_playlist, *m_playbackCtrl);
@@ -308,7 +328,14 @@ void ApplicationCore::InitPlaylistAndStart(bool isOnline) {
 
 void ApplicationCore::OnAudioFetched(const std::vector<Track>& tracks) {
     int startPos = m_syncIndex;
-    if (m_playlist->IsLibraryQueue()) {
+    if (m_uiMode != UiMode::ANDROID_UI && m_queueSource != m_activeSource && m_syncIndex == 0 && !tracks.empty()) {
+        m_playlist->ClearKeepActive();
+        m_playlist->SetIsLibraryQueue(true);
+        m_queueSource = m_activeSource;
+        m_syncExistingIds.clear();
+    }
+    const bool canMutateQueue = m_playlist->IsLibraryQueue() && (m_queueSource == m_activeSource || m_queueSource.empty());
+    if (canMutateQueue) {
         for (const auto& track : tracks) {
             if (m_syncExistingIds.find(track.id) == m_syncExistingIds.end()) {
                 m_playlist->InsertTrack(m_syncIndex, track);
@@ -329,7 +356,7 @@ void ApplicationCore::OnAudioFetched(const std::vector<Track>& tracks) {
     if (!m_isPlaybackStarted && m_playlist->IsLibraryQueue()) {
         InitPlaylistAndStart(true);
     }
-    if (m_playlist->IsLibraryQueue()) {
+    if (canMutateQueue) {
         m_playlist->AlignWithActiveTrack();
     }
     if (m_ui) {
@@ -340,7 +367,7 @@ void ApplicationCore::OnAudioFetched(const std::vector<Track>& tracks) {
 void ApplicationCore::OnFinishedFetching() {
     Logger::Log(LogLevel::INFO, "=== ФОНОВАЯ СИНХРОНИЗАЦИЯ ЗАВЕРШЕНА ===");
     m_syncExistingIds.clear();
-    if (m_playlist->IsLibraryQueue()) {
+    if (m_playlist->IsLibraryQueue() && m_queueSource == m_activeSource) {
         m_playlist->AlignWithActiveTrack();
         m_dbManager->SaveQueue(m_playlist->GetAllTracks(), m_activeSource, false);
         if (m_playlist->IsShuffle()) {
@@ -403,6 +430,7 @@ void ApplicationCore::HandleLogout(const std::string& service) {
     m_audio->Pause();
     m_isPlaybackStarted = false;
     m_playlist->Clear();
+    m_queueSource.clear();
 
     QFile::remove(PathManager::GetPlaylistExportPath("playlist.txt"));
 
