@@ -1,6 +1,7 @@
 package com.vkaudioplayer;
 
 import android.app.Activity;
+import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -20,6 +21,7 @@ import android.util.Log;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
 import androidx.media.app.NotificationCompat.MediaStyle;
 
 import java.io.File;
@@ -27,7 +29,7 @@ import java.io.File;
 public class MediaNotificationManager {
     private static final String TAG = "VKAudioPlayer_MediaNotif";
     private static final String CHANNEL_ID = "vkaudioplayer_playback";
-    private static final int NOTIFICATION_ID = 1001;
+    static final int NOTIFICATION_ID = 1001;
 
     public static final String ACTION_PLAY = "com.vkaudioplayer.ACTION_PLAY";
     public static final String ACTION_PAUSE = "com.vkaudioplayer.ACTION_PAUSE";
@@ -126,9 +128,14 @@ public class MediaNotificationManager {
     }
 
     private void createNotificationChannel() {
+        ensureNotificationChannel(mContext);
+    }
+
+    private static void ensureNotificationChannel(Context context) {
+        if (context == null) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try {
-                NotificationManager nm = (NotificationManager) mContext.getSystemService(Context.NOTIFICATION_SERVICE);
+                NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
                 if (nm != null && nm.getNotificationChannel(CHANNEL_ID) == null) {
                     NotificationChannel channel = new NotificationChannel(
                         CHANNEL_ID,
@@ -146,6 +153,23 @@ public class MediaNotificationManager {
                 Log.e(TAG, "Failed to create notification channel", t);
             }
         }
+    }
+
+    static Notification buildFallbackNotification(Context context) {
+        ensureNotificationChannel(context);
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID);
+        int smallIcon = context.getApplicationInfo().icon;
+        if (smallIcon == 0) {
+            smallIcon = android.R.drawable.ic_media_play;
+        }
+        builder.setSmallIcon(smallIcon)
+               .setContentTitle("VKAudioPlayer")
+               .setContentText("Воспроизведение")
+               .setOngoing(true)
+               .setShowWhen(false)
+               .setOnlyAlertOnce(true)
+               .setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
+        return builder.build();
     }
 
     @SuppressWarnings("deprecation")
@@ -296,8 +320,8 @@ public class MediaNotificationManager {
         builder.setSmallIcon(smallIcon);
         builder.setContentTitle(title.isEmpty() ? "VKAudioPlayer" : title);
         builder.setContentText(artist);
-        // Ongoing: keep notification persistent so it cannot be dismissed by swipe
-        builder.setOngoing(true);
+        // Ongoing only while actively playing; dismissible when paused
+        builder.setOngoing(isPlaying);
         builder.setShowWhen(false);
         builder.setOnlyAlertOnce(true);
         builder.setVisibility(NotificationCompat.VISIBILITY_PUBLIC);
@@ -376,16 +400,25 @@ public class MediaNotificationManager {
             .setCancelButtonIntent(dismissPending);
         builder.setStyle(mediaStyle);
 
-        // 5. Post notification
-        try {
-            if (Build.VERSION.SDK_INT >= 33) {
-                if (mContext.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                    return;
+        // 5. Route notification & foreground service lifecycle
+        Notification notif = builder.build();
+        MediaPlaybackService.setLatestNotification(notif);
+
+        if (isPlaying) {
+            if (MediaPlaybackService.isRunningInForeground()) {
+                MediaPlaybackService.updateRunningNotification(mContext, notif);
+            } else {
+                try {
+                    Intent serviceIntent = new Intent(mContext, MediaPlaybackService.class)
+                        .setAction(MediaPlaybackService.ACTION_START_OR_UPDATE);
+                    ContextCompat.startForegroundService(mContext, serviceIntent);
+                } catch (Throwable t) {
+                    Log.e(TAG, "Failed to start MediaPlaybackService, falling back to notify", t);
+                    MediaPlaybackService.postNotificationSafe(mContext, notif);
                 }
             }
-            NotificationManagerCompat.from(mContext).notify(NOTIFICATION_ID, builder.build());
-        } catch (Throwable t) {
-            Log.e(TAG, "Failed to post notification", t);
+        } else {
+            MediaPlaybackService.pauseService(mContext);
         }
     }
 
@@ -400,6 +433,7 @@ public class MediaNotificationManager {
                 mMediaSession.setActive(false);
             }
             if (mContext != null) {
+                MediaPlaybackService.stopService(mContext);
                 NotificationManagerCompat.from(mContext).cancel(NOTIFICATION_ID);
             }
         } catch (Throwable t) {

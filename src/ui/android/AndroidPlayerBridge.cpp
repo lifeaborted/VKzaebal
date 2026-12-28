@@ -71,7 +71,58 @@ AndroidPlayerBridge::AndroidPlayerBridge(ApplicationCore& core, TrackListModel& 
     m_pollTimer = new QTimer(this);
     m_pollTimer->setInterval(250);
     connect(m_pollTimer, &QTimer::timeout, this, &AndroidPlayerBridge::pollAudioState);
-    m_pollTimer->start();
+    if (auto* guiApp = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
+        m_isAppActive = (guiApp->applicationState() == Qt::ApplicationActive);
+        connect(guiApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+            const bool active = (state == Qt::ApplicationActive);
+            if (m_isAppActive == active) return;
+            m_isAppActive = active;
+            if (!active) {
+                if (m_pollTimer) m_pollTimer->stop();
+                return;
+            }
+            if (m_pollTimer) m_pollTimer->start();
+            pollAudioState();
+
+            const Track cur = m_core.GetPlaylist().GetCurrentTrack();
+            int matchedIdx = -1;
+            if (!cur.id.empty()) {
+                const auto& tracks = m_trackModel.GetTracks();
+                for (size_t i = 0; i < tracks.size(); ++i) {
+                    if (tracks[i].id == cur.id && (cur.source.empty() || tracks[i].source == cur.source)) {
+                        matchedIdx = static_cast<int>(i);
+                        break;
+                    }
+                }
+            }
+            m_trackModel.SetPlayingIndex(matchedIdx);
+
+            if (m_uiDirtyWhileBackground) {
+                m_uiDirtyWhileBackground = false;
+                emit isPlayingChanged(m_isPlaying);
+                emit currentTrackChanged();
+                emit durationChanged(m_durationMs);
+                emit positionChanged(m_positionMs);
+                emit currentLyricsChanged();
+                emit upNextChanged();
+                emit logsUpdated();
+                if (!m_recommendedTrackObjects.empty()) {
+                    rebuildRecommendedVariantLists();
+                    emit recommendedTracksChanged();
+                }
+                if (!m_recommendedMixObjects.empty()) {
+                    emit recommendedMixesChanged();
+                }
+            }
+            if (m_statusDirtyWhileBackground) {
+                m_statusDirtyWhileBackground = false;
+                emit statusMessageChanged(m_statusMessage);
+            }
+        });
+    }
+    if (m_isAppActive) {
+        m_pollTimer->start();
+    }
 
     m_volume = m_core.GetAudio().GetVolume();
     m_isShuffleCached = m_core.GetPlaylist().IsShuffle();
@@ -100,8 +151,12 @@ AndroidPlayerBridge::AndroidPlayerBridge(ApplicationCore& core, TrackListModel& 
             this, [this](const QString& remoteUrl, const QString& localFileUrl) {
         if (!m_currentRemoteCoverUrl.isEmpty() && m_currentRemoteCoverUrl == remoteUrl) {
             m_currentCoverUrl = localFileUrl;
-            emit currentTrackChanged();
             updateMediaNotification();
+            if (m_isAppActive) {
+                emit currentTrackChanged();
+            } else {
+                m_uiDirtyWhileBackground = true;
+            }
         }
         std::string rStd = remoteUrl.toStdString();
         bool recDirty = false;
@@ -120,8 +175,12 @@ AndroidPlayerBridge::AndroidPlayerBridge(ApplicationCore& core, TrackListModel& 
         }
         if (recDirty || mixDirty) {
             rebuildRecommendedVariantLists();
-            if (recDirty) emit recommendedTracksChanged();
-            if (mixDirty) emit recommendedMixesChanged();
+            if (m_isAppActive) {
+                if (recDirty) emit recommendedTracksChanged();
+                if (mixDirty) emit recommendedMixesChanged();
+            } else {
+                m_uiDirtyWhileBackground = true;
+            }
         }
     });
 
@@ -298,8 +357,12 @@ void AndroidPlayerBridge::addLogLine(const QString& line) {
             m_logLines.pop_front();
         }
     }
-    emit logsUpdated();
-    emit newLogLine(line);
+    if (m_isAppActive) {
+        emit logsUpdated();
+        emit newLogLine(line);
+    } else {
+        m_uiDirtyWhileBackground = true;
+    }
 }
 
 QString AndroidPlayerBridge::fullLogs() const {
@@ -630,25 +693,30 @@ void AndroidPlayerBridge::UpdateCurrentTrack(const Track& track) {
     m_currentLyrics = QString::fromStdString(track.lyrics);
     m_positionMs = 0;
 
+    // Асинхронное обновление системного уведомления во избежание фризов UI-потока
+    // (снимок метаданных снимается по значению на главном потоке внутри updateMediaNotification)
+    updateMediaNotification();
+
+    if (m_isWaveActive && !track.id.empty()) {
+        m_wavePlayedIds.insert(track.id);
+        m_core.GetRouter().SendWaveFeedback(track.source, "trackStarted", track.id, 0);
+        maybeRefillWaveQueue();
+    }
+
+    if (!m_isAppActive) {
+        m_uiDirtyWhileBackground = true;
+        return;
+    }
+
     emit currentTrackChanged();
     emit durationChanged(m_durationMs);
     emit positionChanged(0);
     emit currentLyricsChanged();
     emit upNextChanged();
 
-    // Асинхронное обновление системного уведомления во избежание фризов UI-потока
-    // (снимок метаданных снимается по значению на главном потоке внутри updateMediaNotification)
-    updateMediaNotification();
-
     if (!m_recommendedTrackObjects.empty()) {
         rebuildRecommendedVariantLists();
         emit recommendedTracksChanged();
-    }
-
-    if (m_isWaveActive && !track.id.empty()) {
-        m_wavePlayedIds.insert(track.id);
-        m_core.GetRouter().SendWaveFeedback(track.source, "trackStarted", track.id, 0);
-        maybeRefillWaveQueue();
     }
 
     // Мгновенная установка индекса играющего трека строго по id + source
@@ -668,7 +736,11 @@ void AndroidPlayerBridge::UpdateCurrentTrack(const Track& track) {
 void AndroidPlayerBridge::SetStatus(const QString& msg) {
     if (m_statusMessage != msg) {
         m_statusMessage = msg;
-        emit statusMessageChanged(msg);
+        if (m_isAppActive) {
+            emit statusMessageChanged(msg);
+        } else {
+            m_statusDirtyWhileBackground = true;
+        }
     }
 }
 
@@ -706,8 +778,12 @@ void AndroidPlayerBridge::play() {
     m_core.GetAudio().Resume();
     if (!m_isPlaying) {
         m_isPlaying = true;
-        emit isPlayingChanged(true);
         updateMediaNotification();
+        if (m_isAppActive) {
+            emit isPlayingChanged(true);
+        } else {
+            m_uiDirtyWhileBackground = true;
+        }
     }
 }
 
@@ -715,8 +791,12 @@ void AndroidPlayerBridge::pause() {
     m_core.GetAudio().Pause();
     if (m_isPlaying) {
         m_isPlaying = false;
-        emit isPlayingChanged(false);
         updateMediaNotification();
+        if (m_isAppActive) {
+            emit isPlayingChanged(false);
+        } else {
+            m_uiDirtyWhileBackground = true;
+        }
     }
 }
 

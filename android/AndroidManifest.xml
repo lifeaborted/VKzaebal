@@ -28,6 +28,11 @@
             android:name="com.vkaudioplayer.MediaNotificationManager$ActionReceiver"
             android:exported="false" />
 
+        <service
+            android:name="com.vkaudioplayer.MediaPlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+
         <activity
             android:name="org.qtproject.qt.android.bindings.QtActivity"
             android:label="VKAudioPlayer"

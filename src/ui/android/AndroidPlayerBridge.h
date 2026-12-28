@@ -471,6 +471,9 @@ private:
     ApplicationCore& m_core;
     TrackListModel& m_trackModel;
     QTimer* m_pollTimer{nullptr};
+    bool m_isAppActive{true};
+    bool m_uiDirtyWhileBackground{false};
+    bool m_statusDirtyWhileBackground{false};
 
     bool m_isPlaying{false};
     qint64 m_positionMs{0};
