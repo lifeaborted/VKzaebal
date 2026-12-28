@@ -357,6 +357,7 @@ void ConsoleController::ProcessInput(const std::string& rawInput) {
             int idx = std::stoi(input) - 1;
             if (idx >= 0 && idx < static_cast<int>(m_cachedPlaylists.size())) {
                 const auto& pl = m_cachedPlaylists[idx];
+                m_dbManager.SaveTracks({m_pendingTrackToAdd}, m_pendingTrackToAdd.isLibrary, 0, false);
                 m_dbManager.AddTrackToPlaylist(pl.id, m_pendingTrackToAdd.id);
                 m_renderer->SetStatusMessage("[Плейлисты] Трек добавлен в '" + pl.name + "'");
             } else {
@@ -413,6 +414,7 @@ void ConsoleController::ProcessInput(const std::string& rawInput) {
                 auto pls = m_dbManager.GetPlaylists();
                 for (const auto& p : pls) {
                     if (p.name == plName) {
+                        m_dbManager.SaveTracks({m_pendingTrackToAdd}, m_pendingTrackToAdd.isLibrary, 0, false);
                         m_dbManager.AddTrackToPlaylist(p.id, m_pendingTrackToAdd.id);
                         break;
                     }

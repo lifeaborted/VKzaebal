@@ -154,7 +154,7 @@ std::vector<Track> PlaylistRepository::LoadPlaylistTracks(int playlistId) {
     if (!db.isValid() || !db.isOpen()) return tracks;
 
     QSqlQuery query(db);
-    query.prepare("SELECT t.id, t.external_id, t.artist, t.title, t.duration, t.cover_url, t.lyrics_id, t.lyrics, t.source "
+    query.prepare("SELECT t.id, t.external_id, t.artist, t.title, t.duration, t.cover_url, t.lyrics_id, t.lyrics, t.source, t.is_library "
                   "FROM PlaylistTracks pt "
                   "JOIN Tracks t ON pt.track_id = t.external_id "
                   "WHERE pt.playlist_id = :pid "

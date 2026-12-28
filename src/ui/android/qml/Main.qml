@@ -76,7 +76,7 @@ ApplicationWindow {
         }
         if (window.currentTab !== 0) {
             window.currentTab = 0
-            player.setActiveTab(0)
+            player.setActiveTabIndex(0)
             return
         }
         player.minimizeApp()
@@ -114,8 +114,9 @@ ApplicationWindow {
     }
 
     onCurrentTabChanged: {
+        if (player) player.setActiveTabIndex(currentTab)
         if (subScreen.isOpen) subScreen.isOpen = false
-        if (currentTab === 1) {
+        if (currentTab === 1 && searchTextInput.text.trim() === "") {
             searchTextInput.forceActiveFocus()
             Qt.inputMethod.show()
         }
@@ -1701,6 +1702,8 @@ ApplicationWindow {
                             anchors.rightMargin: 48
                             onClicked: {
                                 player.playCustomPlaylist(modelData)
+                                subScreen.previousViewMode = ""
+                                subScreen.customTracksList = []
                                 subScreen.title = modelData
                                 subScreen.subtitle = "Пользовательский плейлист"
                                 subScreen.viewMode = "tracks"
@@ -3812,6 +3815,9 @@ ApplicationWindow {
                     player.addTrackToQueue(index)
                     window.showToast("Добавлено в очередь")
                 }
+            } else {
+                player.addTrackToQueue(-1)
+                window.showToast("Добавлено в очередь")
             }
         }
         onAddToPlaylistRequested: function(index, recIdx) {
@@ -4070,8 +4076,13 @@ ApplicationWindow {
     NetworkPlaylistModal {
         id: networkPlaylistModal
         onImportRequested: function(url) {
-            player.importNetworkPlaylist(url)
-            window.showToast("Импорт: " + url)
+            var trimmed = (url || "").trim()
+            if (trimmed === "") return
+            searchTextInput.text = trimmed
+            if (subScreen.isOpen) subScreen.isOpen = false
+            window.currentTab = 1
+            player.importNetworkPlaylist(trimmed)
+            window.showToast("Импорт: " + trimmed)
         }
     }
 

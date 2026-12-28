@@ -530,6 +530,7 @@ void AndroidPlayerBridge::deletePlaylist(const QString& name) {
     m_core.GetDbManager().LoadPlaylistTracksByName(trimmed.toStdString(), plId);
     bool ok = (plId != -1 && m_core.GetDbManager().DeletePlaylist(plId));
     if (ok) {
+        m_sourceCache.erase("Custom:" + trimmed.toStdString());
         updateCustomPlaylistsCache();
         SetStatus(QString("Плейлист \"%1\" удален").arg(trimmed));
         if (m_currentSource == "Custom:" + trimmed) {
@@ -540,13 +541,22 @@ void AndroidPlayerBridge::deletePlaylist(const QString& name) {
 
 
 void AndroidPlayerBridge::addTrackToPlaylist(const QString& playlistName, int trackIndex) {
-    const Track* tPtr = m_trackModel.GetTrackAt(trackIndex);
-    if (!tPtr) return;
+    Track track;
+    if (trackIndex >= 0) {
+        const Track* tPtr = m_trackModel.GetTrackAt(trackIndex);
+        if (!tPtr) return;
+        track = *tPtr;
+    } else {
+        track = m_core.GetPlaylist().GetCurrentTrack();
+        if (track.id.empty()) return;
+    }
+    m_core.GetDbManager().SaveTracks({track}, track.isLibrary, 0, false);
     int plId = -1;
     m_core.GetDbManager().LoadPlaylistTracksByName(playlistName.toStdString(), plId);
     if (plId != -1) {
-        if (m_core.GetDbManager().AddTrackToPlaylist(plId, tPtr->id)) {
-            SetStatus(QString("Трек \"%1\" добавлен в \"%2\"").arg(QString::fromStdString(tPtr->title), playlistName));
+        if (m_core.GetDbManager().AddTrackToPlaylist(plId, track.id)) {
+            m_sourceCache.erase("Custom:" + playlistName.trimmed().toStdString());
+            SetStatus(QString("Трек \"%1\" добавлен в \"%2\"").arg(QString::fromStdString(track.title), playlistName));
         } else {
             SetStatus("Трек уже находится в этом плейлисте");
         }
@@ -554,7 +564,13 @@ void AndroidPlayerBridge::addTrackToPlaylist(const QString& playlistName, int tr
 }
 
 void AndroidPlayerBridge::playCustomPlaylist(const QString& name) {
-    switchSource("Custom:" + name.trimmed());
+    QString norm = "Custom:" + name.trimmed();
+    m_isViewingFavorites = false;
+    if (m_currentSource != norm) {
+        switchSource(norm);
+    } else {
+        loadTracksForSourceAsync(norm, false);
+    }
 }
 
 void AndroidPlayerBridge::removeTrackFromQueue(int index) {
@@ -1088,14 +1104,17 @@ void AndroidPlayerBridge::loadTracksForSourceAsync(const QString& sourceName, bo
         }
     }
 
-    for (auto& t : cached) {
-        t.isLibrary = true;
+    if (!sourceName.startsWith("Custom:")) {
+        for (auto& t : cached) {
+            t.isLibrary = true;
+        }
     }
 
     const bool hasActivePlayback = m_isPlaying || m_isWaveActive || m_core.GetPlaylist().HasCurrentTrack();
+    const bool shouldUpdateModel = sourceName.startsWith("Custom:") || (m_activeTabIndex != 1);
     if (!cached.empty()) {
         m_myTracks = cached;
-        if (m_activeTabIndex == 0) {
+        if (shouldUpdateModel) {
             m_trackModel.SetTracks(m_myTracks);
             if (!hasActivePlayback) {
                 m_core.GetPlaylist().SetTracks(m_myTracks);
@@ -1104,7 +1123,7 @@ void AndroidPlayerBridge::loadTracksForSourceAsync(const QString& sourceName, bo
         SetStatus(QString("Загружено из кэша: %1 треков").arg(cached.size()));
     } else {
         m_myTracks.clear();
-        if (m_activeTabIndex == 0) {
+        if (shouldUpdateModel) {
             m_trackModel.ClearTracks();
             if (!hasActivePlayback) {
                 m_core.GetPlaylist().Clear();
@@ -2724,6 +2743,14 @@ void AndroidPlayerBridge::openFavoritesForSource(const QString& source) {
 }
 
 void AndroidPlayerBridge::addTrackToQueue(int index) {
+    if (index < 0) {
+        Track cur = m_core.GetPlaylist().GetCurrentTrack();
+        if (cur.id.empty()) return;
+        m_core.GetPlaylist().AddTrack(cur);
+        SetStatus(QString("Трек добавлен в очередь: %1").arg(QString::fromStdString(cur.title)));
+        emit upNextChanged();
+        return;
+    }
     const Track* tPtr = m_trackModel.GetTrackAt(index);
     if (!tPtr) return;
     m_core.GetPlaylist().AddTrack(*tPtr);
@@ -3277,11 +3304,12 @@ void AndroidPlayerBridge::downloadRecommendedTrack(int recIndex) {
 void AndroidPlayerBridge::addRecommendedTrackToPlaylist(const QString& playlistName, int recIndex) {
     if (recIndex < 0 || recIndex >= static_cast<int>(m_recommendedTrackObjects.size())) return;
     const Track& t = m_recommendedTrackObjects[recIndex];
-    m_core.GetDbManager().SaveTracks({t}, t.isLibrary);
+    m_core.GetDbManager().SaveTracks({t}, t.isLibrary, 0, false);
     int plId = -1;
     m_core.GetDbManager().LoadPlaylistTracksByName(playlistName.toStdString(), plId);
     if (plId != -1) {
         if (m_core.GetDbManager().AddTrackToPlaylist(plId, t.id)) {
+            m_sourceCache.erase("Custom:" + playlistName.trimmed().toStdString());
             SetStatus(QString("Трек «%1» добавлен в «%2»").arg(QString::fromStdString(t.title), playlistName));
         } else {
             SetStatus("Трек уже находится в этом плейлисте");

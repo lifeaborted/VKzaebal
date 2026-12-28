@@ -324,7 +324,7 @@ void ApplicationCore::OnAudioFetched(const std::vector<Track>& tracks) {
         m_syncIndex += static_cast<int>(tracks.size());
     }
 
-    m_dbManager->SaveTracks(tracks, true, startPos);
+    m_dbManager->SaveTracks(tracks, true, startPos, true);
     if (!m_isPlaybackStarted && m_playlist->IsLibraryQueue()) {
         InitPlaylistAndStart(true);
     }

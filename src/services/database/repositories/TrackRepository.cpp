@@ -12,7 +12,7 @@
 TrackRepository::TrackRepository(QSqlDatabase& db)
     : m_db(db) {}
 
-void TrackRepository::SaveTracks(const std::vector<Track>& tracks, bool isLibrary, int startPosition) {
+void TrackRepository::SaveTracks(const std::vector<Track>& tracks, bool isLibrary, int startPosition, bool updatePosition) {
     if (tracks.empty()) return;
     QSqlDatabase db = m_db.isOpen() ? m_db : QSqlDatabase::database();
     if (!db.isValid() || !db.isOpen()) {
@@ -22,7 +22,7 @@ void TrackRepository::SaveTracks(const std::vector<Track>& tracks, bool isLibrar
 
     db.transaction();
     QSqlQuery query(db);
-    query.prepare(
+    QString sql =
         "INSERT INTO Tracks (source, external_id, artist, title, duration, cover_url, lyrics_id, lyrics, is_library, position) "
         "VALUES (:source, :external_id, :artist, :title, :duration, :cover_url, :lyrics_id, :lyrics, :is_library, :position) "
         "ON CONFLICT(source, external_id) DO UPDATE SET "
@@ -32,9 +32,11 @@ void TrackRepository::SaveTracks(const std::vector<Track>& tracks, bool isLibrar
         "cover_url = excluded.cover_url, "
         "lyrics_id = CASE WHEN excluded.lyrics_id != '' THEN excluded.lyrics_id ELSE Tracks.lyrics_id END, "
         "lyrics = CASE WHEN excluded.lyrics != '' THEN excluded.lyrics ELSE Tracks.lyrics END, "
-        "is_library = CASE WHEN excluded.is_library = 1 THEN 1 ELSE Tracks.is_library END, "
-        "position = excluded.position"
-    );
+        "is_library = CASE WHEN excluded.is_library = 1 THEN 1 ELSE Tracks.is_library END";
+    if (updatePosition) {
+        sql += ", position = excluded.position";
+    }
+    query.prepare(sql);
 
     for (size_t i = 0; i < tracks.size(); ++i) {
         const auto& track = tracks[i];

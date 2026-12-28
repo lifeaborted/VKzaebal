@@ -285,8 +285,8 @@ void DatabaseManager::ClearSetting(const QString& key) {
     query.exec();
 }
 
-void DatabaseManager::SaveTracks(const std::vector<Track>& tracks, bool isLibrary, int startPosition) {
-    m_trackRepo->SaveTracks(tracks, isLibrary, startPosition);
+void DatabaseManager::SaveTracks(const std::vector<Track>& tracks, bool isLibrary, int startPosition, bool updatePosition) {
+    m_trackRepo->SaveTracks(tracks, isLibrary, startPosition, updatePosition);
 }
 
 void DatabaseManager::SetTrackIsLibrary(const std::string& trackId, bool isLibrary) {
