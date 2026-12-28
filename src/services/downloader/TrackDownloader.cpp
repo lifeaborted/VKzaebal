@@ -188,6 +188,7 @@ void TrackDownloader::Download(const Track& track, const std::string& urlStr, co
     Logger::Log(LogLevel::INFO, "[Загрузчик] Старт загрузки (Universal Native): " + safeName);
 
     NetworkStreamer* streamer = new NetworkStreamer(this, m_manager);
+    streamer->SetThrottlingEnabled(false);
     std::shared_ptr<QFile> file = std::make_shared<QFile>(partPath);
     if (!file->open(QIODevice::WriteOnly)) {
         Logger::Log(LogLevel::ERROR, "[Ошибка] Не удалось создать временный файл для сохранения: " + safeName);

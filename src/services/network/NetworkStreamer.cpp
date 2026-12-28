@@ -455,7 +455,7 @@ void NetworkStreamer::OnReadyRead() {
                 m_downloadedPositionSec = m_seekStartSec +
                     (static_cast<double>(m_downloadedBytes) / static_cast<double>(m_totalFileSize)) *
                     static_cast<double>(m_trackDurationSec);
-                if (m_downloadedPositionSec - m_currentPlaybackSec >= BUFFER_AHEAD_MAX && !m_isTimePaused) {
+                if (m_throttlingEnabled && m_downloadedPositionSec - m_currentPlaybackSec >= BUFFER_AHEAD_MAX && !m_isTimePaused) {
                     m_isTimePaused = true;
                     Logger::Log(LogLevel::INFO, "Time buffer window limit reached (downloaded=" +
                                 std::to_string(m_downloadedPositionSec) + "s, pos=" +
@@ -512,7 +512,7 @@ void NetworkStreamer::OnChunkFinished() {
                 m_downloadedPositionSec = m_seekStartSec +
                     (static_cast<double>(m_downloadedBytes) / static_cast<double>(m_totalFileSize)) *
                     static_cast<double>(m_trackDurationSec);
-                if (m_downloadedPositionSec - m_currentPlaybackSec >= BUFFER_AHEAD_MAX && !m_isTimePaused) {
+                if (m_throttlingEnabled && m_downloadedPositionSec - m_currentPlaybackSec >= BUFFER_AHEAD_MAX && !m_isTimePaused) {
                     m_isTimePaused = true;
                     Logger::Log(LogLevel::INFO, "Time buffer window limit reached (downloaded=" +
                                 std::to_string(m_downloadedPositionSec) + "s, pos=" +
@@ -538,7 +538,7 @@ void NetworkStreamer::OnChunkFinished() {
     uint64_t currentGen = m_streamGeneration.load(std::memory_order_relaxed);
 
     m_downloadedPositionSec += completedChunk.durationSec;
-    if (m_downloadedPositionSec - m_currentPlaybackSec >= BUFFER_AHEAD_MAX && !m_isTimePaused) {
+    if (m_throttlingEnabled && m_downloadedPositionSec - m_currentPlaybackSec >= BUFFER_AHEAD_MAX && !m_isTimePaused) {
         m_isTimePaused = true;
         Logger::Log(LogLevel::INFO, "Time buffer window limit reached (downloaded=" +
                     std::to_string(m_downloadedPositionSec) + "s, pos=" +

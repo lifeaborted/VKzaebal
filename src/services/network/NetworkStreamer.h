@@ -44,6 +44,10 @@ public:
     void SeekTo(double targetSeconds);
     
     void SetTrackDuration(int durationSec) { m_trackDurationSec = durationSec; }
+    void SetThrottlingEnabled(bool enabled) {
+        m_throttlingEnabled = enabled;
+        if (!enabled) m_isTimePaused = false;
+    }
     bool IsPaused() const { return m_isBytePaused || m_isTimePaused; }
     void UpdatePlaybackPosition(double currentSeconds);
 
@@ -75,6 +79,7 @@ private:
 
     bool m_isBytePaused = false;
     bool m_isTimePaused = false;
+    bool m_throttlingEnabled = true;
     QNetworkAccessManager* m_manager;
     QNetworkReply* m_reply;
 

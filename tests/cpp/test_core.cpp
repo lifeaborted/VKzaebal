@@ -813,6 +813,122 @@ private slots:
         QVERIFY(finished);
         QCOMPARE(received, fullBody.mid(400));
     }
+
+    void testNetworkStreamerHlsUnthrottledExceeds40s() {
+        QByteArray m3u8 = "#EXTM3U\n";
+        QByteArray expected;
+        QVector<QByteArray> segments;
+        for (int i = 0; i < 10; ++i) {
+            QByteArray seg(256, static_cast<char>('0' + i));
+            segments.push_back(seg);
+            expected.append(seg);
+            m3u8 += QString("#EXTINF:6.0,\n/seg%1.ts\n").arg(i).toUtf8();
+        }
+        m3u8 += "#EXT-X-ENDLIST\n";
+
+        LocalHttpServer server([&](const QByteArray& path, const QMap<QByteArray, QByteArray>&) -> LocalHttpServer::Response {
+            if (path == "/long.m3u8") return {200, "OK", "application/vnd.apple.mpegurl", m3u8};
+            if (path.startsWith("/seg") && path.endsWith(".ts")) {
+                bool ok = false;
+                int idx = path.mid(4, path.size() - 7).toInt(&ok);
+                if (ok && idx >= 0 && idx < segments.size()) {
+                    return {200, "OK", "video/mp2t", segments[idx]};
+                }
+            }
+            return {404, "Not Found", "text/plain", ""};
+        });
+        QVERIFY(server.Listen());
+
+        QNetworkAccessManager nam;
+        NetworkStreamer streamer(nullptr, &nam);
+        streamer.SetThrottlingEnabled(false);
+        streamer.SetTrackDuration(60);
+
+        QByteArray received;
+        bool finished = false;
+        QEventLoop loop;
+        QTimer timeout;
+        timeout.setSingleShot(true);
+        connect(&timeout, &QTimer::timeout, &loop, &QEventLoop::quit);
+        connect(&streamer, &NetworkStreamer::DataReceived, &loop, [&](const QByteArray& d) { received.append(d); });
+        connect(&streamer, &NetworkStreamer::DownloadFinished, &loop, [&]() { finished = true; loop.quit(); });
+
+        streamer.StartDownload(QString("http://127.0.0.1:%1/long.m3u8").arg(server.Port()).toStdString());
+        timeout.start(5000);
+        loop.exec();
+
+        QVERIFY(finished);
+        QVERIFY(!streamer.IsPaused());
+        QCOMPARE(received, expected);
+    }
+
+    void testNetworkStreamerHlsThrottledPausesAndResumes() {
+        QByteArray m3u8 = "#EXTM3U\n";
+        QByteArray expected;
+        QVector<QByteArray> segments;
+        for (int i = 0; i < 10; ++i) {
+            QByteArray seg(256, static_cast<char>('a' + i));
+            segments.push_back(seg);
+            expected.append(seg);
+            m3u8 += QString("#EXTINF:6.0,\n/tseg%1.ts\n").arg(i).toUtf8();
+        }
+        m3u8 += "#EXT-X-ENDLIST\n";
+
+        LocalHttpServer server([&](const QByteArray& path, const QMap<QByteArray, QByteArray>&) -> LocalHttpServer::Response {
+            if (path == "/tlong.m3u8") return {200, "OK", "application/vnd.apple.mpegurl", m3u8};
+            if (path.startsWith("/tseg") && path.endsWith(".ts")) {
+                bool ok = false;
+                int idx = path.mid(5, path.size() - 8).toInt(&ok);
+                if (ok && idx >= 0 && idx < segments.size()) {
+                    return {200, "OK", "video/mp2t", segments[idx]};
+                }
+            }
+            return {404, "Not Found", "text/plain", ""};
+        });
+        QVERIFY(server.Listen());
+
+        QNetworkAccessManager nam;
+        NetworkStreamer streamer(nullptr, &nam);
+        streamer.SetTrackDuration(60);
+
+        QByteArray received;
+        bool finished = false;
+        QEventLoop loop;
+        QTimer timeout;
+        timeout.setSingleShot(true);
+        QTimer pauseCheck;
+        pauseCheck.setInterval(20);
+        bool sawPaused = false;
+        connect(&pauseCheck, &QTimer::timeout, &loop, [&]() {
+            if (streamer.IsPaused() && !sawPaused) {
+                sawPaused = true;
+                pauseCheck.stop();
+                loop.quit();
+            }
+        });
+        connect(&timeout, &QTimer::timeout, &loop, &QEventLoop::quit);
+        connect(&streamer, &NetworkStreamer::DataReceived, &loop, [&](const QByteArray& d) { received.append(d); });
+        connect(&streamer, &NetworkStreamer::DownloadFinished, &loop, [&]() { finished = true; loop.quit(); });
+
+        streamer.StartDownload(QString("http://127.0.0.1:%1/tlong.m3u8").arg(server.Port()).toStdString());
+        pauseCheck.start();
+        timeout.start(5000);
+        loop.exec();
+        pauseCheck.stop();
+
+        QVERIFY(sawPaused);
+        QVERIFY(!finished);
+        QVERIFY(received.size() < expected.size());
+
+        // Advancing playback position resumes the paused HLS download to completion
+        streamer.UpdatePlaybackPosition(40.0);
+        timeout.start(5000);
+        loop.exec();
+
+        QVERIFY(finished);
+        QVERIFY(!streamer.IsPaused());
+        QCOMPARE(received, expected);
+    }
 };
 
 QTEST_GUILESS_MAIN(VKAudioPlayerTests)
