@@ -49,7 +49,8 @@ private:
     void FetchClientId();
     void ExtractClientIdFromJs(const QString& jsUrl);
     void FetchMe();
-    void FailPendingRequests();
+    void RunWhenClientIdReady(std::function<void()> onReady, std::function<void(const std::string&)> onFail);
+    void FailPendingRequests(const std::string& error = "SoundCloud client_id unavailable");
     void RequestCdnUrl(const QString& transUrl, const QString& trackAuth, std::function<void(const std::string&, bool)> callback);
 
     std::string m_clientId;
@@ -57,6 +58,7 @@ private:
     QString m_nextHref;
     bool m_isFetchingClientId = false;
     std::vector<std::pair<std::string, std::function<void(const std::string&, bool)>>> m_pendingTrackRequests;
+    std::vector<std::pair<std::function<void()>, std::function<void(const std::string&)>>> m_pendingClientIdWaiters;
     std::unordered_map<std::string, TranscodingInfo> m_trackTranscodings;
     QPointer<QNetworkReply> m_currentFetchReply = nullptr;
 };

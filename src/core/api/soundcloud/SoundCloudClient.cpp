@@ -6,7 +6,6 @@
 #include <QRegularExpression>
 #include <QJsonObject>
 #include <QSettings>
-#include <QTimer>
 
 SoundCloudClient::SoundCloudClient(QObject* parent, QNetworkAccessManager* manager) : BaseApiProvider(parent, manager) {
     QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
@@ -49,11 +48,28 @@ void SoundCloudClient::InitializeWithToken() {
     }
 }
 
-void SoundCloudClient::FailPendingRequests() {
+void SoundCloudClient::RunWhenClientIdReady(std::function<void()> onReady, std::function<void(const std::string&)> onFail) {
+    if (!m_clientId.empty()) {
+        if (onReady) onReady();
+        return;
+    }
+    m_pendingClientIdWaiters.push_back({std::move(onReady), std::move(onFail)});
+    if (!m_isFetchingClientId) {
+        FetchClientId();
+    }
+}
+
+void SoundCloudClient::FailPendingRequests(const std::string& error) {
     auto pending = std::move(m_pendingTrackRequests);
     m_pendingTrackRequests.clear();
     for (const auto& req : pending) {
-        req.second("", true);
+        if (req.second) req.second("", true);
+    }
+
+    auto waiters = std::move(m_pendingClientIdWaiters);
+    m_pendingClientIdWaiters.clear();
+    for (const auto& w : waiters) {
+        if (w.second) w.second(error);
     }
 }
 
@@ -62,6 +78,7 @@ void SoundCloudClient::FetchClientId() {
     m_isFetchingClientId = true;
 
     QNetworkRequest request((QUrl("https://soundcloud.com")));
+    request.setTransferTimeout(8000);
     QNetworkReply* reply = m_manager->get(request);
 
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
@@ -77,12 +94,12 @@ void SoundCloudClient::FetchClientId() {
             } else {
                 m_isFetchingClientId = false;
                 emit ApiError("Could not find JS files on SC homepage.");
-                FailPendingRequests();
+                FailPendingRequests("Could not find JS files on SC homepage.");
             }
         } else {
             m_isFetchingClientId = false;
             emit ApiError("Failed to load SC homepage.");
-            FailPendingRequests();
+            FailPendingRequests("Failed to load SC homepage.");
         }
         reply->deleteLater();
     });
@@ -90,6 +107,7 @@ void SoundCloudClient::FetchClientId() {
 
 void SoundCloudClient::ExtractClientIdFromJs(const QString& jsUrl) {
     QNetworkRequest request((QUrl(jsUrl)));
+    request.setTransferTimeout(8000);
     QNetworkReply* reply = m_manager->get(request);
 
     connect(reply, &QNetworkReply::finished, this, [this, reply]() {
@@ -103,20 +121,28 @@ void SoundCloudClient::ExtractClientIdFromJs(const QString& jsUrl) {
                 QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
                 settings.setValue("SoundCloud/ClientId", QString::fromStdString(m_clientId));
                 Logger::Log(LogLevel::INFO, "SoundCloud: Client ID acquired and cached.");
-                FetchMe();
+                if (!m_accessToken.empty()) {
+                    FetchMe();
+                }
 
                 auto pending = std::move(m_pendingTrackRequests);
                 m_pendingTrackRequests.clear();
                 for (const auto& req : pending) {
                     FetchTrackUrl(req.first, req.second);
                 }
+
+                auto waiters = std::move(m_pendingClientIdWaiters);
+                m_pendingClientIdWaiters.clear();
+                for (const auto& w : waiters) {
+                    if (w.first) w.first();
+                }
             } else {
                 emit ApiError("Could not extract client_id.");
-                FailPendingRequests();
+                FailPendingRequests("Could not extract client_id.");
             }
         } else {
             emit ApiError("Failed to load JS file.");
-            FailPendingRequests();
+            FailPendingRequests("Failed to load JS file.");
         }
         reply->deleteLater();
     });
@@ -132,11 +158,16 @@ void SoundCloudClient::FetchMe() {
     request.setRawHeader("Authorization", QByteArray("OAuth ") + QByteArray::fromStdString(m_accessToken));
 
     SendJsonRequest(request, [this](const QJsonDocument& json) {
-        m_userId = std::to_string(json.object()["id"].toInt());
-        Logger::Log(LogLevel::INFO, "SoundCloud: User ID: " + m_userId);
-        QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
-        settings.setValue("SoundCloud/UserId", QString::fromStdString(m_userId));
-        FetchAllUserAudio(0, 50);
+        qint64 uid = json.object()["id"].toInteger();
+        if (uid > 0) {
+            m_userId = std::to_string(uid);
+            Logger::Log(LogLevel::INFO, "SoundCloud: User ID: " + m_userId);
+            QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
+            settings.setValue("SoundCloud/UserId", QString::fromStdString(m_userId));
+            FetchAllUserAudio(0, 50);
+        } else {
+            emit ApiError("Invalid SoundCloud user ID in profile response.");
+        }
     }, [this](const std::string&) { emit ApiError("Failed to fetch profile info."); });
 }
 
@@ -175,16 +206,16 @@ std::vector<Track> SoundCloudClient::ParseSoundCloudTracks(const QJsonArray& col
         QJsonObject item = val.toObject();
         QJsonObject trackObj = item.contains("track") ? item["track"].toObject() : item;
 
-        int trackIdInt = trackObj["id"].toInt();
-        if (trackIdInt == 0) continue;
+        qint64 trackIdVal = trackObj["id"].toInteger();
+        if (trackIdVal <= 0) continue;
 
         Track track;
-        track.id = std::to_string(trackIdInt);
+        track.id = std::to_string(trackIdVal);
         track.source = "SoundCloud";
-        track.ownerId = std::to_string(trackObj["user"].toObject()["id"].toInt());
+        track.ownerId = std::to_string(trackObj["user"].toObject()["id"].toInteger());
         track.artist = trackObj["user"].toObject()["username"].toString().toStdString();
         track.title = trackObj["title"].toString().toStdString();
-        track.duration = trackObj["duration"].toInt() / 1000;
+        track.duration = static_cast<int>(trackObj["duration"].toInteger() / 1000);
         QString artwork = trackObj["artwork_url"].toString();
         if (artwork.isEmpty()) artwork = trackObj["user"].toObject()["avatar_url"].toString();
         if (!artwork.isEmpty()) {
@@ -269,8 +300,9 @@ void SoundCloudClient::SearchAudio(const std::string& query, int count, int offs
     };
 
     if (m_clientId.empty()) {
-        if (!m_isFetchingClientId) FetchClientId();
-        QTimer::singleShot(1000, this, [doSearch]() { doSearch(); });
+        RunWhenClientIdReady(doSearch, [callback](const std::string& err) {
+            if (callback) callback({}, err);
+        });
     } else {
         doSearch();
     }
@@ -404,8 +436,10 @@ void SoundCloudClient::FetchTrackUrl(const std::string& trackId, std::function<v
 }
 void SoundCloudClient::FetchRecommendations(std::function<void(const std::vector<Track>&)> callback) {
     if (m_clientId.empty()) {
-        if (!m_isFetchingClientId) FetchClientId();
-        QTimer::singleShot(1000, this, [this, callback]() { FetchRecommendations(callback); });
+        RunWhenClientIdReady(
+            [this, callback]() { FetchRecommendations(callback); },
+            [callback](const std::string&) { if (callback) callback({}); }
+        );
         return;
     }
 
@@ -440,9 +474,9 @@ void SoundCloudClient::FetchRecommendations(std::function<void(const std::vector
                 if (!collection.isEmpty()) {
                     QJsonObject item = collection[0].toObject();
                     QJsonObject trackObj = item.contains("track") ? item["track"].toObject() : item;
-                    int trackIdInt = trackObj["id"].toInt();
-                    if (trackIdInt > 0) {
-                        fetchRelatedForTrack(std::to_string(trackIdInt));
+                    qint64 trackIdVal = trackObj["id"].toInteger();
+                    if (trackIdVal > 0) {
+                        fetchRelatedForTrack(std::to_string(trackIdVal));
                         return;
                     }
                 }
@@ -475,7 +509,7 @@ void SoundCloudClient::FetchRecommendations(std::function<void(const std::vector
                 if (itObj.contains("tracks")) {
                     QJsonArray tracksArr = itObj["tracks"].toArray();
                     for (const auto& tVal : tracksArr) {
-                        int tid = tVal.toObject()["id"].toInt();
+                        qint64 tid = tVal.toObject()["id"].toInteger();
                         if (tid > 0) {
                             QString idStr = QString::number(tid);
                             if (!trackIds.contains(idStr)) {
@@ -529,10 +563,14 @@ void SoundCloudClient::FetchRecommendations(int count, const std::string& moodFi
 void SoundCloudClient::FetchWaveTracks(int count, const std::string& /*moodFilter*/, const std::string& seedTrackId,
                                        std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) {
     if (m_clientId.empty()) {
-        if (!m_isFetchingClientId) FetchClientId();
-        QTimer::singleShot(1000, this, [this, count, seedTrackId, callback]() {
-            FetchWaveTracks(count, "", seedTrackId, callback);
-        });
+        RunWhenClientIdReady(
+            [this, count, seedTrackId, callback]() {
+                FetchWaveTracks(count, "", seedTrackId, callback);
+            },
+            [callback](const std::string& err) {
+                if (callback) callback({}, err);
+            }
+        );
         return;
     }
 
@@ -561,8 +599,12 @@ void SoundCloudClient::FetchWaveTracks(int count, const std::string& /*moodFilte
 
 void SoundCloudClient::FetchPersonalMixes(std::function<void(const std::vector<RecommendedMix>& mixes, const std::string& error)> callback) {
     if (m_clientId.empty()) {
-        if (!m_isFetchingClientId) FetchClientId();
-        QTimer::singleShot(1000, this, [this, callback]() { FetchPersonalMixes(callback); });
+        RunWhenClientIdReady(
+            [this, callback]() { FetchPersonalMixes(callback); },
+            [callback](const std::string& err) {
+                if (callback) callback({}, err);
+            }
+        );
         return;
     }
 
@@ -618,8 +660,12 @@ void SoundCloudClient::FetchPersonalMixes(std::function<void(const std::vector<R
 void SoundCloudClient::FetchMixTracks(const RecommendedMix& mix,
                                       std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) {
     if (m_clientId.empty()) {
-        if (!m_isFetchingClientId) FetchClientId();
-        QTimer::singleShot(1000, this, [this, mix, callback]() { FetchMixTracks(mix, callback); });
+        RunWhenClientIdReady(
+            [this, mix, callback]() { FetchMixTracks(mix, callback); },
+            [callback](const std::string& err) {
+                if (callback) callback({}, err);
+            }
+        );
         return;
     }
 
