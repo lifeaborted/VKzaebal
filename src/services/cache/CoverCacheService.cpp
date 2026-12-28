@@ -151,9 +151,13 @@ void CoverCacheService::StartDownload(const DownloadTask& task) {
     });
 }
 
-void CoverCacheService::ClearCache() {
+void CoverCacheService::ClearMemoryCache() {
     m_verifiedLocalUrls.clear();
     m_activeAndPendingUrls.clear();
+    m_downloadQueue.clear();
+}
+
+void CoverCacheService::ClearDiskCache() {
     QDir dir(PathManager::GetCoversDir());
     if (dir.exists()) {
         QFileInfoList list = dir.entryInfoList(QDir::Files | QDir::NoDotAndDotDot);
@@ -162,6 +166,11 @@ void CoverCacheService::ClearCache() {
             QFile::remove(fi.absoluteFilePath());
         }
     }
+}
+
+void CoverCacheService::ClearCache() {
+    ClearMemoryCache();
+    ClearDiskCache();
 }
 
 void CoverCacheService::SetMaxCacheMb(int mb) {

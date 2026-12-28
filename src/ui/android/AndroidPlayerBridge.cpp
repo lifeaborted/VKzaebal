@@ -51,12 +51,14 @@
 #include <QImage>
 
 #if defined(Q_OS_ANDROID)
+#include <atomic>
 #include <QJniObject>
 #include <QJniEnvironment>
 #include <QtCore/qnativeinterface.h>
 
 static std::mutex s_mediaSessionBridgeMutex;
 static QPointer<ui::android::AndroidPlayerBridge> s_activeMediaBridge;
+static std::atomic<uint64_t> s_mediaNotifGeneration{0};
 #endif
 
 namespace ui::android {
@@ -262,6 +264,13 @@ AndroidPlayerBridge::AndroidPlayerBridge(ApplicationCore& core, TrackListModel& 
 
 
 AndroidPlayerBridge::~AndroidPlayerBridge() {
+#if defined(Q_OS_ANDROID)
+    s_mediaNotifGeneration.fetch_add(1, std::memory_order_release);
+    {
+        std::lock_guard<std::mutex> lock(s_mediaSessionBridgeMutex);
+        s_activeMediaBridge = nullptr;
+    }
+#endif
     dismissMediaNotification();
 #if defined(Q_OS_ANDROID)
     try {
@@ -610,9 +619,8 @@ void AndroidPlayerBridge::UpdateCurrentTrack(const Track& track) {
     emit upNextChanged();
 
     // Асинхронное обновление системного уведомления во избежание фризов UI-потока
-    QThreadPool::globalInstance()->start([this]() {
-        updateMediaNotification();
-    });
+    // (снимок метаданных снимается по значению на главном потоке внутри updateMediaNotification)
+    updateMediaNotification();
 
     if (!m_recommendedTrackObjects.empty()) {
         rebuildRecommendedVariantLists();
@@ -2040,7 +2048,9 @@ void AndroidPlayerBridge::setAudioCacheMaxMb(int mb) {
         QThreadPool::globalInstance()->start([safeThis, clamped]() {
             PathManager::EnforceCacheLimit(PathManager::GetAudioCacheDir(), clamped);
             if (safeThis) {
-                safeThis->refreshStorageInfo();
+                QMetaObject::invokeMethod(safeThis, [safeThis]() {
+                    if (safeThis) safeThis->refreshStorageInfo();
+                }, Qt::QueuedConnection);
             }
         });
         emit audioCacheChanged();
@@ -2136,13 +2146,15 @@ void AndroidPlayerBridge::refreshStorageInfo() {
 }
 
 void AndroidPlayerBridge::clearCoversCache() {
+    services::cache::CoverCacheService::Instance().ClearMemoryCache();
     QPointer<AndroidPlayerBridge> safeThis(this);
     QThreadPool::globalInstance()->start([safeThis]() {
-        services::cache::CoverCacheService::Instance().ClearCache();
+        services::cache::CoverCacheService::ClearDiskCache();
         if (safeThis) {
-            safeThis->refreshStorageInfo();
             QMetaObject::invokeMethod(safeThis, [safeThis]() {
-                if (safeThis) safeThis->SetStatus("Кэш обложек очищен");
+                if (!safeThis) return;
+                safeThis->refreshStorageInfo();
+                safeThis->SetStatus("Кэш обложек очищен");
             }, Qt::QueuedConnection);
         }
     });
@@ -2161,9 +2173,10 @@ void AndroidPlayerBridge::clearAudioCache() {
             }
         }
         if (safeThis) {
-            safeThis->refreshStorageInfo();
             QMetaObject::invokeMethod(safeThis, [safeThis]() {
-                if (safeThis) safeThis->SetStatus("Аудио-кэш очищен");
+                if (!safeThis) return;
+                safeThis->refreshStorageInfo();
+                safeThis->SetStatus("Аудио-кэш очищен");
             }, Qt::QueuedConnection);
         }
     });
@@ -2184,7 +2197,9 @@ void AndroidPlayerBridge::setCoversCacheLimitMb(int mb) {
     QThreadPool::globalInstance()->start([safeThis, clamped]() {
         PathManager::EnforceCacheLimit(PathManager::GetCoversDir(), clamped);
         if (safeThis) {
-            safeThis->refreshStorageInfo();
+            QMetaObject::invokeMethod(safeThis, [safeThis]() {
+                if (safeThis) safeThis->refreshStorageInfo();
+            }, Qt::QueuedConnection);
         }
     });
 }
@@ -3434,44 +3449,56 @@ void AndroidPlayerBridge::initMediaNotification() {
 }
 
 void AndroidPlayerBridge::updateMediaNotification() {
-    try {
-        QJniEnvironment env;
-        if (!env.isValid()) return;
-
-        QJniObject context = QNativeInterface::QAndroidApplication::context();
-        if (!context.isValid()) return;
-
-        QString coverLocalPath = m_currentCoverUrl;
-        if (coverLocalPath.startsWith("file://")) {
-            coverLocalPath = QUrl(coverLocalPath).toLocalFile();
-        }
-
-        QJniObject jTitle = QJniObject::fromString(m_currentTitle);
-        QJniObject jArtist = QJniObject::fromString(m_currentArtist);
-        QJniObject jCover = QJniObject::fromString(coverLocalPath);
-
-        QJniObject::callStaticMethod<void>(
-            "com/vkaudioplayer/MediaNotificationManager",
-            "updatePlayback",
-            "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;ZJJLjava/lang/String;)V",
-            context.object<jobject>(),
-            jTitle.object<jstring>(),
-            jArtist.object<jstring>(),
-            static_cast<jboolean>(m_isPlaying),
-            static_cast<jlong>(m_durationMs),
-            static_cast<jlong>(m_positionMs),
-            jCover.object<jstring>()
-        );
-
-        if (env->ExceptionCheck()) {
-            env->ExceptionClear();
-        }
-    } catch (...) {
-        Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Exception updating media notification");
+    QString title = m_currentTitle;
+    QString artist = m_currentArtist;
+    QString coverLocalPath = m_currentCoverUrl;
+    if (coverLocalPath.startsWith("file://")) {
+        coverLocalPath = QUrl(coverLocalPath).toLocalFile();
     }
+    bool isPlaying = m_isPlaying;
+    qint64 durationMs = m_durationMs;
+    qint64 positionMs = m_positionMs;
+    uint64_t gen = s_mediaNotifGeneration.fetch_add(1, std::memory_order_acq_rel) + 1;
+
+    QThreadPool::globalInstance()->start([title, artist, coverLocalPath, isPlaying, durationMs, positionMs, gen]() {
+        if (s_mediaNotifGeneration.load(std::memory_order_acquire) != gen) {
+            return;
+        }
+        try {
+            QJniEnvironment env;
+            if (!env.isValid()) return;
+
+            QJniObject context = QNativeInterface::QAndroidApplication::context();
+            if (!context.isValid()) return;
+
+            QJniObject jTitle = QJniObject::fromString(title);
+            QJniObject jArtist = QJniObject::fromString(artist);
+            QJniObject jCover = QJniObject::fromString(coverLocalPath);
+
+            QJniObject::callStaticMethod<void>(
+                "com/vkaudioplayer/MediaNotificationManager",
+                "updatePlayback",
+                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;ZJJLjava/lang/String;)V",
+                context.object<jobject>(),
+                jTitle.object<jstring>(),
+                jArtist.object<jstring>(),
+                static_cast<jboolean>(isPlaying),
+                static_cast<jlong>(durationMs),
+                static_cast<jlong>(positionMs),
+                jCover.object<jstring>()
+            );
+
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+            }
+        } catch (...) {
+            Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Exception updating media notification");
+        }
+    });
 }
 
 void AndroidPlayerBridge::dismissMediaNotification() {
+    s_mediaNotifGeneration.fetch_add(1, std::memory_order_release);
     try {
         QJniEnvironment env;
         if (!env.isValid()) return;

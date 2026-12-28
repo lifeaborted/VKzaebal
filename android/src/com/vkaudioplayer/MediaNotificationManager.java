@@ -108,8 +108,12 @@ public class MediaNotificationManager {
                     try { onNativeMediaPrev(); } catch (Throwable t) { Log.e(TAG, "Error in onNativeMediaPrev", t); }
                     break;
                 case ACTION_DISMISS:
-                    onNativeMediaPause();
-                    dismiss();
+                    try {
+                        onNativeMediaPause();
+                    } catch (Throwable t) {
+                        Log.e(TAG, "Error in onNativeMediaPause on dismiss", t);
+                    }
+                    dismiss(context);
                     break;
             }
         }
@@ -450,6 +454,19 @@ public class MediaNotificationManager {
     public static synchronized void dismiss() {
         if (sInstance != null) {
             sInstance.dismissInternal();
+        }
+    }
+
+    public static synchronized void dismiss(Context context) {
+        if (sInstance != null) {
+            sInstance.dismissInternal();
+        } else if (context != null) {
+            try {
+                Context appCtx = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+                NotificationManagerCompat.from(appCtx).cancel(NOTIFICATION_ID);
+            } catch (Throwable t) {
+                Log.e(TAG, "Failed to cancel orphaned notification", t);
+            }
         }
     }
 

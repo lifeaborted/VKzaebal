@@ -24,6 +24,8 @@ public:
     /// либо возвращает исходный remoteUrl и асинхронно ставит загрузку в очередь.
     QString GetCoverUrl(const QString& remoteUrl, bool isThumbnail = false);
     QString GetCoverPath(const QString& remoteUrl, bool isThumbnail = false);
+    void ClearMemoryCache();
+    static void ClearDiskCache();
     void ClearCache();
     void SetMaxCacheMb(int mb);
     int GetMaxCacheMb() const;
