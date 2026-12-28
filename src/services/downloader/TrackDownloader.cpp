@@ -7,8 +7,10 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QNetworkRequest>
 #include <QNetworkReply>
+#include <QThreadPool>
 #include <memory>
 #include <algorithm>
 #include <iostream>
@@ -57,7 +59,7 @@ namespace {
         return createFrame("APIC", data);
     }
 
-    void InjectID3v2(const QString& filePath, const Track& track, const QByteArray& coverData) {
+    bool InjectID3v2(const QString& srcPartPath, const QString& finalPath, const Track& track, const QByteArray& coverData) {
         QByteArray tagData;
         tagData.append(createTextFrame("TIT2", QString::fromStdString(track.title)));
         tagData.append(createTextFrame("TPE1", QString::fromStdString(track.artist)));
@@ -72,57 +74,86 @@ namespace {
         header.append('\0');
         header.append(Id3Utils::MakeSyncSafe(static_cast<uint32_t>(tagData.size())));
 
-        QFile srcFile(filePath);
+        QFile srcFile(srcPartPath);
         if (!srcFile.open(QIODevice::ReadOnly)) {
-            Logger::Log(LogLevel::ERROR, "TrackDownloader: Failed to open source file for ID3 tagging: " + filePath.toStdString());
-            return;
+            Logger::Log(LogLevel::ERROR, "TrackDownloader: Failed to open part file for ID3 tagging: " + srcPartPath.toStdString());
+            return false;
         }
 
-        QString tempPath = filePath + ".tmp_id3";
+        QString tempPath = finalPath + ".tmp_id3";
         QFile dstFile(tempPath);
         if (!dstFile.open(QIODevice::WriteOnly)) {
             Logger::Log(LogLevel::ERROR, "TrackDownloader: Failed to create temp file for ID3 tagging: " + tempPath.toStdString());
             srcFile.close();
-            return;
+            return false;
         }
 
-        dstFile.write(header);
-        dstFile.write(tagData);
+        bool ioError = (dstFile.write(header) != header.size()) || (dstFile.write(tagData) != tagData.size());
 
         constexpr qint64 kChunkSize = 64 * 1024; // 64 KB streaming buffer
         char buffer[kChunkSize];
-        bool readError = false;
 
-        while (!srcFile.atEnd()) {
+        while (!ioError && !srcFile.atEnd()) {
             qint64 bytesRead = srcFile.read(buffer, sizeof(buffer));
             if (bytesRead < 0) {
-                readError = true;
+                ioError = true;
                 break;
             }
-            if (bytesRead > 0) {
-                dstFile.write(buffer, bytesRead);
+            if (bytesRead > 0 && dstFile.write(buffer, bytesRead) != bytesRead) {
+                ioError = true;
+                break;
             }
         }
 
         srcFile.close();
         dstFile.close();
 
-        if (readError) {
-            Logger::Log(LogLevel::ERROR, "TrackDownloader: Error while streaming audio data during ID3 tagging: " + filePath.toStdString());
+        if (ioError) {
+            Logger::Log(LogLevel::ERROR, "TrackDownloader: Error while streaming audio data during ID3 tagging: " + finalPath.toStdString());
             QFile::remove(tempPath);
-            return;
+            return false;
         }
 
-        if (!QFile::remove(filePath) || !QFile::rename(tempPath, filePath)) {
-            Logger::Log(LogLevel::ERROR, "TrackDownloader: Failed to replace original file with tagged file: " + filePath.toStdString());
+        if (QFile::exists(finalPath)) {
+            QFile::remove(finalPath);
+        }
+        if (!QFile::rename(tempPath, finalPath)) {
+            Logger::Log(LogLevel::ERROR, "TrackDownloader: Failed to move tagged file to destination: " + finalPath.toStdString());
             QFile::remove(tempPath);
+            return false;
+        }
+
+        QFile::remove(srcPartPath);
+        return true;
+    }
+
+    void CleanupStaleTempFiles(const QString& dirPath) {
+        if (dirPath.isEmpty()) return;
+        QDir dir(dirPath);
+        if (!dir.exists()) return;
+        const QStringList stale = dir.entryList(QStringList() << "*.part" << "*.tmp_id3", QDir::Files);
+        for (const QString& name : stale) {
+            QFile::remove(dir.filePath(name));
         }
     }
 }
 
 TrackDownloader::TrackDownloader(QObject* parent, QNetworkAccessManager* manager)
     : QObject(parent), m_manager(manager ? manager : new QNetworkAccessManager(this)) {
-    QDir().mkpath(PathManager::GetDownloadsDir());
+    const QString downloadsDir = PathManager::GetDownloadsDir();
+    QDir().mkpath(downloadsDir);
+    CleanupStaleTempFiles(downloadsDir);
+    const QString customDir = PathManager::GetCustomDownloadsDir();
+    if (!customDir.isEmpty() && customDir != downloadsDir) {
+        CleanupStaleTempFiles(customDir);
+    }
+}
+
+TrackDownloader::~TrackDownloader() {
+    for (const QString& partPath : std::as_const(m_activePartPaths)) {
+        QFile::remove(partPath);
+    }
+    m_activePartPaths.clear();
 }
 
 void TrackDownloader::Download(const Track& track, const std::string& urlStr, const QString& customDir) {
@@ -130,6 +161,7 @@ void TrackDownloader::Download(const Track& track, const std::string& urlStr, co
 
     QString filePath = PathManager::GetDownloadFilePath(safeName, "mp3", customDir);
     QString aacPath = PathManager::GetDownloadFilePath(safeName, "aac", customDir);
+    QString partPath = filePath + ".part";
     auto syncPrint = [](const std::string& text) {
         Logger::Log(LogLevel::INFO, text);
     };
@@ -138,19 +170,25 @@ void TrackDownloader::Download(const Track& track, const std::string& urlStr, co
         Logger::Log(LogLevel::INFO, "[Загрузчик] Трек уже скачан: " + safeName);
         return;
     }
+    if (m_activePartPaths.contains(partPath)) {
+        Logger::Log(LogLevel::INFO, "[Загрузчик] Трек уже скачивается: " + safeName);
+        return;
+    }
 
     QFileInfo fi(filePath);
     QDir().mkpath(fi.absolutePath());
+    QFile::remove(partPath);
 
     Logger::Log(LogLevel::INFO, "[Загрузчик] Старт загрузки (Universal Native): " + safeName);
 
     NetworkStreamer* streamer = new NetworkStreamer(this, m_manager);
-    std::shared_ptr<QFile> file = std::make_shared<QFile>(filePath);
+    std::shared_ptr<QFile> file = std::make_shared<QFile>(partPath);
     if (!file->open(QIODevice::WriteOnly)) {
-        Logger::Log(LogLevel::ERROR, "[Ошибка] Не удалось создать файл для сохранения: " + safeName);
+        Logger::Log(LogLevel::ERROR, "[Ошибка] Не удалось создать временный файл для сохранения: " + safeName);
         streamer->deleteLater();
         return;
     }
+    m_activePartPaths.insert(partPath);
 
     auto isAacFormat = std::make_shared<bool>(false);
 
@@ -166,48 +204,78 @@ void TrackDownloader::Download(const Track& track, const std::string& urlStr, co
         demuxer->ProcessBytes(reinterpret_cast<const uint8_t*>(data.constData()), data.size());
     });
 
-    connect(streamer, &NetworkStreamer::DownloadError, this, [streamer, file, safeName](const std::string& err) {
+    QPointer<TrackDownloader> safeThis(this);
+
+    connect(streamer, &NetworkStreamer::DownloadError, this, [safeThis, streamer, file, partPath, safeName](const std::string& err) {
         file->close();
-        file->remove();
+        QFile::remove(partPath);
+        if (safeThis) {
+            safeThis->m_activePartPaths.remove(partPath);
+        }
         streamer->deleteLater();
         Logger::Log(LogLevel::ERROR, "[Загрузчик] Ошибка скачивания " + safeName + ": " + err);
     });
 
-    QPointer<TrackDownloader> safeThis(this);
-
-    connect(streamer, &NetworkStreamer::DownloadFinished, this, [safeThis, streamer, file, track, filePath, safeName, isAacFormat, customDir, syncPrint]() {
+    connect(streamer, &NetworkStreamer::DownloadFinished, this, [safeThis, streamer, file, track, filePath, aacPath, partPath, safeName, isAacFormat, syncPrint]() {
         file->close();
         streamer->deleteLater();
 
-        if (!safeThis) return;
-
-        QString finalPath = filePath;
-        if (*isAacFormat) {
-            finalPath = PathManager::GetDownloadFilePath(safeName, "aac", customDir);
-            QFile::rename(filePath, finalPath);
+        if (!safeThis) {
+            QFile::remove(partPath);
+            return;
         }
 
+        QString finalPath = *isAacFormat ? aacPath : filePath;
+        auto finalizeAsync = [safeThis, partPath, finalPath, track, syncPrint](const QByteArray& coverData) {
+            QThreadPool::globalInstance()->start([safeThis, partPath, finalPath, track, coverData, syncPrint]() {
+                bool ok = InjectID3v2(partPath, finalPath, track, coverData);
+                if (!ok) {
+                    if (QFile::exists(finalPath)) {
+                        QFile::remove(finalPath);
+                    }
+                    ok = QFile::rename(partPath, finalPath);
+                    if (!ok) {
+                        QFile::remove(partPath);
+                    }
+                }
+                if (ok) {
+                    syncPrint("[Загрузка] " + track.artist + " - " + track.title + " успешно сохранен.");
+                } else {
+                    Logger::Log(LogLevel::ERROR, "TrackDownloader: Failed to finalize download for " + finalPath.toStdString());
+                }
+                if (safeThis) {
+                    QMetaObject::invokeMethod(safeThis, [safeThis, partPath]() {
+                        if (safeThis) {
+                            safeThis->m_activePartPaths.remove(partPath);
+                        }
+                    }, Qt::QueuedConnection);
+                }
+            });
+        };
+
         if (track.coverUrl.empty()) {
-            InjectID3v2(finalPath, track, QByteArray());
-            syncPrint("[Загрузка] " + track.artist + " - " + track.title + " успешно сохранен.");
+            finalizeAsync(QByteArray());
             return;
         }
 
         QNetworkRequest request((QUrl(QString::fromStdString(track.coverUrl))));
         request.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::PreferCache);
+        request.setTransferTimeout(10000);
         QNetworkReply* reply = safeThis->m_manager->get(request);
 
-        connect(reply, &QNetworkReply::finished, safeThis, [safeThis, reply, finalPath, track, syncPrint]() {
+        connect(reply, &QNetworkReply::finished, safeThis, [safeThis, reply, partPath, finalizeAsync]() {
             reply->deleteLater();
-            if (!safeThis) return;
+            if (!safeThis) {
+                QFile::remove(partPath);
+                return;
+            }
 
             QByteArray coverData;
             if (reply->error() == QNetworkReply::NoError) {
                 coverData = reply->readAll();
             }
 
-            InjectID3v2(finalPath, track, coverData);
-            syncPrint("[Загрузка] " + track.artist + " - " + track.title + " успешно сохранен.");
+            finalizeAsync(coverData);
         });
     });
 

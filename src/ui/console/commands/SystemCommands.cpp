@@ -202,7 +202,7 @@ namespace {
                 char* raw_base64 = generate_shazam_signature(filePath.c_str());
 
                 if (isMic) {
-                    std::remove(filePath.c_str());
+                    QFile::remove(QString::fromStdString(filePath));
                 }
 
                 if (!raw_base64) {

@@ -2379,7 +2379,7 @@ void AndroidPlayerBridge::startShazamRecognition() {
         }, Qt::QueuedConnection);
 
         char* raw_base64 = generate_shazam_signature(recordPath.c_str());
-        std::remove(recordPath.c_str());
+        QFile::remove(QString::fromStdString(recordPath));
 
         if (!raw_base64) {
             QMetaObject::invokeMethod(this, [this]() {
