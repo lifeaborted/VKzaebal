@@ -474,32 +474,34 @@ void UltimateRenderer::Render() {
         const char* blocks[] = {" ", " ", "▂", "▃", "▄", "▅", "▆", "▇", "█"};
         bool useGradient = (m_colorCode == "gradient");
 
-        for (int y = currentHeight - 1; y >= 0; --y) {
-            std::string lineContent = "";
+        if (m_showVisualizer) {
+            for (int y = currentHeight - 1; y >= 0; --y) {
+                std::string lineContent = "";
 
-            if (useGradient) {
-                float t = static_cast<float>(y) / static_cast<float>(currentHeight > 1 ? currentHeight - 1 : 1);
-                lineContent += GetInterpolatedColor(t, m_gradientColors, false);
-            } else {
-                lineContent += m_colorCode;
-            }
-
-            for (int x = 0; x < currentWidth; ++x) {
-                int ticks = columns[x] - (y * 8);
-                std::string barChar = " ";
-
-                if (ticks >= 8) barChar = blocks[8];
-                else if (ticks > 0) barChar = blocks[ticks];
-
-                for(int bw = 0; bw < m_barWidth; ++bw) lineContent += barChar;
-                if (x < currentWidth - 1) {
-                    for(int bs = 0; bs < m_barSpacing; ++bs) lineContent += " ";
+                if (useGradient) {
+                    float t = static_cast<float>(y) / static_cast<float>(currentHeight > 1 ? currentHeight - 1 : 1);
+                    lineContent += GetInterpolatedColor(t, m_gradientColors, false);
+                } else {
+                    lineContent += m_colorCode;
                 }
-            }
-            addLine(lineContent);
-        }
 
-        addLine("");
+                for (int x = 0; x < currentWidth; ++x) {
+                    int ticks = columns[x] - (y * 8);
+                    std::string barChar = " ";
+
+                    if (ticks >= 8) barChar = blocks[8];
+                    else if (ticks > 0) barChar = blocks[ticks];
+
+                    for(int bw = 0; bw < m_barWidth; ++bw) lineContent += barChar;
+                    if (x < currentWidth - 1) {
+                        for(int bs = 0; bs < m_barSpacing; ++bs) lineContent += " ";
+                    }
+                }
+                addLine(lineContent);
+            }
+
+            addLine("");
+        }
 
         addLine(m_cProgressBar);
         addLine("");

@@ -805,7 +805,7 @@ void SourceRouter::Logout(const std::string& service) {
     };
 
     std::string lowerSvc = service;
-    for (char& c : lowerSvc) c = std::tolower(c);
+    for (char& c : lowerSvc) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 
     auto getExistingProvider = [this](const std::string& name) -> IAudioProvider* {
         auto it = m_providers.find(name);
@@ -1026,12 +1026,168 @@ void SourceRouter::PreinitializeYouTubeClient() {
     }
 }
 
+void SourceRouter::NotifyPreinitOneDone() {
+    if (m_pendingPreinitReads > 0) {
+        m_pendingPreinitReads--;
+    }
+    if (m_pendingPreinitReads == 0 && !m_preinitWaiters.empty()) {
+        auto waiters = std::move(m_preinitWaiters);
+        m_preinitWaiters.clear();
+        for (auto& w : waiters) {
+            if (w) w();
+        }
+    }
+}
+
+void SourceRouter::RunWhenProvidersInitialized(std::function<void()> callback) {
+    if (!m_providersPreinitStarted) {
+        EnsureAllProvidersInitialized();
+    }
+    if (m_pendingPreinitReads <= 0) {
+        if (callback) callback();
+        return;
+    }
+    m_preinitWaiters.push_back(std::move(callback));
+}
+
 void SourceRouter::EnsureAllProvidersInitialized() {
-    PreinitializeVkClient();
-    PreinitializeYandexClient();
-    PreinitializeSoundCloudClient();
-    PreinitializeSpotifyClient();
-    PreinitializeYouTubeClient();
+    if (m_providersPreinitStarted) {
+        return;
+    }
+    m_providersPreinitStarted = true;
+    m_pendingPreinitReads = 5;
+
+    QPointer<SourceRouter> safeThis(this);
+    auto finishOne = [safeThis]() {
+        if (safeThis) safeThis->NotifyPreinitOneDone();
+    };
+
+    // VK
+    if (auto* vk = GetVkClient(); vk && vk->GetAccessToken().empty()) {
+        m_authManager->GetSavedToken("VK", [safeThis, finishOne](const std::string& savedToken) {
+            if (!safeThis) return;
+            if (savedToken.empty()) {
+                finishOne();
+                return;
+            }
+            safeThis->m_authManager->GetSavedSecret("VK", [safeThis, savedToken, finishOne](const std::string& savedSecret) {
+                if (!safeThis) return;
+                auto* vkClient = safeThis->GetVkClient();
+                if (vkClient && vkClient->GetAccessToken().empty()) {
+                    vkClient->SetAccessToken(savedToken);
+                    if (!savedSecret.empty()) vkClient->SetSecret(savedSecret);
+                    safeThis->m_authManager->GetSavedUserId("VK", [safeThis, vkClient](const std::string& uid) {
+                        if (safeThis && vkClient && !uid.empty()) {
+                            vkClient->SetUserId(uid);
+                            Logger::Log(LogLevel::INFO, "SourceRouter: Pre-initialized VK client with cached UID: " + uid);
+                        }
+                    });
+                    Logger::Log(LogLevel::INFO, "SourceRouter: Pre-initialized VK client with saved token & secret.");
+                }
+                finishOne();
+            });
+        });
+    } else {
+        finishOne();
+    }
+
+    // Yandex
+    if (auto* ya = GetYandexClient(); ya && ya->GetAccessToken().empty()) {
+        m_authManager->GetSavedToken("Yandex", [safeThis, finishOne](const std::string& token) {
+            if (!safeThis) return;
+            auto* yaClient = safeThis->GetYandexClient();
+            if (yaClient && !token.empty() && yaClient->GetAccessToken().empty()) {
+                yaClient->SetAccessToken(token);
+                safeThis->m_authManager->GetSavedUserId("Yandex", [safeThis, yaClient](const std::string& uid) {
+                    if (safeThis && yaClient && !uid.empty()) {
+                        yaClient->SetUserId(uid);
+                        Logger::Log(LogLevel::INFO, "SourceRouter: Pre-initialized Yandex client with cached UID: " + uid);
+                    }
+                });
+                Logger::Log(LogLevel::INFO, "SourceRouter: Pre-initialized Yandex client with saved token.");
+            }
+            finishOne();
+        });
+    } else {
+        finishOne();
+    }
+
+    // SoundCloud
+    if (auto* sc = GetSoundCloudClient(); sc && sc->GetAccessToken().empty()) {
+        m_authManager->GetSavedToken("SoundCloud", [safeThis, finishOne](const std::string& token) {
+            if (!safeThis) return;
+            auto* scClient = safeThis->GetSoundCloudClient();
+            if (scClient && !token.empty() && scClient->GetAccessToken().empty()) {
+                scClient->SetAccessToken(token);
+                scClient->InitializeWithToken();
+                Logger::Log(LogLevel::INFO, "SourceRouter: Pre-initialized SoundCloud client with saved token.");
+            }
+            finishOne();
+        });
+    } else {
+        finishOne();
+    }
+
+    // Spotify
+    if (auto* sp = GetSpotifyClient(); sp && sp->GetAccessToken().empty()) {
+        QString spDc = m_envVars.value("SPOTIFY_SP_DC", "");
+        if (!spDc.isEmpty()) {
+            sp->AuthWithSpDc(spDc);
+            finishOne();
+        } else {
+            m_authManager->GetSavedToken("Spotify", [safeThis, finishOne](const std::string& token) {
+                if (!safeThis) return;
+                auto* spClient = safeThis->GetSpotifyClient();
+                if (spClient && !token.empty() && spClient->GetAccessToken().empty()) {
+                    spClient->SetAccessToken(token);
+                    Logger::Log(LogLevel::INFO, "SourceRouter: Pre-initialized Spotify client with saved token.");
+                }
+                finishOne();
+            });
+        }
+    } else {
+        finishOne();
+    }
+
+    // YouTube
+    if (auto* yt = GetYouTubeClient(); yt && yt->GetAccessToken().empty()) {
+        QString envCookie = m_envVars.value("YOUTUBE_COOKIE", "");
+        m_authManager->GetSavedToken("YouTube", [safeThis, envCookie, finishOne](const std::string& savedToken) {
+            if (!safeThis) return;
+            auto* ytClient = safeThis->GetYouTubeClient();
+            if (ytClient) {
+                std::string token = !envCookie.isEmpty() ? envCookie.toStdString() : savedToken;
+                if (token.empty() || token.find("SID=") == std::string::npos) {
+                    std::string fullCookies = WebViewCookieReader::GetFullYouTubeCookies();
+                    if (!fullCookies.empty() &&
+                        (fullCookies.find("SAPISID=") != std::string::npos || fullCookies.find("__Secure-1PAPISID=") != std::string::npos) &&
+                        (fullCookies.find("SID=") != std::string::npos || fullCookies.find("__Secure-1PSID=") != std::string::npos)) {
+                        token = fullCookies;
+                        safeThis->m_authManager->SaveToken(token, "YouTube");
+                    }
+                }
+                if (!token.empty() && ytClient->GetAccessToken().empty()) {
+                    ytClient->SetAccessToken(token);
+                    Logger::Log(LogLevel::INFO, "SourceRouter: Pre-initialized YouTube client with saved cookies.");
+                }
+            }
+            finishOne();
+        });
+    } else {
+        finishOne();
+    }
+
+    // Safety timeout in case a platform Keychain backend stalls
+    QTimer::singleShot(2500, this, [safeThis]() {
+        if (!safeThis || safeThis->m_pendingPreinitReads <= 0) return;
+        Logger::Log(LogLevel::WARNING, "SourceRouter: Keychain pre-init barrier timed out; flushing waiters.");
+        safeThis->m_pendingPreinitReads = 0;
+        auto waiters = std::move(safeThis->m_preinitWaiters);
+        safeThis->m_preinitWaiters.clear();
+        for (auto& w : waiters) {
+            if (w) w();
+        }
+    });
 }
 
 void SourceRouter::Search(const std::string& source, const std::string& query, int count, int offset,
@@ -1075,13 +1231,12 @@ void SourceRouter::FetchRecommendations(const std::string& source, int count, co
 
 void SourceRouter::FetchWaveTracks(const std::string& source, int count, const std::string& moodFilter, const std::string& seedTrackId,
                                    std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) {
-    EnsureAllProvidersInitialized();
-
     std::string lowerS = source;
     for (char& ch : lowerS) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
     bool isAll = (lowerS.empty() || lowerS == "all" || lowerS == "все" || lowerS == "offline" || source.rfind("Custom:", 0) == 0);
 
     if (!isAll) {
+        EnsureAllProvidersInitialized();
         IAudioProvider* prov = GetOrCreateProvider(source);
         if (!prov) {
             if (callback) callback({}, "Unknown provider: " + source);
@@ -1091,63 +1246,66 @@ void SourceRouter::FetchWaveTracks(const std::string& source, int count, const s
         return;
     }
 
-    std::vector<std::string> candidates = {"VK", "Yandex", "SoundCloud", "YouTube"};
-    std::vector<IAudioProvider*> activeProvs;
-    for (const auto& name : candidates) {
-        IAudioProvider* p = GetProvider(name);
-        if (!p) continue;
-        if (name == "SoundCloud" || !p->GetAccessToken().empty()) {
-            activeProvs.push_back(p);
-        }
-    }
-
-    if (activeProvs.empty()) {
-        if (callback) callback({}, "Нет авторизованных источников");
-        return;
-    }
-
-    const size_t numProvs = activeProvs.size();
-    int perSourceCount = std::max(10, (count + static_cast<int>(numProvs) - 1) / static_cast<int>(numProvs));
-    auto resultsPerProv = std::make_shared<std::vector<std::vector<Track>>>(numProvs);
-    auto remaining = std::make_shared<int>(static_cast<int>(numProvs));
-
-    for (size_t i = 0; i < numProvs; ++i) {
-        activeProvs[i]->FetchWaveTracks(perSourceCount, moodFilter, "", [resultsPerProv, remaining, callback, i, numProvs](const std::vector<Track>& res, const std::string&) {
-            if (!res.empty()) {
-                (*resultsPerProv)[i] = res;
+    QPointer<SourceRouter> safeThis(this);
+    RunWhenProvidersInitialized([safeThis, count, moodFilter, callback = std::move(callback)]() mutable {
+        if (!safeThis) return;
+        std::vector<std::string> candidates = {"VK", "Yandex", "SoundCloud", "YouTube"};
+        std::vector<IAudioProvider*> activeProvs;
+        for (const auto& name : candidates) {
+            IAudioProvider* p = safeThis->GetProvider(name);
+            if (!p) continue;
+            if (name == "SoundCloud" || !p->GetAccessToken().empty()) {
+                activeProvs.push_back(p);
             }
-            (*remaining)--;
-            if (*remaining == 0) {
-                size_t maxLen = 0;
-                for (const auto& v : *resultsPerProv) maxLen = std::max(maxLen, v.size());
-                std::vector<Track> merged;
-                std::unordered_set<std::string> seen;
-                for (size_t row = 0; row < maxLen; ++row) {
-                    for (size_t col = 0; col < numProvs; ++col) {
-                        if (row < (*resultsPerProv)[col].size()) {
-                            const auto& tr = (*resultsPerProv)[col][row];
-                            std::string key = tr.source + ":" + tr.id;
-                            if (seen.insert(key).second) {
-                                merged.push_back(tr);
+        }
+
+        if (activeProvs.empty()) {
+            if (callback) callback({}, "Нет авторизованных источников");
+            return;
+        }
+
+        const size_t numProvs = activeProvs.size();
+        int perSourceCount = std::max(10, (count + static_cast<int>(numProvs) - 1) / static_cast<int>(numProvs));
+        auto resultsPerProv = std::make_shared<std::vector<std::vector<Track>>>(numProvs);
+        auto remaining = std::make_shared<int>(static_cast<int>(numProvs));
+
+        for (size_t i = 0; i < numProvs; ++i) {
+            activeProvs[i]->FetchWaveTracks(perSourceCount, moodFilter, "", [resultsPerProv, remaining, callback, i, numProvs](const std::vector<Track>& res, const std::string&) {
+                if (!res.empty()) {
+                    (*resultsPerProv)[i] = res;
+                }
+                (*remaining)--;
+                if (*remaining == 0) {
+                    size_t maxLen = 0;
+                    for (const auto& v : *resultsPerProv) maxLen = std::max(maxLen, v.size());
+                    std::vector<Track> merged;
+                    std::unordered_set<std::string> seen;
+                    for (size_t row = 0; row < maxLen; ++row) {
+                        for (size_t col = 0; col < numProvs; ++col) {
+                            if (row < (*resultsPerProv)[col].size()) {
+                                const auto& tr = (*resultsPerProv)[col][row];
+                                std::string key = tr.source + ":" + tr.id;
+                                if (seen.insert(key).second) {
+                                    merged.push_back(tr);
+                                }
                             }
                         }
                     }
+                    if (callback) callback(merged, "");
                 }
-                if (callback) callback(merged, "");
-            }
-        });
-    }
+            });
+        }
+    });
 }
 
 void SourceRouter::FetchPersonalMixes(const std::string& source,
                                       std::function<void(const std::vector<RecommendedMix>& mixes, const std::string& error)> callback) {
-    EnsureAllProvidersInitialized();
-
     std::string lowerS = source;
     for (char& ch : lowerS) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
     bool isAll = (lowerS.empty() || lowerS == "all" || lowerS == "все" || lowerS == "offline" || source.rfind("Custom:", 0) == 0);
 
     if (!isAll) {
+        EnsureAllProvidersInitialized();
         IAudioProvider* prov = GetOrCreateProvider(source);
         if (!prov) {
             if (callback) callback({}, "Unknown provider: " + source);
@@ -1157,46 +1315,50 @@ void SourceRouter::FetchPersonalMixes(const std::string& source,
         return;
     }
 
-    std::vector<std::string> candidates = {"VK", "Yandex", "SoundCloud", "YouTube"};
-    std::vector<IAudioProvider*> activeProvs;
-    for (const auto& name : candidates) {
-        IAudioProvider* p = GetProvider(name);
-        if (!p) continue;
-        if (name == "SoundCloud" || !p->GetAccessToken().empty()) {
-            activeProvs.push_back(p);
-        }
-    }
-
-    if (activeProvs.empty()) {
-        if (callback) callback({}, "");
-        return;
-    }
-
-    const size_t numProvs = activeProvs.size();
-    auto resultsPerProv = std::make_shared<std::vector<std::vector<RecommendedMix>>>(numProvs);
-    auto remaining = std::make_shared<int>(static_cast<int>(numProvs));
-
-    for (size_t i = 0; i < numProvs; ++i) {
-        activeProvs[i]->FetchPersonalMixes([resultsPerProv, remaining, callback, i, numProvs](const std::vector<RecommendedMix>& res, const std::string&) {
-            if (!res.empty()) {
-                (*resultsPerProv)[i] = res;
+    QPointer<SourceRouter> safeThis(this);
+    RunWhenProvidersInitialized([safeThis, callback = std::move(callback)]() mutable {
+        if (!safeThis) return;
+        std::vector<std::string> candidates = {"VK", "Yandex", "SoundCloud", "YouTube"};
+        std::vector<IAudioProvider*> activeProvs;
+        for (const auto& name : candidates) {
+            IAudioProvider* p = safeThis->GetProvider(name);
+            if (!p) continue;
+            if (name == "SoundCloud" || !p->GetAccessToken().empty()) {
+                activeProvs.push_back(p);
             }
-            (*remaining)--;
-            if (*remaining == 0) {
-                size_t maxLen = 0;
-                for (const auto& v : *resultsPerProv) maxLen = std::max(maxLen, v.size());
-                std::vector<RecommendedMix> merged;
-                for (size_t row = 0; row < maxLen; ++row) {
-                    for (size_t col = 0; col < numProvs; ++col) {
-                        if (row < (*resultsPerProv)[col].size()) {
-                            merged.push_back((*resultsPerProv)[col][row]);
+        }
+
+        if (activeProvs.empty()) {
+            if (callback) callback({}, "");
+            return;
+        }
+
+        const size_t numProvs = activeProvs.size();
+        auto resultsPerProv = std::make_shared<std::vector<std::vector<RecommendedMix>>>(numProvs);
+        auto remaining = std::make_shared<int>(static_cast<int>(numProvs));
+
+        for (size_t i = 0; i < numProvs; ++i) {
+            activeProvs[i]->FetchPersonalMixes([resultsPerProv, remaining, callback, i, numProvs](const std::vector<RecommendedMix>& res, const std::string&) {
+                if (!res.empty()) {
+                    (*resultsPerProv)[i] = res;
+                }
+                (*remaining)--;
+                if (*remaining == 0) {
+                    size_t maxLen = 0;
+                    for (const auto& v : *resultsPerProv) maxLen = std::max(maxLen, v.size());
+                    std::vector<RecommendedMix> merged;
+                    for (size_t row = 0; row < maxLen; ++row) {
+                        for (size_t col = 0; col < numProvs; ++col) {
+                            if (row < (*resultsPerProv)[col].size()) {
+                                merged.push_back((*resultsPerProv)[col][row]);
+                            }
                         }
                     }
+                    if (callback) callback(merged, "");
                 }
-                if (callback) callback(merged, "");
-            }
-        });
-    }
+            });
+        }
+    });
 }
 
 void SourceRouter::FetchMixTracks(const RecommendedMix& mix,

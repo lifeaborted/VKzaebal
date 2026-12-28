@@ -245,3 +245,15 @@ QString PathManager::GetLyricsFilePath(const std::string& artist, const std::str
 QString PathManager::GetUltimateConfigPath() {
     return GetAppDataDir() + "/ultimate.ini";
 }
+
+QString PathManager::GetTuiThemeConfigPath() {
+    QString localPath = QDir::currentPath() + "/ftxui.cfg";
+    if (QFile::exists(localPath)) {
+        return localPath;
+    }
+    QString appDirPath = QCoreApplication::applicationDirPath() + "/ftxui.cfg";
+    if (QFile::exists(appDirPath)) {
+        return appDirPath;
+    }
+    return GetAppDataDir() + "/ftxui.cfg";
+}

@@ -153,6 +153,7 @@ private:
     QTimer* m_statusTimer = nullptr;
     int m_searchThrottleCounter = 0;
     int m_spectrumDecayTicks = 0;
+    std::atomic<uint64_t> m_searchGen{0};
 };
 
 } // namespace tui

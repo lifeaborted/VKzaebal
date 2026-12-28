@@ -556,6 +556,8 @@ private:
     void dismissMediaNotification();
     int m_currentSearchGen{0};
     int m_loadTracksGen{0};
+    uint64_t m_modelOrderRevision{0};
+    uint64_t m_syncedQueueRevision{0};
     QStringList m_customPlaylistsCached;
     int m_audioCacheUsedMbCached{0};
     QString m_availableDiskSpaceFormatted{"0 B"};

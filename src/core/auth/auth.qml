@@ -10,7 +10,7 @@ Window {
     x: (Screen.width - width) / 2
     y: (Screen.height - height) / 2
     color: "#181818"
-    visible: true
+    visible: cppForceVisible
     flags: Qt.Window
     title: "Авторизация"
 

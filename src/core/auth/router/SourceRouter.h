@@ -111,6 +111,8 @@ private:
     void CheckNextCandidate(const std::shared_ptr<const std::vector<std::string>>& candidates,
                             size_t index,
                             std::function<void(const std::string& nextSource)> callback) const;
+    void RunWhenProvidersInitialized(std::function<void()> callback);
+    void NotifyPreinitOneDone();
 
     QNetworkAccessManager* m_networkManager = nullptr;
     std::unordered_map<std::string, std::unique_ptr<IAudioProvider>> m_providers;
@@ -127,4 +129,7 @@ private:
 
     bool m_isAuthFlowActive = false;
     qint64 m_lastAuthAttemptMs = 0;
+    bool m_providersPreinitStarted = false;
+    int m_pendingPreinitReads = 0;
+    std::vector<std::function<void()>> m_preinitWaiters;
 };

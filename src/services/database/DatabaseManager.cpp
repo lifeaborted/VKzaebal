@@ -220,7 +220,7 @@ void DatabaseManager::CreateTables() {
                "PRIMARY KEY(playlist_id, position), "
                "FOREIGN KEY(playlist_id) REFERENCES Playlists(id) ON DELETE CASCADE)");
 
-    query.exec("DROP INDEX IF EXISTS idx_playlist_tracks_lookup");
+    query.exec("CREATE INDEX IF NOT EXISTS idx_playlist_tracks_track_id ON PlaylistTracks(track_id)");
 
     query.exec("CREATE TABLE IF NOT EXISTS SourceSessions ("
                "source TEXT PRIMARY KEY, "
@@ -289,8 +289,8 @@ void DatabaseManager::SaveTracks(const std::vector<Track>& tracks, bool isLibrar
     m_trackRepo->SaveTracks(tracks, isLibrary, startPosition, updatePosition);
 }
 
-void DatabaseManager::SetTrackIsLibrary(const std::string& trackId, bool isLibrary) {
-    m_trackRepo->SetTrackIsLibrary(trackId, isLibrary);
+void DatabaseManager::SetTrackIsLibrary(const std::string& trackId, bool isLibrary, const std::string& source) {
+    m_trackRepo->SetTrackIsLibrary(trackId, isLibrary, source);
 }
 
 Track DatabaseManager::TrackFromSqlRecord(const QSqlQuery& query) {
@@ -305,8 +305,8 @@ std::vector<Track> DatabaseManager::LoadTracks(const std::string& source) {
     return m_trackRepo->LoadTracks(source, standardOrder);
 }
 
-void DatabaseManager::UpdateTrackLyrics(const std::string& trackId, const std::string& lyrics) {
-    m_trackRepo->UpdateTrackLyrics(trackId, lyrics);
+void DatabaseManager::UpdateTrackLyrics(const std::string& trackId, const std::string& lyrics, const std::string& source) {
+    m_trackRepo->UpdateTrackLyrics(trackId, lyrics, source);
 }
 
 void DatabaseManager::ClearTracksForSource(const std::string& source) {

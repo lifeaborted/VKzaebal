@@ -208,12 +208,6 @@ void TuiController::SetupComponents() {
     if (m_configService) {
         m_settingsModal = std::make_shared<SettingsModalComponent>(*m_configService, *m_themeConfig);
         m_settingsModal->OnToggleBottomBarRequested = [this]() { ToggleBottomBar(); };
-        m_settingsModal->OnSettingsChanged = [this]() {
-            if (m_nowPlayingScreen && m_configService) {
-                m_nowPlayingScreen->SetAutoScroll(m_configService->GetAutoScroll());
-            }
-            m_screen.PostEvent(ftxui::Event::Custom);
-        };
     }
     m_helpModal = std::make_shared<HelpModalComponent>();
     m_helpModal->OnToggleBottomBarRequested = [this]() { ToggleBottomBar(); };
@@ -608,9 +602,28 @@ void TuiController::WireCallbacks() {
             m_currentTheme = m_themeConfig->GetTheme();
             auto vis = m_themeConfig->GetVisualizerConfig();
             if (m_sidebar) m_sidebar->UpdateTheme(m_currentTheme);
-            if (m_nowPlayingScreen) m_nowPlayingScreen->UpdateTheme(m_currentTheme, vis);
+            if (m_nowPlayingScreen) {
+                m_nowPlayingScreen->UpdateTheme(m_currentTheme, vis);
+                if (m_configService) {
+                    m_nowPlayingScreen->SetAutoScroll(m_configService->GetAutoScroll());
+                }
+            }
             if (m_searchScreen) m_searchScreen->UpdateTheme(m_currentTheme);
             m_modalManager.UpdateTheme(m_currentTheme);
+            if (m_configService) {
+                bool cfEnabled = m_configService->GetCrossfadeEnabled();
+                int cfMs = m_configService->GetCrossfadeDurationMs();
+                bool normEnabled = m_configService->GetLoudnessNormalizationEnabled();
+                bool shufEnabled = m_configService->GetShuffle();
+                int repMode = m_configService->GetRepeatMode();
+                QMetaObject::invokeMethod(QCoreApplication::instance(), [this, cfEnabled, cfMs, normEnabled, shufEnabled, repMode]() {
+                    m_audio.SetCrossfadeEnabled(cfEnabled);
+                    m_audio.SetCrossfadeDurationMs(cfMs);
+                    m_audio.SetNormalizationEnabled(normEnabled);
+                    m_playlist.SetShuffle(shufEnabled);
+                    m_playlist.SetRepeatMode(repMode);
+                }, Qt::QueuedConnection);
+            }
             m_screen.PostEvent(ftxui::Event::Custom);
         };
     }
@@ -717,6 +730,7 @@ void TuiController::WireCallbacks() {
     m_searchScreen->OnPerformSearch = [this](const std::string& query, const std::string& source, SearchMode mode) {
         QString q = QString::fromStdString(query).trimmed();
         if (q.isEmpty()) {
+            m_searchGen.fetch_add(1, std::memory_order_relaxed);
             m_searchScreen->SetSearchLoading(false);
             m_screen.Post([this]() {
                 m_searchScreen->SetSearchResults({}, "");
@@ -725,17 +739,21 @@ void TuiController::WireCallbacks() {
             return;
         }
 
+        const uint64_t gen = m_searchGen.fetch_add(1, std::memory_order_relaxed) + 1;
         m_searchScreen->SetSearchLoading(true);
         m_screen.PostEvent(ftxui::Event::Custom);
 
         if (mode == SearchMode::LOCAL) {
-            QMetaObject::invokeMethod(QCoreApplication::instance(), [this, q, source]() {
+            QMetaObject::invokeMethod(QCoreApplication::instance(), [this, q, source, gen]() {
+                if (gen != m_searchGen.load(std::memory_order_relaxed)) return;
                 std::vector<Track> matched = m_trackService ? m_trackService->SearchLocalTracks(source, q) : std::vector<Track>{};
                 std::unordered_map<std::string, std::string> plMap;
                 if (m_trackService) {
                     plMap = m_trackService->GetTrackPlaylistMap(matched);
                 }
-                m_screen.Post([this, matched, plMap]() {
+                if (gen != m_searchGen.load(std::memory_order_relaxed)) return;
+                m_screen.Post([this, matched, plMap, gen]() {
+                    if (gen != m_searchGen.load(std::memory_order_relaxed)) return;
                     m_searchScreen->SetTrackPlaylistMap(plMap);
                     m_searchScreen->SetSearchResults(matched, "");
                 });
@@ -743,18 +761,21 @@ void TuiController::WireCallbacks() {
             }, Qt::QueuedConnection);
         } else {
             if (!m_isOnline.load(std::memory_order_acquire)) {
-                m_screen.Post([this]() {
+                m_screen.Post([this, gen]() {
+                    if (gen != m_searchGen.load(std::memory_order_relaxed)) return;
                     m_searchScreen->SetSearchResults({}, "Нет подключения к сети [OFFLINE]");
                 });
                 m_screen.PostEvent(ftxui::Event::Custom);
                 return;
             }
             std::string qStd = q.toStdString();
-            QMetaObject::invokeMethod(QCoreApplication::instance(), [this, qStd, source]() {
-                m_router.Search(source, qStd, 50, 0, [this](const std::vector<Track>& tracks, const std::string& error) {
+            QMetaObject::invokeMethod(QCoreApplication::instance(), [this, qStd, source, gen]() {
+                if (gen != m_searchGen.load(std::memory_order_relaxed)) return;
+                m_router.Search(source, qStd, 50, 0, [this, gen](const std::vector<Track>& tracks, const std::string& error) {
+                    if (gen != m_searchGen.load(std::memory_order_relaxed)) return;
                     if (!error.empty()) {
                         std::string errLower = error;
-                        for (char& c : errLower) c = std::tolower(c);
+                        for (char& c : errLower) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
                         if (errLower.find("offline") != std::string::npos ||
                             errLower.find("connection refused") != std::string::npos ||
                             errLower.find("host not found") != std::string::npos ||
@@ -769,7 +790,8 @@ void TuiController::WireCallbacks() {
                     if (m_trackService && !tracks.empty()) {
                         plMap = m_trackService->GetTrackPlaylistMap(tracks);
                     }
-                    m_screen.Post([this, tracks, error, plMap]() {
+                    m_screen.Post([this, tracks, error, plMap, gen]() {
+                        if (gen != m_searchGen.load(std::memory_order_relaxed)) return;
                         m_searchScreen->SetTrackPlaylistMap(plMap);
                         m_searchScreen->SetSearchResults(tracks, error);
                     });

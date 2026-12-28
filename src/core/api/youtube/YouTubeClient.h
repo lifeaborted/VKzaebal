@@ -54,5 +54,7 @@ private:
     std::unique_ptr<YouTubeExtractor> m_extractor;
 
     QString m_continuationToken;
+    std::string m_lastSearchQuery;
+    QString m_lastSearchContinuation;
     int m_totalFetched = 0;
 };

@@ -497,7 +497,6 @@ void ConsoleController::OnUiTick() {
 
     m_renderer->Render();
 
-    QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
     int fps = m_renderer->GetFramerate();
 
     if (fps < 1) fps = 1;

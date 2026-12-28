@@ -21,6 +21,9 @@ ConsoleRenderer::~ConsoleRenderer() = default;
 
 void ConsoleRenderer::SetVisualizerEnabled(bool enabled) {
     m_showVisualizer = enabled;
+    if (m_ultimateRenderer) {
+        m_ultimateRenderer->SetVisualizerEnabled(enabled);
+    }
 }
 
 void ConsoleRenderer::Render() {

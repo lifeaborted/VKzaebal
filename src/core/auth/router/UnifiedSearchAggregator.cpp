@@ -45,7 +45,8 @@ void UnifiedSearchAggregator::Search(const std::string& source, const std::strin
                 continue;
             }
 
-            prov->SearchAudio(query, count, offset, [resultsPerSource, remaining, callback, srcIdx, numSources](const std::vector<Track>& res, const std::string&) {
+            int perSourceOffset = offset / static_cast<int>(numSources);
+            prov->SearchAudio(query, count, perSourceOffset, [resultsPerSource, remaining, callback, srcIdx, numSources](const std::vector<Track>& res, const std::string&) {
                 if (!res.empty()) {
                     (*resultsPerSource)[srcIdx] = res;
                 }

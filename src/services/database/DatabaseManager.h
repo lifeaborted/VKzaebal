@@ -34,7 +34,7 @@ public:
 
     // --- Треки и очередь (Фасадные методы для обратной совместимости) ---
     void SaveTracks(const std::vector<Track>& tracks, bool isLibrary = true, int startPosition = 0, bool updatePosition = false);
-    void SetTrackIsLibrary(const std::string& trackId, bool isLibrary);
+    void SetTrackIsLibrary(const std::string& trackId, bool isLibrary, const std::string& source = "");
     void SaveQueue(const std::vector<Track>& currentQueue, const std::string& source, bool isShuffle);
     std::vector<std::string> LoadQueueIds(const std::string& source, bool isShuffle) const;
 
@@ -59,7 +59,7 @@ public:
     std::vector<Track> LoadPlaylistTracksByName(const std::string& name, int& outId);
 
     // Обновление локального кэша текста
-    void UpdateTrackLyrics(const std::string& trackId, const std::string& lyrics);
+    void UpdateTrackLyrics(const std::string& trackId, const std::string& lyrics, const std::string& source = "");
 
     // --- Сессии воспроизведения источников ---
     void SaveSourceSession(const std::string& source, const std::string& trackId, int trackIndex, double positionSeconds);

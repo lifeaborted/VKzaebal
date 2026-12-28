@@ -368,6 +368,7 @@ bool WebViewCookieReader::ClearServiceCache(const std::string& service) {
             QString connName = QString("webview_cookie_cleaner_%1_%2").arg(i).arg(QDateTime::currentMSecsSinceEpoch());
             {
                 QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", connName);
+                db.setConnectOptions("QSQLITE_BUSY_TIMEOUT=3000");
                 db.setDatabaseName(dbPath);
                 if (db.open()) {
                     QSqlQuery q(db);
@@ -421,7 +422,7 @@ bool WebViewCookieReader::ClearServiceCache(const std::string& service) {
         QDir(baseDir + "/Default/Cache").removeRecursively();
         QDir(baseDir + "/Default/Code Cache").removeRecursively();
 
-        if (svc == "all" || svc == "sc" || svc == "soundcloud") {
+        if (svc == "all") {
             QDir(baseDir + "/Default/Local Storage").removeRecursively();
             QDir(baseDir + "/Default/Session Storage").removeRecursively();
             QDir(baseDir + "/Default/Service Worker").removeRecursively();

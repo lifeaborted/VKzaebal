@@ -431,10 +431,20 @@ QString YouTubeClient::generateSapisidHash(const QString& cookies, const QString
 void YouTubeClient::SearchAudio(const std::string& query, int count, int offset,
                                 std::function<void(const std::vector<Track>& tracks, const std::string& error)> callback) {
     Q_UNUSED(count);
-    Q_UNUSED(offset);
     if (query.empty()) {
         if (callback) callback({}, "");
         return;
+    }
+
+    bool useContinuation = (offset > 0 && query == m_lastSearchQuery);
+    if (useContinuation) {
+        if (m_lastSearchContinuation.isEmpty()) {
+            if (callback) callback({}, "");
+            return;
+        }
+    } else {
+        m_lastSearchQuery = query;
+        m_lastSearchContinuation.clear();
     }
 
     QUrl url("https://music.youtube.com/youtubei/v1/search?prettyPrint=false");
@@ -470,14 +480,21 @@ void YouTubeClient::SearchAudio(const std::string& query, int count, int offset,
 
     QJsonObject requestObj;
     requestObj["context"] = contextObj;
-    requestObj["query"] = QString::fromStdString(query);
-    // params фильтра по музыкальным композициям в YouTube Music
-    requestObj["params"] = "Eg-KAQwIARAAGAAgACgAMABqChAEEAMQCRAFEAo%3D";
+    if (useContinuation) {
+        requestObj["continuation"] = m_lastSearchContinuation;
+    } else {
+        requestObj["query"] = QString::fromStdString(query);
+        // params фильтра по музыкальным композициям в YouTube Music
+        requestObj["params"] = "Eg-KAQwIARAAGAAgACgAMABqChAEEAMQCRAFEAo%3D";
+    }
 
     QByteArray payload = QJsonDocument(requestObj).toJson(QJsonDocument::Compact);
 
-    SendJsonRequest(request, [this, callback](const QJsonDocument& json) {
+    SendJsonRequest(request, [this, query, callback](const QJsonDocument& json) {
         QJsonObject root = json.object();
+        if (query == m_lastSearchQuery) {
+            m_lastSearchContinuation = extractContinuationToken(root);
+        }
         std::vector<Track> tracks = parseTracksFromBrowseResponse(root);
         if (callback) callback(tracks, "");
     }, [callback](const std::string& err) {

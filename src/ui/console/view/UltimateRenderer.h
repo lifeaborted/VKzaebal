@@ -20,6 +20,7 @@ public:
 
     int GetFramerate() const { return m_fps; }
     void RequestFullRedraw() { m_needsFullRedraw = true; }
+    void SetVisualizerEnabled(bool enabled) { m_showVisualizer = enabled; m_needsFullRedraw = true; }
     void SetStatusMessage(const std::string& msg);
     void SetOverlay(const std::string& msg);
 
@@ -41,6 +42,7 @@ private:
 
     bool m_drawBorders = true;
     bool m_needsFullRedraw = false;
+    bool m_showVisualizer = true;
 
     std::string m_colorCode = "gradient";
     std::vector<RGB> m_gradientColors;

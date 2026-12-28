@@ -29,6 +29,7 @@ public:
     static QString GetLyricsFilePath(const std::string& artist, const std::string& title, bool isNewFile = false);
 
     static QString GetUltimateConfigPath();
+    static QString GetTuiThemeConfigPath();
     static void InvalidateConfigCache();
 
 private:

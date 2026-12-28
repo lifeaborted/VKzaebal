@@ -650,19 +650,18 @@ void AndroidPlayerBridge::UpdateCurrentTrack(const Track& track) {
         maybeRefillWaveQueue();
     }
 
-    // Мгновенная установка индекса играющего трека
-    int currentIdx = m_core.GetPlaylist().GetCurrentAbsoluteIndex();
-    if (currentIdx >= 0 && currentIdx < static_cast<int>(m_trackModel.rowCount())) {
-        m_trackModel.SetPlayingIndex(currentIdx);
-    } else {
+    // Мгновенная установка индекса играющего трека строго по id + source
+    int matchedIdx = -1;
+    if (!track.id.empty()) {
         const auto& tracks = m_trackModel.GetTracks();
         for (size_t i = 0; i < tracks.size(); ++i) {
-            if (!track.id.empty() && tracks[i].id == track.id) {
-                m_trackModel.SetPlayingIndex(static_cast<int>(i));
+            if (tracks[i].id == track.id && (track.source.empty() || tracks[i].source == track.source)) {
+                matchedIdx = static_cast<int>(i);
                 break;
             }
         }
     }
+    m_trackModel.SetPlayingIndex(matchedIdx);
 }
 
 void AndroidPlayerBridge::SetStatus(const QString& msg) {
@@ -805,6 +804,7 @@ void AndroidPlayerBridge::search(const QString& query) {
     if (q.isEmpty()) return;
 
     m_isViewingFavorites = false;
+    ++m_currentSearchGen;
     addSearchHistory(q);
 
     m_isSearching = true;
@@ -1041,7 +1041,7 @@ void AndroidPlayerBridge::playTrackAtIndex(int index) {
 
     // Синхронизация очереди воспроизведения с текущим отображаемым списком треков
     auto queueTracks = m_core.GetPlaylist().GetAllTracks();
-    bool needsSync = (queueTracks.size() != currentTracks.size());
+    bool needsSync = (queueTracks.size() != currentTracks.size()) || (m_modelOrderRevision != m_syncedQueueRevision);
     if (!needsSync && index < static_cast<int>(queueTracks.size())) {
         if (queueTracks[index].id != track.id) {
             needsSync = true;
@@ -1050,6 +1050,7 @@ void AndroidPlayerBridge::playTrackAtIndex(int index) {
     if (needsSync) {
         m_core.GetPlaylist().SetIsLibraryQueue(m_isViewingFavorites);
         m_core.GetPlaylist().SetTracks(currentTracks);
+        m_syncedQueueRevision = m_modelOrderRevision;
     }
 
     m_trackModel.SetPlayingIndex(index);
@@ -2650,6 +2651,7 @@ void AndroidPlayerBridge::applyPreset(const QString& presetName) {
 // -----------------------------------------------------------------------------
 void AndroidPlayerBridge::sortTracks(const QString& mode) {
     m_trackModel.Sort(mode);
+    m_modelOrderRevision++;
     QString label = "По дате добавления";
     if (mode == "date-desc") label = "По дате (новые)";
     else if (mode == "date-asc") label = "По дате (старые)";
@@ -2661,10 +2663,12 @@ void AndroidPlayerBridge::sortTracks(const QString& mode) {
 void AndroidPlayerBridge::shuffleTracks() {
     m_isViewingFavorites = false;
     m_trackModel.Shuffle();
+    m_modelOrderRevision++;
     const auto& shuffled = m_trackModel.GetTracks();
     if (!shuffled.empty()) {
         m_core.GetPlaylist().SetIsLibraryQueue(false);
         m_core.GetPlaylist().SetTracks(shuffled);
+        m_syncedQueueRevision = m_modelOrderRevision;
         m_core.GetPlaylist().SetShuffle(false);
         playTrackAtIndex(0);
     }
@@ -2675,6 +2679,9 @@ void AndroidPlayerBridge::openFavoritesForSource(const QString& source) {
     QString norm = source.trimmed();
     if (norm.isEmpty()) norm = "All";
 
+    ++m_currentSearchGen;
+    m_canLoadMore = false;
+    emit canLoadMoreChanged(false);
     m_isViewingFavorites = true;
     std::string key = norm.toStdString();
     std::vector<Track> tracks;
@@ -3222,6 +3229,9 @@ void AndroidPlayerBridge::openRecommendedMix(int mixIndex) {
         return;
     }
 
+    const int gen = ++m_currentSearchGen;
+    m_canLoadMore = false;
+    emit canLoadMoreChanged(false);
     m_isViewingFavorites = false;
     m_isSearching = true;
     emit isSearchingChanged(true);
@@ -3230,9 +3240,9 @@ void AndroidPlayerBridge::openRecommendedMix(int mixIndex) {
 
     QPointer<AndroidPlayerBridge> safeThis(this);
     m_core.GetRouter().FetchMixTracks(mix,
-        [safeThis, mix](const std::vector<Track>& tracks, const std::string& err) {
-            QMetaObject::invokeMethod(safeThis, [safeThis, mix, tracks, err]() {
-                if (!safeThis) return;
+        [safeThis, mix, gen](const std::vector<Track>& tracks, const std::string& err) {
+            QMetaObject::invokeMethod(safeThis, [safeThis, mix, tracks, err, gen]() {
+                if (!safeThis || safeThis->m_currentSearchGen != gen) return;
                 safeThis->m_isSearching = false;
                 emit safeThis->isSearchingChanged(false);
                 if (!tracks.empty()) {
@@ -3423,6 +3433,9 @@ void AndroidPlayerBridge::openAlbum(const QString& albumTitle, const QString& ar
     QString q = (artist.trimmed().isEmpty() ? albumTitle : artist + " " + albumTitle).trimmed();
     if (q.isEmpty()) return;
 
+    const int gen = ++m_currentSearchGen;
+    m_canLoadMore = false;
+    emit canLoadMoreChanged(false);
     m_isViewingFavorites = false;
 
     QString src = source.trimmed();
@@ -3434,9 +3447,9 @@ void AndroidPlayerBridge::openAlbum(const QString& albumTitle, const QString& ar
 
     QPointer<AndroidPlayerBridge> safeThis(this);
     m_core.GetRouter().Search(src.toStdString(), q.toStdString(), 50, 0,
-        [safeThis, albumTitle, artist, src, q](const std::vector<Track>& tracks, const std::string& error) {
-            QMetaObject::invokeMethod(safeThis, [safeThis, tracks, error, albumTitle, artist, src, q]() {
-                if (!safeThis) return;
+        [safeThis, albumTitle, artist, src, q, gen](const std::vector<Track>& tracks, const std::string& error) {
+            QMetaObject::invokeMethod(safeThis, [safeThis, tracks, error, albumTitle, artist, src, q, gen]() {
+                if (!safeThis || safeThis->m_currentSearchGen != gen) return;
 
                 if (!tracks.empty()) {
                     safeThis->m_isSearching = false;
@@ -3448,9 +3461,9 @@ void AndroidPlayerBridge::openAlbum(const QString& albumTitle, const QString& ar
                 } else if (!artist.trimmed().isEmpty()) {
                     // Вторая попытка: поиск только по исполнителю, если точное совпадение не дало результатов
                     safeThis->m_core.GetRouter().Search(src.toStdString(), artist.trimmed().toStdString(), 30, 0,
-                        [safeThis, albumTitle, artist, src](const std::vector<Track>& fallbackTracks, const std::string& /*err*/) {
-                            QMetaObject::invokeMethod(safeThis, [safeThis, fallbackTracks, albumTitle, artist, src]() {
-                                if (!safeThis) return;
+                        [safeThis, albumTitle, artist, src, gen](const std::vector<Track>& fallbackTracks, const std::string& /*err*/) {
+                            QMetaObject::invokeMethod(safeThis, [safeThis, fallbackTracks, albumTitle, artist, src, gen]() {
+                                if (!safeThis || safeThis->m_currentSearchGen != gen) return;
                                 safeThis->m_isSearching = false;
                                 emit safeThis->isSearchingChanged(false);
                                 if (!fallbackTracks.empty()) {

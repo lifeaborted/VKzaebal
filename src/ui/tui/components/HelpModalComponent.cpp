@@ -83,7 +83,7 @@ std::vector<SystemPathInfo> HelpModalComponent::GetSystemPaths() {
     return {
         {"База данных (SQLite):", PathManager::GetDbPath().toStdString()},
         {"Файл настроек:", PathManager::GetConfigPath().toStdString()},
-        {"Настройки TUI (ftxui.cfg):", PathManager::GetUltimateConfigPath().toStdString()},
+        {"Настройки TUI (ftxui.cfg):", PathManager::GetTuiThemeConfigPath().toStdString()},
         {"Папка загрузок музыки:", PathManager::GetDownloadsDir().toStdString()},
         {"Кэш обложек треков:", (PathManager::GetCacheDir() + "/covers/").toStdString()},
         {"Папка текстов песен:", PathManager::GetLyricsDir().toStdString()},

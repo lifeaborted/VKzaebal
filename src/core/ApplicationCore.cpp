@@ -361,7 +361,7 @@ void ApplicationCore::HandleLogout(const std::string& service) {
     };
 
     std::string lowerSvc = service;
-    for (char& c : lowerSvc) c = std::tolower(c);
+    for (char& c : lowerSvc) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 
     std::string canonicalSvc = "";
     if (lowerSvc == "vk") canonicalSvc = "VK";

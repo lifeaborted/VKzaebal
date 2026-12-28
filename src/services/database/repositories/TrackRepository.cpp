@@ -55,13 +55,18 @@ void TrackRepository::SaveTracks(const std::vector<Track>& tracks, bool isLibrar
     db.commit();
 }
 
-void TrackRepository::SetTrackIsLibrary(const std::string& trackId, bool isLibrary) {
+void TrackRepository::SetTrackIsLibrary(const std::string& trackId, bool isLibrary, const std::string& source) {
     if (trackId.empty()) return;
     QSqlDatabase db = m_db.isOpen() ? m_db : QSqlDatabase::database();
     if (!db.isValid() || !db.isOpen()) return;
 
     QSqlQuery query(db);
-    query.prepare("UPDATE Tracks SET is_library = :isLib WHERE external_id = :id");
+    if (!source.empty()) {
+        query.prepare("UPDATE Tracks SET is_library = :isLib WHERE external_id = :id AND source = :source");
+        query.bindValue(":source", QString::fromStdString(source));
+    } else {
+        query.prepare("UPDATE Tracks SET is_library = :isLib WHERE external_id = :id");
+    }
     query.bindValue(":isLib", isLibrary ? 1 : 0);
     query.bindValue(":id", QString::fromStdString(trackId));
     if (!query.exec()) {
@@ -156,12 +161,17 @@ std::vector<Track> TrackRepository::LoadTracks(const std::string& source, const 
     return tracks;
 }
 
-void TrackRepository::UpdateTrackLyrics(const std::string& trackId, const std::string& lyrics) {
+void TrackRepository::UpdateTrackLyrics(const std::string& trackId, const std::string& lyrics, const std::string& source) {
     QSqlDatabase db = m_db.isOpen() ? m_db : QSqlDatabase::database();
     if (!db.isValid() || !db.isOpen()) return;
 
     QSqlQuery query(db);
-    query.prepare("UPDATE Tracks SET lyrics = :lyrics WHERE external_id = :id");
+    if (!source.empty()) {
+        query.prepare("UPDATE Tracks SET lyrics = :lyrics WHERE external_id = :id AND source = :source");
+        query.bindValue(":source", QString::fromStdString(source));
+    } else {
+        query.prepare("UPDATE Tracks SET lyrics = :lyrics WHERE external_id = :id");
+    }
     query.bindValue(":lyrics", QString::fromStdString(lyrics));
     query.bindValue(":id", QString::fromStdString(trackId));
     if (!query.exec()) {

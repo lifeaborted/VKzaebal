@@ -202,36 +202,13 @@ void TuiThemeConfig::Initialize() {
     if (!m_configPath.isEmpty()) {
         m_watcher->addPath(m_configPath);
     }
-    // Also watch root project directory config if different from current
-    QString rootConfig = "C:/others/Codes/audio player/ftxui.cfg";
-    if (QFile::exists(rootConfig) && rootConfig != m_configPath) {
-        m_watcher->addPath(rootConfig);
-    }
     connect(m_watcher, &QFileSystemWatcher::fileChanged, this, &TuiThemeConfig::OnConfigFileChanged);
 }
 
 void TuiThemeConfig::EnsureConfigFileExists() {
-    QString rootPath = "C:/others/Codes/audio player/ftxui.cfg";
-    QString localPath = QDir::currentPath() + "/ftxui.cfg";
-    QString appDirPath = QCoreApplication::applicationDirPath() + "/ftxui.cfg";
-    QString appDataPath = PathManager::GetAppDataDir() + "/ftxui.cfg";
-
-    if (QFile::exists(localPath)) {
-        m_configPath = localPath;
-    } else if (QFile::exists(rootPath)) {
-        m_configPath = rootPath;
-    } else if (QFile::exists(appDirPath)) {
-        m_configPath = appDirPath;
-    } else if (QFile::exists(appDataPath)) {
-        m_configPath = appDataPath;
-    } else {
-        m_configPath = localPath;
+    m_configPath = PathManager::GetTuiThemeConfigPath();
+    if (!QFile::exists(m_configPath)) {
         CreateDefaultConfigFile(m_configPath);
-    }
-
-    // Ensure root project path also exists so user can edit from project root easily
-    if (!QFile::exists(rootPath) && m_configPath != rootPath) {
-        CreateDefaultConfigFile(rootPath);
     }
 }
 
@@ -438,17 +415,12 @@ ftxui::Color TuiThemeConfig::GetServiceColor(const std::string& source) const {
 }
 
 void TuiThemeConfig::OnConfigFileChanged(const QString& path) {
-    // If root config changed and local config exists, keep them updated
-    QString rootConfig = "C:/others/Codes/audio player/ftxui.cfg";
     QString targetPath = path;
 
-    QTimer::singleShot(50, this, [this, targetPath, rootConfig]() {
+    QTimer::singleShot(50, this, [this, targetPath]() {
         if (m_watcher) {
             if (!m_watcher->files().contains(m_configPath) && QFile::exists(m_configPath)) {
                 m_watcher->addPath(m_configPath);
-            }
-            if (!m_watcher->files().contains(rootConfig) && QFile::exists(rootConfig)) {
-                m_watcher->addPath(rootConfig);
             }
         }
         ParseConfigFile(targetPath);
@@ -553,17 +525,14 @@ std::string TuiThemeConfig::GetRawValue(const std::string& section, const std::s
 
 void TuiThemeConfig::SetRawValue(const std::string& section, const std::string& key, const std::string& value) {
     std::string s = section;
-    for (char& c : s) c = std::tolower(c);
+    for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     std::string k = key;
-    for (char& c : k) c = std::tolower(c);
+    for (char& c : k) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 
     m_rawValues[s][k] = value;
 
-    QString rootConfig = "C:/others/Codes/audio player/ftxui.cfg";
-    for (const QString& path : {m_configPath, rootConfig}) {
-        if (!path.isEmpty() && QFile::exists(path)) {
-            SaveCfgValue(path, section, key, value);
-        }
+    if (!m_configPath.isEmpty() && QFile::exists(m_configPath)) {
+        SaveCfgValue(m_configPath, section, key, value);
     }
     Reload();
     if (OnConfigChanged) {

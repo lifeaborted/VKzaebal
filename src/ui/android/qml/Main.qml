@@ -3748,6 +3748,9 @@ ApplicationWindow {
                             } else {
                                 player.searchSource = modelData.id
                                 window.showToast("Поиск: " + modelData.name)
+                                if (searchTextInput.text.trim() !== "") {
+                                    player.search(searchTextInput.text.trim())
+                                }
                             }
                             sourceDropdownMenu.close()
                         }

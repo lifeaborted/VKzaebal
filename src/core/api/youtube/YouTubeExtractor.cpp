@@ -82,8 +82,12 @@ void YouTubeExtractor::fetchBaseJs(const QString& videoId, std::function<void(co
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
 
     QNetworkReply* reply = m_manager->get(req);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, callback]() {
+    m_currentReply = reply;
+    const uint64_t expectedGen = m_currentExtractionGen;
+    connect(reply, &QNetworkReply::finished, this, [this, reply, callback, expectedGen]() {
         reply->deleteLater();
+        if (m_currentReply == reply) m_currentReply = nullptr;
+        if (expectedGen != m_currentExtractionGen) return;
         if (reply->error() != QNetworkReply::NoError) {
             Logger::Log(LogLevel::WARNING, "YouTubeExtractor: Failed to fetch embed page: " + reply->errorString().toStdString());
             callback(m_cachedBaseJs, m_cachedVisitorData);
@@ -125,8 +129,11 @@ void YouTubeExtractor::fetchBaseJs(const QString& videoId, std::function<void(co
         jsReq.setAttribute(QNetworkRequest::CacheLoadControlAttribute, QNetworkRequest::PreferCache);
 
         QNetworkReply* jsReply = m_manager->get(jsReq);
-        connect(jsReply, &QNetworkReply::finished, this, [this, jsReply, callback]() {
+        m_currentReply = jsReply;
+        connect(jsReply, &QNetworkReply::finished, this, [this, jsReply, callback, expectedGen]() {
             jsReply->deleteLater();
+            if (m_currentReply == jsReply) m_currentReply = nullptr;
+            if (expectedGen != m_currentExtractionGen) return;
             if (jsReply->error() == QNetworkReply::NoError) {
                 m_cachedBaseJs = QString::fromUtf8(jsReply->readAll());
                 Logger::Log(LogLevel::INFO, "YouTubeExtractor: Successfully cached base.js (" + std::to_string(m_cachedBaseJs.size()) + " bytes)");
@@ -186,9 +193,13 @@ void YouTubeExtractor::sendVisionOsRequest(const QString& videoId, const QString
 
     QByteArray payload = QJsonDocument(requestObj).toJson(QJsonDocument::Compact);
     QNetworkReply* reply = m_manager->post(request, payload);
+    m_currentReply = reply;
+    const uint64_t expectedGen = m_currentExtractionGen;
 
-    connect(reply, &QNetworkReply::finished, this, [this, reply, videoId, baseJs, callback]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, videoId, baseJs, callback, expectedGen]() {
         reply->deleteLater();
+        if (m_currentReply == reply) m_currentReply = nullptr;
+        if (expectedGen != m_currentExtractionGen) return;
         if (reply->error() != QNetworkReply::NoError) {
             Logger::Log(LogLevel::WARNING, "YouTubeExtractor: VisionOS API Network Error: " + reply->errorString().toStdString());
             callback("", true);
@@ -260,9 +271,13 @@ void YouTubeExtractor::sendWebRequest(const QString& videoId, const QString& poT
 
     QByteArray payload = QJsonDocument(requestObj).toJson(QJsonDocument::Compact);
     QNetworkReply* reply = m_manager->post(request, payload);
+    m_currentReply = reply;
+    const uint64_t expectedGen = m_currentExtractionGen;
 
-    connect(reply, &QNetworkReply::finished, this, [this, reply, videoId, baseJs, callback]() {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, videoId, baseJs, callback, expectedGen]() {
         reply->deleteLater();
+        if (m_currentReply == reply) m_currentReply = nullptr;
+        if (expectedGen != m_currentExtractionGen) return;
         if (reply->error() != QNetworkReply::NoError) {
             QString err = "YouTubeExtractor: Web Player API Network Error: " + reply->errorString();
             Logger::Log(LogLevel::ERROR, err.toStdString());
@@ -272,7 +287,7 @@ void YouTubeExtractor::sendWebRequest(const QString& videoId, const QString& poT
         }
 
         QByteArray responseData = reply->readAll();
-        Logger::Log(LogLevel::INFO, "YouTubeExtractor: Web server response (" + std::to_string(responseData.size()) + " bytes):\n" + responseData.toStdString());
+        Logger::Log(LogLevel::INFO, "YouTubeExtractor: Web server response (" + std::to_string(responseData.size()) + " bytes)");
 
         QJsonParseError jsonErr;
         QJsonDocument jsonDoc = QJsonDocument::fromJson(responseData, &jsonErr);
@@ -325,9 +340,13 @@ bool YouTubeExtractor::parsePlayerResponse(const QJsonObject& root, const QStrin
         QNetworkRequest req((QUrl(hlsUrl)));
         req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
         QNetworkReply* hlsReply = m_manager->get(req);
+        m_currentReply = hlsReply;
+        const uint64_t expectedGen = m_currentExtractionGen;
 
-        connect(hlsReply, &QNetworkReply::finished, this, [this, hlsReply, videoId, root, baseJs, callback]() {
+        connect(hlsReply, &QNetworkReply::finished, this, [this, hlsReply, videoId, root, baseJs, callback, expectedGen]() {
             hlsReply->deleteLater();
+            if (m_currentReply == hlsReply) m_currentReply = nullptr;
+            if (expectedGen != m_currentExtractionGen) return;
             if (hlsReply->error() == QNetworkReply::NoError) {
                 QString manifest = QString::fromUtf8(hlsReply->readAll());
                 QString audioUrl = extractAudioUrlFromMasterManifest(manifest);
@@ -807,9 +826,26 @@ QString YouTubeExtractor::transformNToken(const QString& rawN, const QString& ba
 
     int bodyStart = defMatch.capturedEnd(0) - 1;
     int open = 0, bodyEnd = -1;
+    QChar inQuote = QChar();
+    bool escaped = false;
     for (int i = bodyStart; i < baseJs.length(); ++i) {
-        if (baseJs[i] == '{') open++;
-        else if (baseJs[i] == '}') {
+        QChar ch = baseJs[i];
+        if (!inQuote.isNull()) {
+            if (escaped) {
+                escaped = false;
+            } else if (ch == '\\') {
+                escaped = true;
+            } else if (ch == inQuote) {
+                inQuote = QChar();
+            }
+            continue;
+        }
+        if (ch == '\'' || ch == '"') {
+            inQuote = ch;
+            continue;
+        }
+        if (ch == '{') open++;
+        else if (ch == '}') {
             open--;
             if (open == 0) {
                 bodyEnd = i;
