@@ -126,6 +126,7 @@ void NetworkStreamer::StopDownload() {
     m_bytesToSkip = 0;
     m_readyChunks.clear();
     m_chunksInFlight = 0;
+    m_consecutiveChunkErrors = 0;
     m_currentChunkData.clear();
     m_currentChunkData.squeeze();
     m_aesKey.clear();
@@ -150,6 +151,7 @@ void NetworkStreamer::AbortInFlightChunks() {
     m_bytesToSkip = 0;
     m_readyChunks.clear();
     m_chunksInFlight = 0;
+    m_consecutiveChunkErrors = 0;
     m_currentChunkData.clear();
     m_currentChunkData.squeeze();
     if (m_reply) {
@@ -322,6 +324,14 @@ void NetworkStreamer::DownloadKey(const QUrl& keyUrl) {
         }
         if (m_reply && m_reply->error() == QNetworkReply::NoError) {
             m_aesKey = m_reply->readAll();
+            if (m_aesKey.isEmpty()) {
+                Logger::Log(LogLevel::ERROR, "Downloaded AES key is empty.");
+                m_loadedKeyUrl = QUrl();
+                m_reply->deleteLater();
+                m_reply = nullptr;
+                emit DownloadError("Downloaded AES key is empty");
+                return;
+            }
             Logger::Log(LogLevel::INFO, "AES key downloaded successfully.");
 
             m_reply->deleteLater();
@@ -329,11 +339,15 @@ void NetworkStreamer::DownloadKey(const QUrl& keyUrl) {
 
             StartChunkDownload();
         } else {
-            Logger::Log(LogLevel::ERROR, "Failed to download AES key.");
+            std::string errStr = m_reply ? m_reply->errorString().toStdString() : "Unknown error";
+            Logger::Log(LogLevel::ERROR, "Failed to download AES key: " + errStr);
+            m_loadedKeyUrl = QUrl();
+            m_aesKey.clear();
             if (m_reply) {
                 m_reply->deleteLater();
                 m_reply = nullptr;
             }
+            emit DownloadError("Failed to download AES key: " + errStr);
         }
     });
 }
@@ -456,6 +470,12 @@ void NetworkStreamer::OnChunkFinished() {
         if (m_streamType == StreamType::DirectHttp) {
             emit DownloadFinished();
         } else {
+            m_consecutiveChunkErrors++;
+            DeliverChunk(m_currentChunk.emitSequence, QByteArray(), m_streamGeneration.load(std::memory_order_relaxed), false);
+            if (m_consecutiveChunkErrors >= 3) {
+                emit DownloadError("HLS stream failed after 3 consecutive chunk errors: " + reply->errorString().toStdString());
+                return;
+            }
             if (!IsPaused() && !m_chunkQueue.isEmpty()) {
                 DownloadNextChunk();
             } else if (m_chunkQueue.isEmpty() && m_readyChunks.empty() && m_chunksInFlight == 0) {
@@ -464,6 +484,7 @@ void NetworkStreamer::OnChunkFinished() {
         }
         return;
     }
+    m_consecutiveChunkErrors = 0;
 
     QByteArray newData = reply->readAll();
     if (m_streamType == StreamType::DirectHttp) {
@@ -740,7 +761,9 @@ void NetworkStreamer::OnErrorOccurred(QNetworkReply::NetworkError code) {
     if (m_reply) {
         std::string err = m_reply->errorString().toStdString();
         Logger::Log(LogLevel::ERROR, "Network error (" + std::to_string(code) + "): " + err);
-        emit DownloadError(err);
+        if (m_streamType == StreamType::DirectHttp || m_streamType == StreamType::Unknown) {
+            emit DownloadError(err);
+        }
     }
 }
 

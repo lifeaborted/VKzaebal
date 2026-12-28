@@ -43,7 +43,7 @@ if(NOT TARGET Qt6::WebEngineQuick)
 endif()
 
 # Ищем базовые модули Qt
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Network Sql Qml Quick QuickControls2 Concurrent Svg)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Sql Qml Quick QuickControls2 Concurrent Svg)
 find_package(Qt6 OPTIONAL_COMPONENTS WebView)
 
 # Указываем путь к исходникам и заголовкам
@@ -340,7 +340,6 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
         Qt6::Core
         Qt6::Gui
         Qt6::Network
-        Qt6::Widgets
         Qt6::Sql
         Qt6::Qml
         Qt6::Quick
@@ -427,56 +426,56 @@ endif()
 qt_finalize_target(${PROJECT_NAME})
 
 # ==============================================================================
-# Qt CMake Deployment API (Desktop Windows)
+# Qt CMake Deployment API (Desktop)
 # ==============================================================================
-if(WIN32)
-    if(NOT DEFINED CMAKE_INSTALL_BINDIR)
+if(NOT ANDROID)
+    if(WIN32 AND NOT DEFINED CMAKE_INSTALL_BINDIR)
         set(CMAKE_INSTALL_BINDIR ".")
     endif()
     include(GNUInstallDirs)
 
     install(TARGETS ${PROJECT_NAME}
             BUNDLE DESTINATION .
-            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+            RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
     )
 
-    qt_generate_deploy_app_script(
-            TARGET ${PROJECT_NAME}
-            OUTPUT_SCRIPT deploy_script
-            NO_TRANSLATIONS
-            NO_COMPILER_RUNTIME
-            NO_UNSUPPORTED_PLATFORM_ERROR
-    )
-    install(SCRIPT ${deploy_script})
-endif()
+    if(WIN32)
+        qt_generate_deploy_app_script(
+                TARGET ${PROJECT_NAME}
+                OUTPUT_SCRIPT deploy_script
+                NO_TRANSLATIONS
+                NO_COMPILER_RUNTIME
+                NO_UNSUPPORTED_PLATFORM_ERROR
+        )
+        install(SCRIPT ${deploy_script})
 
-if(WIN32)
-    # fdk-aac DLL
-    if(TARGET fdk-aac)
-        get_target_property(fdkaac_type fdk-aac TYPE)
-        if(fdkaac_type STREQUAL "SHARED_LIBRARY")
-            install(FILES $<TARGET_FILE:fdk-aac> DESTINATION ${CMAKE_INSTALL_BINDIR})
+        # fdk-aac DLL
+        if(TARGET fdk-aac)
+            get_target_property(fdkaac_type fdk-aac TYPE)
+            if(fdkaac_type STREQUAL "SHARED_LIBRARY")
+                install(FILES $<TARGET_FILE:fdk-aac> DESTINATION "${CMAKE_INSTALL_BINDIR}")
+            endif()
+        endif()
+
+        # qt6keychain DLL (если собран динамически)
+        if(TARGET qt6keychain)
+            get_target_property(qt6keychain_type qt6keychain TYPE)
+            if(qt6keychain_type STREQUAL "SHARED_LIBRARY")
+                install(FILES $<TARGET_FILE:qt6keychain> DESTINATION "${CMAKE_INSTALL_BINDIR}")
+            endif()
+        endif()
+
+        # Shazam FFI DLL
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/shazam_ffi/target/release/shazam_ffi.dll")
+            install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/shazam_ffi/target/release/shazam_ffi.dll" DESTINATION "${CMAKE_INSTALL_BINDIR}")
         endif()
     endif()
 
-    # qt6keychain DLL (если собран динамически)
-    if(TARGET qt6keychain)
-        get_target_property(qt6keychain_type qt6keychain TYPE)
-        if(qt6keychain_type STREQUAL "SHARED_LIBRARY")
-            install(FILES $<TARGET_FILE:qt6keychain> DESTINATION ${CMAKE_INSTALL_BINDIR})
-        endif()
+    # Установка конфигурационных файлов и ресурсов
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/ftxui.cfg" DESTINATION "${CMAKE_INSTALL_BINDIR}" OPTIONAL)
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/config.ini" DESTINATION "${CMAKE_INSTALL_BINDIR}" OPTIONAL)
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/.env" DESTINATION "${CMAKE_INSTALL_BINDIR}" OPTIONAL)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/covers")
+        install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/covers" DESTINATION "${CMAKE_INSTALL_BINDIR}")
     endif()
-
-    # Shazam FFI DLL
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/shazam_ffi/target/release/shazam_ffi.dll")
-        install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/shazam_ffi/target/release/shazam_ffi.dll" DESTINATION ${CMAKE_INSTALL_BINDIR})
-    endif()
-endif()
-
-# Установка конфигурационных файлов и ресурсов
-install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/ftxui.cfg" DESTINATION ${CMAKE_INSTALL_BINDIR} OPTIONAL)
-install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/config.ini" DESTINATION ${CMAKE_INSTALL_BINDIR} OPTIONAL)
-install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/.env" DESTINATION ${CMAKE_INSTALL_BINDIR} OPTIONAL)
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/covers")
-    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/covers" DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()

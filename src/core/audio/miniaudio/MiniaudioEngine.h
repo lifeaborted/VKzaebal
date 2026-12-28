@@ -145,6 +145,9 @@ private:
     std::unique_ptr<ma_decoder, DecoderDeleter> m_fadeOutDecoder;
     std::vector<int16_t> m_fadeOutPcm;
     size_t m_fadeOutPcmReadPos = 0;
+    std::atomic<bool> m_fadeOutCleanupPending{false};
+    std::atomic<uint32_t> m_underflowCount{0};
+    uint32_t m_loggedUnderflowCount{0};
     // -----------------------------------------
 
     void DecodeAacPayload(const uint8_t* payload, size_t payloadSize);

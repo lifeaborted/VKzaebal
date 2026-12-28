@@ -1,4 +1,5 @@
 #include "DialogService.h"
+#include "utils/logger/Logger.h"
 
 #include <QString>
 
@@ -9,8 +10,6 @@
 #pragma comment(lib, "comdlg32.lib")
 #pragma comment(lib, "ole32.lib")
 #include <vector>
-#else
-#include <QFileDialog>
 #endif
 
 std::string DialogService::OpenAudioFileDialog() {
@@ -32,8 +31,8 @@ std::string DialogService::OpenAudioFileDialog() {
     }
     return "";
 #else
-    QString file = QFileDialog::getOpenFileName(nullptr, "Open Audio File", "", "Audio Files (*.mp3 *.wav *.aac *.flac *.ogg *.m4a);;All Files (*.*)");
-    return file.toStdString();
+    Logger::Log(LogLevel::INFO, "DialogService: File open dialog is unavailable under QGuiApplication on this platform.");
+    return "";
 #endif
 }
 
@@ -67,7 +66,8 @@ std::string DialogService::ChooseFolderDialog(const std::string& title) {
     }
     return result;
 #else
-    QString dir = QFileDialog::getExistingDirectory(nullptr, QString::fromStdString(title.empty() ? "Выберите папку для сохранения аудио" : title));
-    return dir.toStdString();
+    Q_UNUSED(title);
+    Logger::Log(LogLevel::INFO, "DialogService: Folder picker dialog is unavailable under QGuiApplication on this platform.");
+    return "";
 #endif
 }

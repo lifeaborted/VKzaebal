@@ -104,6 +104,7 @@ private:
     uint64_t m_nextEmitSequence = 0;
     std::map<uint64_t, QByteArray> m_readyChunks;
     int m_chunksInFlight = 0;
+    int m_consecutiveChunkErrors = 0;
 
     // --- TIME-BASED BUFFER WINDOW THROTTLING ---
     double m_downloadedPositionSec = 0.0;

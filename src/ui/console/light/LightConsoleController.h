@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/IUiController.h"
+#include <QPointer>
 #include <memory>
 #include <string>
 #include <vector>
@@ -49,7 +50,7 @@ public:
     void OnFinishedFetching() override;
 
 private:
-    void InputLoop();
+    static void InputLoop(std::shared_ptr<std::atomic<bool>> alive, QPointer<LightConsoleController> safeThis);
     void ProcessCommand(const std::string& cmd);
     void PrintPrompt();
     void PrintHelp();
@@ -65,5 +66,6 @@ private:
 
     std::atomic<bool> m_isRunning{false};
     std::atomic<bool> m_isWaitingAuth{false};
+    std::shared_ptr<std::atomic<bool>> m_inputAlive;
     std::thread m_inputThread;
 };

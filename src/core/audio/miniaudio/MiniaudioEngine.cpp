@@ -279,8 +279,9 @@ void MiniaudioEngine::DataCallback(ma_device* pDevice, void* pOutput, const void
             return;
         }
 
-        if (frameCount * 2 > engine->m_mainBuffer.size()) {
-            frameCount = engine->m_mainBuffer.size() / 2;
+        const size_t maxElements = std::min(engine->m_mainBuffer.size(), engine->m_mixBuffer.size());
+        if (frameCount * 2 > maxElements) {
+            frameCount = static_cast<ma_uint32>(maxElements / 2);
         }
 
         std::memset(engine->m_mainBuffer.data(), 0, frameCount * 2 * sizeof(int16_t));
@@ -316,7 +317,8 @@ void MiniaudioEngine::DataCallback(ma_device* pDevice, void* pOutput, const void
                 ma_decoder_read_pcm_frames(engine->m_fadeOutDecoder.get(), engine->m_fadeOutBuffer.data(), frameCount, &read);
                 fadeOutFramesRead = read;
                 if (read == 0) {
-                    engine->StopFadeOut();
+                    engine->m_isCrossfading = false;
+                    engine->m_fadeOutCleanupPending.store(true, std::memory_order_release);
                 }
             } else {
                 size_t elementsAvail = engine->m_fadeOutPcm.size() - engine->m_fadeOutPcmReadPos;
@@ -328,13 +330,10 @@ void MiniaudioEngine::DataCallback(ma_device* pDevice, void* pOutput, const void
                     engine->m_fadeOutPcmReadPos += elementsToRead;
                     fadeOutFramesRead = elementsToRead / 2;
                 } else {
-                    engine->StopFadeOut();
+                    engine->m_isCrossfading = false;
+                    engine->m_fadeOutCleanupPending.store(true, std::memory_order_release);
                 }
             }
-        }
-
-        if (engine->m_mixBuffer.size() < frameCount * 2) {
-            engine->m_mixBuffer.resize(frameCount * 2, 0.0f);
         }
 
         for (ma_uint32 i = 0; i < frameCount; ++i) {
@@ -350,7 +349,8 @@ void MiniaudioEngine::DataCallback(ma_device* pDevice, void* pOutput, const void
                         fadeOutVol = std::cos(angle);
                         engine->m_crossfadeFramesRemaining--;
                     } else {
-                        engine->StopFadeOut();
+                        engine->m_isCrossfading = false;
+                        engine->m_fadeOutCleanupPending.store(true, std::memory_order_release);
                     }
                 } else {
                     // New track is prebuffering: fade out residue gently to 0 instead of blasting at 100% volume
@@ -361,7 +361,8 @@ void MiniaudioEngine::DataCallback(ma_device* pDevice, void* pOutput, const void
                         engine->m_crossfadeFramesRemaining--;
                     } else {
                         fadeOutVol = 0.0f;
-                        engine->StopFadeOut();
+                        engine->m_isCrossfading = false;
+                        engine->m_fadeOutCleanupPending.store(true, std::memory_order_release);
                     }
                     mainVol = 0.0f;
                 }
@@ -492,15 +493,7 @@ void MiniaudioEngine::DataCallback(ma_device* pDevice, void* pOutput, const void
         // --- ДЕТЕКТОР EOF ---
         bool isEof = false;
         if (framesRead == 0 && frameCount > 0 && !engine->m_isPrebuffering.load(std::memory_order_relaxed)) {
-            static int s_underflowLogCount = 0;
-            if (++s_underflowLogCount <= 5) {
-                Logger::Log(LogLevel::WARNING, "audioCallback: underflow! currentSec=" + std::to_string(currentSec) +
-                            " totalSec=" + std::to_string(totalSec) +
-                            " isNetFin=" + std::to_string(engine->m_isNetworkFinished) +
-                            " isDrained=" + std::to_string(engine->m_isDecodeDrained.load(std::memory_order_relaxed)) +
-                            " pcmAvailRead=" + std::to_string(engine->m_pcmBuffer.GetAvailableRead()) +
-                            " netBufSize=" + std::to_string(engine->GetNetworkBufferSize()));
-            }
+            engine->m_underflowCount.fetch_add(1, std::memory_order_relaxed);
             if (engine->m_decoder) {
                 isEof = true;
             } else if (engine->m_isDecodeDrained.load(std::memory_order_acquire) &&
@@ -1091,23 +1084,41 @@ void MiniaudioEngine::InitiateCrossfade() {
         m_crossfadeFramesTotal = targetFrames;
         m_crossfadeFramesRemaining = targetFrames;
         m_isCrossfading = (targetFrames > 0);
-        Logger::Log(LogLevel::INFO, "Miniaudio: InitiateCrossfade started (fadeOutFrames=" +
-                    std::to_string(m_fadeOutIsLocal ? 0 : (m_fadeOutPcm.size() / 2)) +
-                    ", targetFrames=" + std::to_string(targetFrames) + ")");
     } else {
         m_isCrossfading = false;
-        Logger::Log(LogLevel::WARNING, "Miniaudio: InitiateCrossfade skipped (no audio frames to fade out)");
     }
 }
 
 void MiniaudioEngine::StopFadeOut() {
     m_fadeOutDecoder.reset();
     m_fadeOutPcm.clear();
-    m_fadeOutPcm.shrink_to_fit();
+    m_fadeOutPcmReadPos = 0;
     m_isCrossfading = false;
 }
 
 void MiniaudioEngine::PollEvents() {
+    if (m_fadeOutCleanupPending.exchange(false, std::memory_order_acq_rel)) {
+        std::unique_ptr<ma_decoder, DecoderDeleter> oldFadeOutDecoder;
+        {
+            std::lock_guard<std::mutex> lock(m_audioMutex);
+            if (!m_isCrossfading) {
+                oldFadeOutDecoder = std::move(m_fadeOutDecoder);
+                m_fadeOutPcm.clear();
+                m_fadeOutPcmReadPos = 0;
+            }
+        }
+    }
+
+    uint32_t uCount = m_underflowCount.load(std::memory_order_relaxed);
+    if (uCount > m_loggedUnderflowCount && m_loggedUnderflowCount < 5) {
+        m_loggedUnderflowCount = uCount;
+        Logger::Log(LogLevel::WARNING, "MiniaudioEngine: Audio underflow detected (count=" +
+                    std::to_string(uCount) +
+                    ", isNetFin=" + std::to_string(m_isNetworkFinished.load(std::memory_order_relaxed)) +
+                    ", isDrained=" + std::to_string(m_isDecodeDrained.load(std::memory_order_relaxed)) +
+                    ", pcmAvailRead=" + std::to_string(m_pcmBuffer.GetAvailableRead()) +
+                    ", netBufSize=" + std::to_string(GetNetworkBufferSize()) + ")");
+    }
     if (m_nearEndSignaled.exchange(false, std::memory_order_acq_rel)) {
         if (OnTrackNearEnd) {
             OnTrackNearEnd();

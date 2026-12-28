@@ -19,13 +19,6 @@
 #endif
 
 static LONG WINAPI CrashHandler(EXCEPTION_POINTERS* pException) {
-    char buf[256];
-    snprintf(buf, sizeof(buf), "[CRASH] Unhandled Exception: Code=0x%08lX, Addr=0x%p",
-             pException->ExceptionRecord->ExceptionCode,
-             pException->ExceptionRecord->ExceptionAddress);
-    Logger::Log(LogLevel::ERROR, buf);
-    Logger::Close();
-
     HANDLE hFile = CreateFileA("crash.dmp", GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (hFile != INVALID_HANDLE_VALUE) {
         MINIDUMP_EXCEPTION_INFORMATION mei;

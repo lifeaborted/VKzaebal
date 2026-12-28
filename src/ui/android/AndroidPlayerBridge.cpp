@@ -47,7 +47,6 @@
 #include <QSettings>
 #include <QUrl>
 #include <QPointer>
-#include <QFileDialog>
 #include <QImage>
 
 #if defined(Q_OS_ANDROID)
@@ -126,7 +125,9 @@ AndroidPlayerBridge::AndroidPlayerBridge(ApplicationCore& core, TrackListModel& 
     });
 
     // Hook up real-time in-app logging
-    Logger::SetLogCallback([this](LogLevel level, const std::string& message) {
+    QPointer<AndroidPlayerBridge> safeLogThis(this);
+    Logger::SetLogCallback([safeLogThis](LogLevel level, const std::string& message) {
+        if (!safeLogThis) return;
         QString levelStr;
         switch (level) {
             case LogLevel::DEBUG:   levelStr = "DEBUG"; break;
@@ -137,8 +138,8 @@ AndroidPlayerBridge::AndroidPlayerBridge(ApplicationCore& core, TrackListModel& 
         QString timeStr = QTime::currentTime().toString("hh:mm:ss");
         QString line = QString("[%1] [%2] %3").arg(timeStr, levelStr, QString::fromStdString(message));
 
-        QMetaObject::invokeMethod(this, [this, line]() {
-            addLogLine(line);
+        QMetaObject::invokeMethod(safeLogThis, [safeLogThis, line]() {
+            if (safeLogThis) safeLogThis->addLogLine(line);
         }, Qt::QueuedConnection);
     });
 
@@ -264,6 +265,7 @@ AndroidPlayerBridge::AndroidPlayerBridge(ApplicationCore& core, TrackListModel& 
 
 
 AndroidPlayerBridge::~AndroidPlayerBridge() {
+    Logger::SetLogCallback(nullptr);
 #if defined(Q_OS_ANDROID)
     s_mediaNotifGeneration.fetch_add(1, std::memory_order_release);
     {
@@ -285,7 +287,6 @@ AndroidPlayerBridge::~AndroidPlayerBridge() {
         }
     } catch (...) {}
 #endif
-    Logger::SetLogCallback(nullptr);
 }
 
 void AndroidPlayerBridge::addLogLine(const QString& line) {

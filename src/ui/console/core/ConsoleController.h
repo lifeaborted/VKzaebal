@@ -85,6 +85,9 @@ private:
     QTimer* m_uiTimer;
     std::shared_ptr<std::atomic<bool>> m_inputAlive;
     std::thread m_inputThread;
+#ifndef _WIN32
+    int m_wakePipe[2] = {-1, -1};
+#endif
 
     Track m_pendingTrackToAdd;
     std::vector<PlaylistInfo> m_cachedPlaylists;

@@ -34,6 +34,9 @@ PlaybackController::PlaybackController(IAudioEngine& audio, PlaylistManager& pla
 
     connect(&m_streamer, &NetworkStreamer::DataReceived, this, [this](const QByteArray& data) {
         m_streamErrorCount = 0;
+        if (!data.isEmpty()) {
+            m_hasReceivedAudioData = true;
+        }
         if (!m_currentStreamTruncatedOrSeeked) {
             if (m_currentStreamBuffer.size() + data.size() <= 6 * 1024 * 1024) {
                 m_currentStreamBuffer.append(data);
@@ -65,7 +68,7 @@ PlaybackController::PlaybackController(IAudioEngine& audio, PlaylistManager& pla
             ? m_providerResolver(m_currentPlayingTrack.source)
             : m_currentProvider;
 
-        if (m_streamErrorCount <= 1 && !m_currentPlayingTrack.artist.empty() && provider) {
+        if (m_streamErrorCount <= 1 && !m_hasReceivedAudioData && !m_currentPlayingTrack.artist.empty() && provider) {
             std::string query = m_currentPlayingTrack.artist + " " + m_currentPlayingTrack.title;
             Logger::Log(LogLevel::INFO, "PlaybackController: Stream failed with HTTP error, attempting fallback search: " + query);
             QPointer<PlaybackController> safeThis(this);
@@ -141,6 +144,7 @@ void PlaybackController::ClearState() {
     m_currentStreamBuffer.clear();
     m_currentStreamComplete = false;
     m_currentStreamTruncatedOrSeeked = false;
+    m_hasReceivedAudioData = false;
 }
 
 void PlaybackController::CancelPlaybackAndRetries() {
@@ -405,6 +409,7 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
     m_currentStreamBuffer.clear();
     m_currentStreamComplete = false;
     m_currentStreamTruncatedOrSeeked = false;
+    m_hasReceivedAudioData = false;
 
     // 1. Локальный трек (скачан на диск) - играть немедленно без дебаунса
     if (isDownloaded) {

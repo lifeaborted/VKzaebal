@@ -84,6 +84,7 @@ private:
     Track m_currentStreamTrack;
     bool m_currentStreamComplete = false;
     bool m_currentStreamTruncatedOrSeeked = false;
+    bool m_hasReceivedAudioData = false;
 
     bool m_startPaused = false;
 

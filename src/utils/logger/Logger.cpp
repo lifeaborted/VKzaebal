@@ -129,10 +129,8 @@ void Logger::SetConsoleOutputEnabled(bool enabled) {
 }
 
 void Logger::Close() {
-    {
-        std::lock_guard<std::mutex> lock(s_mutex);
-        s_callback = nullptr;
-    }
+    std::lock_guard<std::mutex> lock(s_mutex);
+    s_callback = nullptr;
     if (logFile.is_open()) {
         logFile.close();
     }

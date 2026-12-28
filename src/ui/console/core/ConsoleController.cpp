@@ -2,6 +2,9 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#else
+#include <poll.h>
+#include <unistd.h>
 #endif
 
 #include "ConsoleController.h"
@@ -170,6 +173,13 @@ void ConsoleController::Start() {
     m_inputAlive = std::make_shared<std::atomic<bool>>(true);
     m_uiTimer->start(16); // Запуск визуализатора
 
+#ifndef _WIN32
+    if (pipe(m_wakePipe) != 0) {
+        m_wakePipe[0] = -1;
+        m_wakePipe[1] = -1;
+    }
+#endif
+
     // Запускаем фоновый поток только для чтения клавиатуры!
     auto isAlive = m_inputAlive;
     m_inputThread = std::thread([this, isAlive]() {
@@ -214,12 +224,23 @@ void ConsoleController::Stop() {
         DWORD written = 0;
         WriteConsoleInputW(hStdin, ir, 2, &written);
     }
+#else
+    if (m_wakePipe[1] != -1) {
+        char byte = 1;
+        ssize_t written = write(m_wakePipe[1], &byte, 1);
+        (void)written;
+    }
 #endif
 
     // Гарантированно дожидаемся завершения потока
     if (m_inputThread.joinable()) {
         m_inputThread.join();
     }
+
+#ifndef _WIN32
+    if (m_wakePipe[0] != -1) { close(m_wakePipe[0]); m_wakePipe[0] = -1; }
+    if (m_wakePipe[1] != -1) { close(m_wakePipe[1]); m_wakePipe[1] = -1; }
+#endif
 }
 
 void ConsoleController::SetCurrentProvider(IAudioProvider* provider) {
@@ -244,8 +265,33 @@ void ConsoleController::SetWaitingAuth(bool waiting) {
 void ConsoleController::InputLoop(std::shared_ptr<std::atomic<bool>> isAlive) {
     std::string rawInput;
     while (isAlive && isAlive->load() && m_isRunning) {
+#ifndef _WIN32
+        if (m_wakePipe[0] != -1) {
+            struct pollfd fds[2];
+            fds[0].fd = STDIN_FILENO;
+            fds[0].events = POLLIN;
+            fds[0].revents = 0;
+            fds[1].fd = m_wakePipe[0];
+            fds[1].events = POLLIN;
+            fds[1].revents = 0;
+            int ret = poll(fds, 2, -1);
+            if (ret < 0) {
+                if (errno == EINTR) continue;
+                break;
+            }
+            if ((fds[1].revents & POLLIN) || !isAlive->load() || !m_isRunning) {
+                break;
+            }
+            if ((fds[0].revents & (POLLERR | POLLHUP | POLLNVAL)) && !(fds[0].revents & POLLIN)) {
+                break;
+            }
+        }
+#endif
         // БЛОКИРУЮЩИЙ ВЫЗОВ (Теперь он не мешает графике, так как живет в своем потоке)
         if (!std::getline(std::cin, rawInput)) {
+#ifndef _WIN32
+            if (std::cin.eof()) break;
+#endif
             std::cin.clear();
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
             continue;

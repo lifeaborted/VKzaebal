@@ -38,6 +38,7 @@ LightConsoleController::~LightConsoleController() {
 void LightConsoleController::Start() {
     if (m_isRunning) return;
     m_isRunning = true;
+    m_inputAlive = std::make_shared<std::atomic<bool>>(true);
 
     std::cout << "\n======================================================\n";
     std::cout << "  VK Audio Player — Минимальный консольный режим (CLI-Light)\n";
@@ -45,12 +46,15 @@ void LightConsoleController::Start() {
     std::cout << "======================================================\n\n";
     std::cout.flush();
 
-    m_inputThread = std::thread(&LightConsoleController::InputLoop, this);
+    m_inputThread = std::thread(&LightConsoleController::InputLoop, m_inputAlive, QPointer<LightConsoleController>(this));
 }
 
 void LightConsoleController::Stop() {
     if (!m_isRunning) return;
     m_isRunning = false;
+    if (m_inputAlive) {
+        m_inputAlive->store(false);
+    }
 
     if (m_inputThread.joinable()) {
         m_inputThread.detach();
@@ -166,12 +170,16 @@ void LightConsoleController::PrintQueue() {
     std::cout << "--------------------------------------------\n";
 }
 
-void LightConsoleController::InputLoop() {
+void LightConsoleController::InputLoop(std::shared_ptr<std::atomic<bool>> alive, QPointer<LightConsoleController> safeThis) {
     std::string line;
-    PrintPrompt();
+    std::cout << "cli-light> ";
+    std::cout.flush();
 
-    while (m_isRunning) {
+    while (alive && alive->load()) {
         if (!std::getline(std::cin, line)) {
+            break;
+        }
+        if (!alive || !alive->load()) {
             break;
         }
 
@@ -180,14 +188,18 @@ void LightConsoleController::InputLoop() {
         while (!line.empty() && (line.back() == ' ' || line.back() == '\t' || line.back() == '\r')) line.pop_back();
 
         if (line.empty()) {
-            PrintPrompt();
+            std::cout << "cli-light> ";
+            std::cout.flush();
             continue;
         }
 
-        QMetaObject::invokeMethod(this, [this, line]() {
-            ProcessCommand(line);
-            PrintPrompt();
-        }, Qt::QueuedConnection);
+        if (QCoreApplication* app = QCoreApplication::instance()) {
+            QMetaObject::invokeMethod(app, [safeThis, line]() {
+                if (!safeThis || !safeThis->m_isRunning) return;
+                safeThis->ProcessCommand(line);
+                safeThis->PrintPrompt();
+            }, Qt::QueuedConnection);
+        }
     }
 }
 
