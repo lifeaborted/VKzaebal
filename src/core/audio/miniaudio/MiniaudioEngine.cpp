@@ -4,10 +4,15 @@
 #include "utils/path/PathManager.h"
 
 #include <QFile>
+#include <QDateTime>
+#include <QDir>
 #include <QString>
 #include <QStringList>
 #include <algorithm>
 #include <chrono>
+#include <cstring>
+#include <iomanip>
+#include <sstream>
 #include <QSettings>
 #include <complex>
 #include <cmath>
@@ -70,7 +75,10 @@ MiniaudioEngine::~MiniaudioEngine() {
         ma_device_uninit(&m_device);
         m_isDeviceInitialized = false;
     }
-    StopFadeOut();
+    {
+        std::unique_ptr<ma_decoder, DecoderDeleter> deferredFadeOutDecoder;
+        StopFadeOut(deferredFadeOutDecoder);
+    }
     m_decoder.reset();
     CleanupResampler();
     if (m_aacDecoder) {
@@ -109,61 +117,71 @@ void MiniaudioEngine::SetPositionSeconds(double pos) {
     bool isLocalFile = false;
     {
         // Единый порядок блокировок: m_decoderMutex -> m_networkMutex -> m_audioMutex
+        std::unique_ptr<ma_decoder, DecoderDeleter> deferredFadeOutDecoder;
+        bool needNetworkReset = false;
         std::lock_guard<std::mutex> decLock(m_decoderMutex);
         std::lock_guard<std::mutex> netLock(m_networkMutex);
-        std::lock_guard<std::mutex> lock(m_audioMutex);
-        if (m_decoder) {
-            isLocalFile = true;
-            ma_uint64 targetFrame = static_cast<ma_uint64>(pos * static_cast<double>(SAMPLE_RATE));
+        {
+            std::lock_guard<std::mutex> lock(m_audioMutex);
+            if (m_decoder) {
+                isLocalFile = true;
+                ma_uint64 targetFrame = static_cast<ma_uint64>(pos * static_cast<double>(SAMPLE_RATE));
 
-            ma_uint64 seekFrame = (targetFrame > SAMPLE_RATE) ? (targetFrame - SAMPLE_RATE) : 0;
-            ma_decoder_seek_to_pcm_frame(m_decoder.get(), seekFrame);
+                ma_uint64 seekFrame = (targetFrame > SAMPLE_RATE) ? (targetFrame - SAMPLE_RATE) : 0;
+                ma_decoder_seek_to_pcm_frame(m_decoder.get(), seekFrame);
 
-            ma_uint64 framesToRead = targetFrame - seekFrame;
-            if (framesToRead > 0) {
-                std::vector<int16_t> dumpBuf(framesToRead * 2);
-                ma_uint64 framesReadTotal = 0;
+                ma_uint64 framesToRead = targetFrame - seekFrame;
+                if (framesToRead > 0) {
+                    std::vector<int16_t> dumpBuf(framesToRead * 2);
+                    ma_uint64 framesReadTotal = 0;
 
-                while (framesReadTotal < framesToRead) {
-                    ma_uint64 toRead = framesToRead - framesReadTotal;
-                    ma_uint64 read = 0;
-                    ma_result result = ma_decoder_read_pcm_frames(m_decoder.get(),
-                                                                  dumpBuf.data() + (framesReadTotal * 2),
-                                                                  toRead, &read);
-                    if (result != MA_SUCCESS || read == 0) {
-                        break;
+                    while (framesReadTotal < framesToRead) {
+                        ma_uint64 toRead = framesToRead - framesReadTotal;
+                        ma_uint64 read = 0;
+                        ma_result result = ma_decoder_read_pcm_frames(m_decoder.get(),
+                                                                      dumpBuf.data() + (framesReadTotal * 2),
+                                                                      toRead, &read);
+                        if (result != MA_SUCCESS || read == 0) {
+                            break;
+                        }
+                        framesReadTotal += read;
                     }
-                    framesReadTotal += read;
+                    m_playbackFrameCount = seekFrame + framesReadTotal;
+                } else {
+                    m_playbackFrameCount = targetFrame;
                 }
-                m_playbackFrameCount = seekFrame + framesReadTotal;
+
+                m_nearEndTriggered = false;
+                m_finishedTriggered = false;
+                m_nearEndSignaled.store(false, std::memory_order_release);
+                m_finishedSignaled.store(false, std::memory_order_release);
+                StopFadeOut(deferredFadeOutDecoder);
+                double crossfadeSec = m_crossfadeDurationMs.load(std::memory_order_relaxed) / 1000.0;
+                m_seekedNearEnd.store(pos >= static_cast<double>(dur) - crossfadeSec - 1.5, std::memory_order_release);
+                std::memset(m_mainBuffer.data(), 0, m_mainBuffer.size() * sizeof(int16_t));
             } else {
-                m_playbackFrameCount = targetFrame;
+                needNetworkReset = true;
+                m_isNetworkFinished = false;
+                m_isDecodeDrained.store(false, std::memory_order_release);
+                m_isPrebuffering.store(true, std::memory_order_release);
+                m_networkDiscardFrames = 0;
+                m_playbackFrameCount = static_cast<ma_uint64>(pos * static_cast<double>(SAMPLE_RATE));
+                m_nearEndTriggered = false;
+                m_finishedTriggered = false;
+                m_nearEndSignaled.store(false, std::memory_order_release);
+                m_finishedSignaled.store(false, std::memory_order_release);
+                StopFadeOut(deferredFadeOutDecoder);
+                double crossfadeSec = m_crossfadeDurationMs.load(std::memory_order_relaxed) / 1000.0;
+                m_seekedNearEnd.store(pos >= static_cast<double>(dur) - crossfadeSec - 1.5, std::memory_order_release);
+                std::memset(m_mainBuffer.data(), 0, m_mainBuffer.size() * sizeof(int16_t));
+                m_pcmBuffer.Clear();
             }
+        } // m_audioMutex unlocked
 
-            m_nearEndTriggered = false;
-            m_finishedTriggered = false;
-            m_nearEndSignaled.store(false, std::memory_order_release);
-            m_finishedSignaled.store(false, std::memory_order_release);
-            StopFadeOut();
-            double crossfadeSec = m_crossfadeDurationMs.load(std::memory_order_relaxed) / 1000.0;
-            m_seekedNearEnd.store(pos >= static_cast<double>(dur) - crossfadeSec - 1.5, std::memory_order_release);
-            std::memset(m_mainBuffer.data(), 0, m_mainBuffer.size() * sizeof(int16_t));
+        deferredFadeOutDecoder.reset();
+        if (isLocalFile) {
             Logger::Log(LogLevel::INFO, "Miniaudio: Exact seeked to " + std::to_string(m_playbackFrameCount.load() / static_cast<double>(SAMPLE_RATE)) + "s");
-        } else {
-            m_isNetworkFinished = false;
-            m_isDecodeDrained.store(false, std::memory_order_release);
-            m_isPrebuffering.store(true, std::memory_order_release);
-            m_networkDiscardFrames = 0;
-            m_playbackFrameCount = static_cast<ma_uint64>(pos * static_cast<double>(SAMPLE_RATE));
-            m_nearEndTriggered = false;
-            m_finishedTriggered = false;
-            m_nearEndSignaled.store(false, std::memory_order_release);
-            m_finishedSignaled.store(false, std::memory_order_release);
-            StopFadeOut();
-            double crossfadeSec = m_crossfadeDurationMs.load(std::memory_order_relaxed) / 1000.0;
-            m_seekedNearEnd.store(pos >= static_cast<double>(dur) - crossfadeSec - 1.5, std::memory_order_release);
-            std::memset(m_mainBuffer.data(), 0, m_mainBuffer.size() * sizeof(int16_t));
-
+        } else if (needNetworkReset) {
             m_aacBuffer.clear();
             m_mp3Buffer.clear();
             m_mp3ReadOffset = 0;
@@ -178,7 +196,6 @@ void MiniaudioEngine::SetPositionSeconds(double pos) {
             }
             mp3dec_init(&m_mp3Decoder);
             CleanupResampler();
-            m_pcmBuffer.Clear();
         }
     }
 
@@ -237,6 +254,17 @@ bool MiniaudioEngine::Init() {
     m_isNormalizationEnabled.store(settings.value("Audio/LoudnessNormalizationEnabled", false).toBool(), std::memory_order_relaxed);
 
     m_pcmBuffer.Init(SAMPLE_RATE * 2 * sizeof(int16_t) * 12);
+    m_fadeOutPcm.reserve(SAMPLE_RATE * 2 * 12);
+#ifdef VKAP_CROSSFADE_DIAG
+    m_diagCaptureRing.assign(DIAG_CAPTURE_RING_SAMPLES, 0);
+    m_diagCaptureTotalSamples.store(0, std::memory_order_relaxed);
+    m_diagCaptureState.store(0, std::memory_order_relaxed);
+    m_diagCaptureFreezeTarget.store(0, std::memory_order_relaxed);
+    DiagResetTransitionCounters();
+    Logger::Log(LogLevel::INFO, "[XFADE_DIAG] Instrumentation enabled (captureRingSec=" +
+                std::to_string(DIAG_CAPTURE_SECONDS) + ", postTriggerSec=" +
+                std::to_string(DIAG_CAPTURE_POST_SECONDS) + ")");
+#endif
     ma_device_config deviceConfig = ma_device_config_init(ma_device_type_playback);
     deviceConfig.playback.format    = ma_format_s16;
     deviceConfig.playback.channels  = 2;
@@ -276,8 +304,23 @@ void MiniaudioEngine::DataCallback(ma_device* pDevice, void* pOutput, const void
 
         if (!lock.owns_lock()) {
             std::memset(pOutput, 0, frameCount * 2 * sizeof(int16_t));
+#ifdef VKAP_CROSSFADE_DIAG
+            engine->m_lockMissCount.fetch_add(1, std::memory_order_relaxed);
+            engine->m_lockMissFrames.fetch_add(frameCount, std::memory_order_relaxed);
+            uint32_t consec = engine->m_consecutiveLockMisses.fetch_add(1, std::memory_order_relaxed) + 1;
+            uint32_t prevMax = engine->m_maxConsecutiveLockMisses.load(std::memory_order_relaxed);
+            while (consec > prevMax &&
+                   !engine->m_maxConsecutiveLockMisses.compare_exchange_weak(
+                       prevMax, consec, std::memory_order_relaxed, std::memory_order_relaxed)) {
+            }
+            engine->DiagRecordOutputLockFree(static_cast<const int16_t*>(pOutput), frameCount);
+#endif
             return;
         }
+#ifdef VKAP_CROSSFADE_DIAG
+        engine->m_consecutiveLockMisses.store(0, std::memory_order_relaxed);
+        const bool diagWasCrossfading = engine->m_isCrossfading;
+#endif
 
         const size_t maxElements = std::min(engine->m_mainBuffer.size(), engine->m_mixBuffer.size());
         if (frameCount * 2 > maxElements) {
@@ -295,8 +338,9 @@ void MiniaudioEngine::DataCallback(ma_device* pDevice, void* pOutput, const void
             framesRead = read;
         } else {
             if (engine->m_isPrebuffering.load(std::memory_order_acquire)) {
-                // Пребуферизация: ждем пока наберется хотя бы 0.5 сек (88200 байт) или поток завершится
-                if (engine->m_pcmBuffer.GetAvailableRead() >= 88200 || engine->m_isNetworkFinished) {
+                // Пребуферизация: 0.125 сек во время кроссфейда (старый трек уже играет), иначе 0.5 сек
+                const size_t prebufThreshold = engine->m_isCrossfading ? 22050 : 88200;
+                if (engine->m_pcmBuffer.GetAvailableRead() >= prebufThreshold || engine->m_isNetworkFinished) {
                     engine->m_isPrebuffering.store(false, std::memory_order_release);
                 }
             }
@@ -317,7 +361,14 @@ void MiniaudioEngine::DataCallback(ma_device* pDevice, void* pOutput, const void
                 ma_decoder_read_pcm_frames(engine->m_fadeOutDecoder.get(), engine->m_fadeOutBuffer.data(), frameCount, &read);
                 fadeOutFramesRead = read;
                 if (read == 0) {
+#ifdef VKAP_CROSSFADE_DIAG
+                    if (engine->m_crossfadeFramesRemaining > 0) {
+                        engine->m_xfadeOutUnderrunFrames.fetch_add(
+                            engine->m_crossfadeFramesRemaining, std::memory_order_relaxed);
+                    }
+#endif
                     engine->m_isCrossfading = false;
+                    engine->m_crossfadeBlendStarted = false;
                     engine->m_fadeOutCleanupPending.store(true, std::memory_order_release);
                 }
             } else {
@@ -330,47 +381,136 @@ void MiniaudioEngine::DataCallback(ma_device* pDevice, void* pOutput, const void
                     engine->m_fadeOutPcmReadPos += elementsToRead;
                     fadeOutFramesRead = elementsToRead / 2;
                 } else {
+#ifdef VKAP_CROSSFADE_DIAG
+                    if (engine->m_crossfadeFramesRemaining > 0) {
+                        engine->m_xfadeOutUnderrunFrames.fetch_add(
+                            engine->m_crossfadeFramesRemaining, std::memory_order_relaxed);
+                    }
+#endif
                     engine->m_isCrossfading = false;
+                    engine->m_crossfadeBlendStarted = false;
                     engine->m_fadeOutCleanupPending.store(true, std::memory_order_release);
                 }
             }
+#ifdef VKAP_CROSSFADE_DIAG
+            if (engine->m_isCrossfading && fadeOutFramesRead < frameCount &&
+                engine->m_crossfadeFramesRemaining > fadeOutFramesRead) {
+                const ma_uint32 needed = std::min<ma_uint32>(engine->m_crossfadeFramesRemaining, frameCount);
+                engine->m_xfadeOutUnderrunFrames.fetch_add(needed - fadeOutFramesRead, std::memory_order_relaxed);
+            }
+#endif
         }
+
+        // --- ВЫРАВНИВАНИЕ ГРОМКОСТИ (вычисляется строго по сырому m_mainBuffer до микширования) ---
+        const bool normEnabled = engine->m_isNormalizationEnabled.load(std::memory_order_acquire);
+        float mainNormGain = 1.0f;
+        float fadeOutNormGain = 1.0f;
+        if (normEnabled) {
+            if (framesRead > 0) {
+                const ma_uint32 mainSamples = framesRead * 2;
+                float sumSq = 0.0f;
+                for (ma_uint32 i = 0; i < mainSamples; ++i) {
+                    float s = static_cast<float>(engine->m_mainBuffer[i]) / 32768.0f;
+                    sumSq += s * s;
+                }
+
+                engine->m_totalTrackSumSq += sumSq;
+                engine->m_totalTrackSamples += mainSamples;
+
+                if (!engine->m_gainLocked.load(std::memory_order_acquire)) {
+                    engine->m_initialSumSq += sumSq;
+                    engine->m_initialSamples += mainSamples;
+                    engine->m_analyzedFramesCount += framesRead;
+
+                    if (engine->m_analyzedFramesCount >= static_cast<uint32_t>(SAMPLE_RATE * 2.5)) {
+                        float measuredRms = std::sqrt(engine->m_initialSumSq / static_cast<double>(engine->m_initialSamples));
+                        constexpr float targetRms = 0.28f; // ~ -11 LUFS
+
+                        if (measuredRms > 0.02f) {
+                            float targetGain = std::clamp(targetRms / measuredRms, 0.80f, 1.08f);
+                            engine->m_currentTrackGain.store(targetGain, std::memory_order_release);
+                        } else {
+                            engine->m_currentTrackGain.store(1.0f, std::memory_order_release);
+                        }
+                        engine->m_gainLocked.store(true, std::memory_order_release);
+                    }
+                }
+
+                float target = engine->m_currentTrackGain.load(std::memory_order_relaxed);
+                constexpr float alphaSettle = 0.05f;
+                engine->m_normGain += alphaSettle * (target - engine->m_normGain);
+            }
+            mainNormGain = engine->m_normGain;
+            fadeOutNormGain = engine->m_fadeOutNormGain;
+        } else {
+            engine->m_normGain = 1.0f;
+        }
+
+        const size_t remainingVecFrames = (!engine->m_fadeOutIsLocal && engine->m_fadeOutPcm.size() > engine->m_fadeOutPcmReadPos)
+            ? (engine->m_fadeOutPcm.size() - engine->m_fadeOutPcmReadPos) / 2
+            : 0;
+        const size_t effectiveSafetyTail = (!engine->m_fadeOutIsLocal)
+            ? std::min<size_t>(SAMPLE_RATE / 2, engine->m_fadeOutPcm.size() / 2)
+            : 0;
 
         for (ma_uint32 i = 0; i < frameCount; ++i) {
             float mainVol = 1.0f;
             float fadeOutVol = 0.0f;
 
             if (engine->m_isCrossfading) {
-                if (framesRead > 0 && engine->m_crossfadeFramesTotal > 0) {
-                    if (engine->m_crossfadeFramesRemaining > 0) {
-                        float progress = 1.0f - (static_cast<float>(engine->m_crossfadeFramesRemaining) / engine->m_crossfadeFramesTotal);
-                        float angle = progress * 1.57079632679f;
-                        mainVol = std::sin(angle);
-                        fadeOutVol = std::cos(angle);
-                        engine->m_crossfadeFramesRemaining--;
-                    } else {
-                        engine->m_isCrossfading = false;
-                        engine->m_fadeOutCleanupPending.store(true, std::memory_order_release);
+                const size_t remainingInChunk = (fadeOutFramesRead > i) ? (fadeOutFramesRead - i) : 0;
+                const size_t tailRemain = remainingInChunk + remainingVecFrames;
+
+                if (framesRead > 0 && !engine->m_crossfadeBlendStarted) {
+                    engine->m_crossfadeBlendStarted = true;
+                    if (!engine->m_fadeOutIsLocal && tailRemain > 0 && tailRemain < engine->m_crossfadeFramesTotal) {
+                        engine->m_crossfadeFramesTotal = static_cast<ma_uint32>(tailRemain);
+                        engine->m_crossfadeFramesRemaining = engine->m_crossfadeFramesTotal;
                     }
+                }
+
+                if (!engine->m_crossfadeBlendStarted) {
+                    // Phase A: новый трек еще пребуферизуется — держим старый ровно на 1.0 (с защитным фейдом у самого хвоста)
+                    mainVol = 0.0f;
+                    fadeOutVol = 1.0f;
+                    if (!engine->m_fadeOutIsLocal && effectiveSafetyTail > 0 && tailRemain <= effectiveSafetyTail) {
+                        fadeOutVol = std::sin(1.57079632679f * static_cast<float>(tailRemain) / static_cast<float>(effectiveSafetyTail));
+                    }
+                    engine->m_fadeOutStartScale = fadeOutVol;
+#ifdef VKAP_CROSSFADE_DIAG
+                    engine->m_xfadePrebufZeroFrames.fetch_add(1, std::memory_order_relaxed);
+                    engine->m_xfadeElapsedFrames.fetch_add(1, std::memory_order_relaxed);
+#endif
                 } else {
-                    // New track is prebuffering: fade out residue gently to 0 instead of blasting at 100% volume
+                    // Phase B/C: равномощностный кроссфейд с angle = 0 после прихода первого сэмпла нового трека
                     if (engine->m_crossfadeFramesTotal > 0 && engine->m_crossfadeFramesRemaining > 0) {
                         float progress = 1.0f - (static_cast<float>(engine->m_crossfadeFramesRemaining) / engine->m_crossfadeFramesTotal);
                         float angle = progress * 1.57079632679f;
-                        fadeOutVol = std::cos(angle);
+                        mainVol = (framesRead > 0) ? std::sin(angle) : 0.0f;
+                        fadeOutVol = std::cos(angle) * engine->m_fadeOutStartScale;
+#ifdef VKAP_CROSSFADE_DIAG
+                        if (framesRead > 0 && engine->m_xfadeFirstMainFrameOffset.load(std::memory_order_relaxed) < 0) {
+                            engine->m_xfadeFirstMainFrameOffset.store(
+                                static_cast<int64_t>(engine->m_xfadeElapsedFrames.load(std::memory_order_relaxed)),
+                                std::memory_order_relaxed);
+                            engine->m_xfadeFirstMainVol.store(mainVol, std::memory_order_relaxed);
+                        }
+                        engine->m_xfadeElapsedFrames.fetch_add(1, std::memory_order_relaxed);
+#endif
                         engine->m_crossfadeFramesRemaining--;
                     } else {
+                        mainVol = (framesRead > 0) ? 1.0f : 0.0f;
                         fadeOutVol = 0.0f;
                         engine->m_isCrossfading = false;
+                        engine->m_crossfadeBlendStarted = false;
                         engine->m_fadeOutCleanupPending.store(true, std::memory_order_release);
                     }
-                    mainVol = 0.0f;
                 }
             }
 
             for (int c = 0; c < 2; ++c) {
                 int idx = i * 2 + c;
-                float s1 = (i < framesRead) ? (static_cast<float>(engine->m_mainBuffer[idx]) / 32768.0f) * mainVol : 0.0f;
+                float s1 = (i < framesRead) ? (static_cast<float>(engine->m_mainBuffer[idx]) / 32768.0f) * mainVol * mainNormGain : 0.0f;
                 float s2 = 0.0f;
                 if (i < fadeOutFramesRead) {
                     float sampleFade = fadeOutVol;
@@ -378,7 +518,7 @@ void MiniaudioEngine::DataCallback(ma_device* pDevice, void* pOutput, const void
                     if (fadeOutFramesRead < frameCount && (fadeOutFramesRead - i) < 128) {
                         sampleFade *= static_cast<float>(fadeOutFramesRead - i) / 128.0f;
                     }
-                    s2 = (static_cast<float>(engine->m_fadeOutBuffer[idx]) / 32768.0f) * sampleFade;
+                    s2 = (static_cast<float>(engine->m_fadeOutBuffer[idx]) / 32768.0f) * sampleFade * fadeOutNormGain;
                 }
                 engine->m_mixBuffer[idx] = s1 + s2;
             }
@@ -391,60 +531,19 @@ void MiniaudioEngine::DataCallback(ma_device* pDevice, void* pOutput, const void
             }
         }
 
-        // --- ВЫРАВНИВАНИЕ ГРОМКОСТИ / COMBINED PER-TRACK LOUDNESS NORMALIZATION & SOFT LIMITER ---
+        // --- ПРОЗРАЧНЫЙ SOFT-CLIP ЛИМИТЕР (всегда активен, даже при framesRead == 0) ---
         const ma_uint32 totalSamples = frameCount * 2;
-        if (engine->m_isNormalizationEnabled.load(std::memory_order_acquire)) {
-            if (totalSamples > 0 && framesRead > 0) {
-                float sumSq = 0.0f;
-                for (ma_uint32 i = 0; i < totalSamples; ++i) {
-                    float s = engine->m_mixBuffer[i];
-                    sumSq += s * s;
+        if (normEnabled) {
+            for (ma_uint32 i = 0; i < totalSamples; ++i) {
+                float s = engine->m_mixBuffer[i];
+                if (s > 0.97f) {
+                    s = 0.97f + 0.03f * std::tanh((s - 0.97f) / 0.03f);
+                } else if (s < -0.97f) {
+                    s = -0.97f + 0.03f * std::tanh((s + 0.97f) / 0.03f);
                 }
-
-                // Накапливаем статистику для всего трека
-                engine->m_totalTrackSumSq += sumSq;
-                engine->m_totalTrackSamples += totalSamples;
-
-                // Если гейн еще не зафиксирован (первое прослушивание нового стрима)
-                if (!engine->m_gainLocked.load(std::memory_order_acquire)) {
-                    engine->m_initialSumSq += sumSq;
-                    engine->m_initialSamples += totalSamples;
-                    engine->m_analyzedFramesCount += framesRead;
-
-                    // Анализируем первые ~2.5 секунды аудио (SAMPLE_RATE * 2.5 frames)
-                    if (engine->m_analyzedFramesCount >= static_cast<uint32_t>(SAMPLE_RATE * 2.5)) {
-                        float measuredRms = std::sqrt(engine->m_initialSumSq / static_cast<double>(engine->m_initialSamples));
-                        constexpr float targetRms = 0.28f; // ~ -11 LUFS (мобильный референс без потери максимальной громкости)
-
-                        if (measuredRms > 0.02f) {
-                            float targetGain = targetRms / measuredRms;
-                            targetGain = std::clamp(targetGain, 0.80f, 1.08f);
-                            engine->m_currentTrackGain.store(targetGain, std::memory_order_release);
-                        } else {
-                            engine->m_currentTrackGain.store(1.0f, std::memory_order_release);
-                        }
-                        engine->m_gainLocked.store(true, std::memory_order_release);
-                    }
-                }
-
-                // Плавное следование к зафиксированному целевому значению трека
-                float target = engine->m_currentTrackGain.load(std::memory_order_relaxed);
-                constexpr float alphaSettle = 0.05f;
-                engine->m_normGain += alphaSettle * (target - engine->m_normGain);
-
-                // Применяем выравнивание и прозрачный soft-clip пик-лимитер на tanh
-                for (ma_uint32 i = 0; i < totalSamples; ++i) {
-                    float s = engine->m_mixBuffer[i] * engine->m_normGain;
-                    if (s > 0.97f) {
-                        s = 0.97f + 0.03f * std::tanh((s - 0.97f) / 0.03f);
-                    } else if (s < -0.97f) {
-                        s = -0.97f + 0.03f * std::tanh((s + 0.97f) / 0.03f);
-                    }
-                    engine->m_mixBuffer[i] = s;
-                }
+                engine->m_mixBuffer[i] = s;
             }
         } else {
-            engine->m_normGain = 1.0f;
             for (ma_uint32 i = 0; i < totalSamples; ++i) {
                 float s = engine->m_mixBuffer[i];
                 if (s > 0.99f) {
@@ -463,6 +562,13 @@ void MiniaudioEngine::DataCallback(ma_device* pDevice, void* pOutput, const void
             if (val < -32768.0f) val = -32768.0f;
             pOut[i] = static_cast<int16_t>(val);
         }
+#ifdef VKAP_CROSSFADE_DIAG
+        engine->DiagRecordOutputLockFree(pOut, frameCount);
+        engine->m_xfadeInCallbackActive.store(engine->m_isCrossfading, std::memory_order_release);
+        if (diagWasCrossfading && !engine->m_isCrossfading) {
+            engine->m_xfadeDiagReady.store(true, std::memory_order_release);
+        }
+#endif
 
         {
             // Блокировка спектрограммы тоже стала NON-BLOCKING
@@ -571,30 +677,86 @@ bool MiniaudioEngine::PlayStream(const std::string& url, int durationSec, bool c
 
     {
         // Единый порядок блокировок: m_decoderMutex -> m_networkMutex -> m_audioMutex
+        // Дисковое закрытие старых декодеров, очистка буферов и ресемплера выполняются ВНЕ m_audioMutex
+        std::unique_ptr<ma_decoder, DecoderDeleter> deferredOldDecoder;
+        std::unique_ptr<ma_decoder, DecoderDeleter> deferredOldFadeOutDecoder;
+#ifdef VKAP_CROSSFADE_DIAG
+        const auto diagT0 = std::chrono::steady_clock::now();
+        std::lock_guard<std::mutex> decLock(m_decoderMutex);
+        const auto diagT1 = std::chrono::steady_clock::now();
+        std::lock_guard<std::mutex> netLock(m_networkMutex);
+        const auto diagT2 = std::chrono::steady_clock::now();
+        int64_t diagWaitAud = 0;
+        int64_t diagHoldAud = 0;
+        int64_t diagInitXfadeUs = 0;
+        double diagFadeOutMs = 0.0;
+        float diagNormBefore = 1.0f;
+        float diagNormAfter = 1.0f;
+        bool diagIsCrossfading = false;
+        bool diagStartedNewXfade = false;
+#else
         std::lock_guard<std::mutex> decLock(m_decoderMutex);
         std::lock_guard<std::mutex> netLock(m_networkMutex);
-        std::lock_guard<std::mutex> lock(m_audioMutex);
+#endif
+        {
+#ifdef VKAP_CROSSFADE_DIAG
+            std::lock_guard<std::mutex> lock(m_audioMutex);
+            const auto diagT3 = std::chrono::steady_clock::now();
+            diagWaitAud = std::chrono::duration_cast<std::chrono::microseconds>(diagT3 - diagT2).count();
+            diagNormBefore = m_hasPendingNormTransition ? m_prevTrackNormGain : m_normGain;
+            const uint32_t prevFramesTotal = m_crossfadeFramesTotal;
+            const uint32_t prevFramesRemaining = m_crossfadeFramesRemaining;
+            const bool wasCrossfading = m_isCrossfading;
+#else
+            std::lock_guard<std::mutex> lock(m_audioMutex);
+#endif
+            m_currentTrackId = trackId;
+            m_currentDurationSec.store(durationSec, std::memory_order_release);
+            m_nearEndTriggered = false;
+            m_finishedTriggered = false;
+            m_nearEndSignaled.store(false, std::memory_order_release);
+            m_finishedSignaled.store(false, std::memory_order_release);
+            m_playbackFrameCount = 0;
+            m_networkDiscardFrames = 0;
+            m_seekedNearEnd.store(false, std::memory_order_release);
+            m_isPrebuffering.store(false, std::memory_order_release);
 
-        m_currentTrackId = trackId;
-        m_currentDurationSec.store(durationSec, std::memory_order_release);
-        m_nearEndTriggered = false;
-        m_finishedTriggered = false;
-        m_nearEndSignaled.store(false, std::memory_order_release);
-        m_finishedSignaled.store(false, std::memory_order_release);
-        m_playbackFrameCount = 0;
-        m_networkDiscardFrames = 0;
-        m_seekedNearEnd.store(false, std::memory_order_release);
-        m_isPrebuffering.store(false, std::memory_order_release);
-        m_normGain = m_currentTrackGain.load(std::memory_order_relaxed);
+            if (crossfade && m_crossfadeDurationMs > 0) {
+#ifdef VKAP_CROSSFADE_DIAG
+                const auto ix0 = std::chrono::steady_clock::now();
+                InitiateCrossfade(deferredOldFadeOutDecoder);
+                const auto ix1 = std::chrono::steady_clock::now();
+                diagInitXfadeUs = std::chrono::duration_cast<std::chrono::microseconds>(ix1 - ix0).count();
+                diagFadeOutMs = m_fadeOutIsLocal
+                    ? -1.0
+                    : (static_cast<double>(m_fadeOutPcm.size()) * sizeof(int16_t) / 176.4);
+                diagStartedNewXfade = m_isCrossfading &&
+                    (!wasCrossfading || m_crossfadeFramesTotal != prevFramesTotal || m_crossfadeFramesRemaining >= prevFramesRemaining);
+#else
+                InitiateCrossfade(deferredOldFadeOutDecoder);
+#endif
+            } else {
+                StopFadeOut(deferredOldFadeOutDecoder);
+                deferredOldDecoder = std::move(m_decoder);
+                m_pcmBuffer.Clear();
+                m_fadeOutNormGain = 1.0f;
+                m_prevTrackNormGain = 1.0f;
+                m_hasPendingNormTransition = false;
+            }
 
-        if (crossfade && m_crossfadeDurationMs > 0) {
-            InitiateCrossfade();
-        } else {
-            StopFadeOut();
-            m_decoder.reset();
-            m_pcmBuffer.Clear();
-        }
+            m_normGain = m_currentTrackGain.load(std::memory_order_relaxed);
+            m_decoder = std::move(newDecoder);
+            m_isPlaying = true;
+#ifdef VKAP_CROSSFADE_DIAG
+            const auto diagT4 = std::chrono::steady_clock::now();
+            diagHoldAud = std::chrono::duration_cast<std::chrono::microseconds>(diagT4 - diagT3).count();
+            diagNormAfter = m_normGain;
+            diagIsCrossfading = m_isCrossfading;
+#endif
+        } // m_audioMutex unlocked immediately
 
+        deferredOldDecoder.reset();
+        deferredOldFadeOutDecoder.reset();
         m_aacBuffer.clear();
         m_mp3Buffer.clear();
         m_mp3ReadOffset = 0;
@@ -604,8 +766,51 @@ bool MiniaudioEngine::PlayStream(const std::string& url, int durationSec, bool c
         m_demuxerResetRequested.store(true, std::memory_order_release);
         CleanupResampler();
 
-        m_decoder = std::move(newDecoder);
-        m_isPlaying = true;
+#ifdef VKAP_CROSSFADE_DIAG
+        if (crossfade && diagIsCrossfading) {
+            const int64_t wDec = std::chrono::duration_cast<std::chrono::microseconds>(diagT1 - diagT0).count();
+            const int64_t wNet = std::chrono::duration_cast<std::chrono::microseconds>(diagT2 - diagT1).count();
+            if (!m_xfadeDiagActive.load(std::memory_order_acquire) || diagStartedNewXfade) {
+                m_xfadePrebufZeroFrames.store(0, std::memory_order_relaxed);
+                m_xfadeElapsedFrames.store(0, std::memory_order_relaxed);
+                m_xfadeFirstMainFrameOffset.store(-1, std::memory_order_relaxed);
+                m_xfadeFirstMainVol.store(0.0f, std::memory_order_relaxed);
+                m_xfadeOutUnderrunFrames.store(0, std::memory_order_relaxed);
+                m_xfadeDiagReady.store(false, std::memory_order_release);
+                m_xfadeInCallbackActive.store(true, std::memory_order_release);
+                m_xfadeDiagActive.store(true, std::memory_order_release);
+
+                m_diagMetrics = DiagTransitionMetrics{};
+                m_diagMetrics.sourceCall = "PlayStream";
+                m_diagMetrics.clearCallCount = 1;
+                m_diagMetrics.waitDecUs = wDec;
+                m_diagMetrics.waitNetUs = wNet;
+                m_diagMetrics.waitAudioUs = diagWaitAud;
+                m_diagMetrics.holdAudioUs = diagHoldAud;
+                m_diagMetrics.initiateXfadeUs = diagInitXfadeUs;
+                m_diagMetrics.aacReopenUs = 0;
+                m_diagMetrics.fadeOutPcmMs = diagFadeOutMs;
+                m_diagMetrics.normGainBefore = diagNormBefore;
+                m_diagMetrics.normGainAfter = diagNormAfter;
+                m_diagMetrics.normEnabled = m_isNormalizationEnabled.load(std::memory_order_relaxed);
+                m_diagMetrics.hasMetrics = true;
+
+                if (m_diagCaptureState.load(std::memory_order_acquire) == 0) {
+                    const uint64_t target = m_diagCaptureTotalSamples.load(std::memory_order_acquire) +
+                                            static_cast<uint64_t>(SAMPLE_RATE) * 2 * DIAG_CAPTURE_POST_SECONDS;
+                    m_diagCaptureFreezeTarget.store(target, std::memory_order_release);
+                    m_diagCaptureState.store(1, std::memory_order_release);
+                }
+            } else {
+                m_diagMetrics.clearCallCount++;
+                m_diagMetrics.waitDecUs = std::max(m_diagMetrics.waitDecUs, wDec);
+                m_diagMetrics.waitNetUs = std::max(m_diagMetrics.waitNetUs, wNet);
+                m_diagMetrics.waitAudioUs = std::max(m_diagMetrics.waitAudioUs, diagWaitAud);
+                m_diagMetrics.holdAudioUs = std::max(m_diagMetrics.holdAudioUs, diagHoldAud);
+                m_diagMetrics.normGainAfter = diagNormAfter;
+            }
+        }
+#endif
     }
 
     m_decodeCv.notify_all();
@@ -1004,63 +1209,182 @@ void MiniaudioEngine::ClearBuffers(bool crossfade, int nextDurationSec) {
     m_isPrebuffering.store(true, std::memory_order_release);
 
     {
+        // Тяжелые операции (переоткрытие FDK-AAC, очистка буферов, уничтожение декодеров)
+        // вынесены за пределы m_audioMutex, чтобы не блокировать DataCallback
+        std::unique_ptr<ma_decoder, DecoderDeleter> deferredOldDecoder;
+        std::unique_ptr<ma_decoder, DecoderDeleter> deferredOldFadeOutDecoder;
+#ifdef VKAP_CROSSFADE_DIAG
+        const auto diagT0 = std::chrono::steady_clock::now();
+        std::lock_guard<std::mutex> decLock(m_decoderMutex);
+        const auto diagT1 = std::chrono::steady_clock::now();
+        std::lock_guard<std::mutex> netLock(m_networkMutex);
+        const auto diagT2 = std::chrono::steady_clock::now();
+        int64_t diagWaitAud = 0;
+        int64_t diagHoldAud = 0;
+        int64_t diagInitXfadeUs = 0;
+        int64_t diagAacReopenUs = 0;
+        double diagFadeOutMs = 0.0;
+        float diagNormBefore = 1.0f;
+        float diagNormAfter = 1.0f;
+        bool diagIsCrossfading = false;
+        bool diagStartedNewXfade = false;
+#else
         std::lock_guard<std::mutex> decLock(m_decoderMutex);
         std::lock_guard<std::mutex> netLock(m_networkMutex);
-        std::lock_guard<std::mutex> lock(m_audioMutex);
+#endif
+        {
+#ifdef VKAP_CROSSFADE_DIAG
+            std::lock_guard<std::mutex> lock(m_audioMutex);
+            const auto diagT3 = std::chrono::steady_clock::now();
+            diagWaitAud = std::chrono::duration_cast<std::chrono::microseconds>(diagT3 - diagT2).count();
+            diagNormBefore = m_hasPendingNormTransition ? m_prevTrackNormGain : m_normGain;
+            const uint32_t prevFramesTotal = m_crossfadeFramesTotal;
+            const uint32_t prevFramesRemaining = m_crossfadeFramesRemaining;
+            const bool wasCrossfading = m_isCrossfading;
+#else
+            std::lock_guard<std::mutex> lock(m_audioMutex);
+#endif
+            m_currentDurationSec.store(nextDurationSec, std::memory_order_release);
+            m_nearEndTriggered = false;
+            m_finishedTriggered = false;
+            m_nearEndSignaled.store(false, std::memory_order_release);
+            m_finishedSignaled.store(false, std::memory_order_release);
+            m_seekedNearEnd.store(false, std::memory_order_release);
+            m_playbackFrameCount = 0;
+            m_networkDiscardFrames = 0;
 
-        m_currentDurationSec.store(nextDurationSec, std::memory_order_release);
-        m_nearEndTriggered = false;
-        m_finishedTriggered = false;
-        m_nearEndSignaled.store(false, std::memory_order_release);
-        m_finishedSignaled.store(false, std::memory_order_release);
-        m_seekedNearEnd.store(false, std::memory_order_release);
-        m_playbackFrameCount = 0;
-        m_networkDiscardFrames = 0;
-        m_normGain = m_currentTrackGain.load(std::memory_order_relaxed);
+            if (crossfade && m_crossfadeDurationMs > 0) {
+#ifdef VKAP_CROSSFADE_DIAG
+                const auto ix0 = std::chrono::steady_clock::now();
+                InitiateCrossfade(deferredOldFadeOutDecoder);
+                const auto ix1 = std::chrono::steady_clock::now();
+                diagInitXfadeUs = std::chrono::duration_cast<std::chrono::microseconds>(ix1 - ix0).count();
+                diagFadeOutMs = m_fadeOutIsLocal
+                    ? -1.0
+                    : (static_cast<double>(m_fadeOutPcm.size()) * sizeof(int16_t) / 176.4);
+                diagStartedNewXfade = m_isCrossfading &&
+                    (!wasCrossfading || m_crossfadeFramesTotal != prevFramesTotal || m_crossfadeFramesRemaining >= prevFramesRemaining);
+#else
+                InitiateCrossfade(deferredOldFadeOutDecoder);
+#endif
+            } else {
+                StopFadeOut(deferredOldFadeOutDecoder);
+                deferredOldDecoder = std::move(m_decoder);
+                m_pcmBuffer.Clear();
+                m_fadeOutNormGain = 1.0f;
+                m_prevTrackNormGain = 1.0f;
+                m_hasPendingNormTransition = false;
+            }
+            m_normGain = m_currentTrackGain.load(std::memory_order_relaxed);
+#ifdef VKAP_CROSSFADE_DIAG
+            const auto diagT4 = std::chrono::steady_clock::now();
+            diagHoldAud = std::chrono::duration_cast<std::chrono::microseconds>(diagT4 - diagT3).count();
+            diagNormAfter = m_normGain;
+            diagIsCrossfading = m_isCrossfading;
+#endif
+        } // m_audioMutex unlocked immediately
 
-        if (crossfade && m_crossfadeDurationMs > 0) {
-            InitiateCrossfade();
-        } else {
-            StopFadeOut();
-            m_decoder.reset();
-            m_pcmBuffer.Clear();
-        }
-
+        deferredOldDecoder.reset();
+        deferredOldFadeOutDecoder.reset();
         m_aacBuffer.clear();
-        m_aacBuffer.shrink_to_fit();
         m_mp3Buffer.clear();
-        m_mp3Buffer.shrink_to_fit();
         m_mp3ReadOffset = 0;
         m_demuxerPreserveFormat.store(false, std::memory_order_release);
         m_demuxerResetRequested.store(true, std::memory_order_release);
         m_atomicAacBufferSize.store(0, std::memory_order_release);
         m_atomicMp3RemainingBytes.store(0, std::memory_order_release);
         if (m_aacDecoder) {
+#ifdef VKAP_CROSSFADE_DIAG
+            const auto aac0 = std::chrono::steady_clock::now();
+#endif
             aacDecoder_Close(m_aacDecoder);
             m_aacDecoder = aacDecoder_Open(TT_MP4_ADTS, 1);
             ConfigureAacDecoder(m_aacDecoder);
+#ifdef VKAP_CROSSFADE_DIAG
+            const auto aac1 = std::chrono::steady_clock::now();
+            diagAacReopenUs = std::chrono::duration_cast<std::chrono::microseconds>(aac1 - aac0).count();
+#endif
         }
         mp3dec_init(&m_mp3Decoder);
         CleanupResampler();
+#ifdef VKAP_CROSSFADE_DIAG
+        if (crossfade && diagIsCrossfading) {
+            const int64_t wDec = std::chrono::duration_cast<std::chrono::microseconds>(diagT1 - diagT0).count();
+            const int64_t wNet = std::chrono::duration_cast<std::chrono::microseconds>(diagT2 - diagT1).count();
+            if (!m_xfadeDiagActive.load(std::memory_order_acquire) || diagStartedNewXfade) {
+                m_xfadePrebufZeroFrames.store(0, std::memory_order_relaxed);
+                m_xfadeElapsedFrames.store(0, std::memory_order_relaxed);
+                m_xfadeFirstMainFrameOffset.store(-1, std::memory_order_relaxed);
+                m_xfadeFirstMainVol.store(0.0f, std::memory_order_relaxed);
+                m_xfadeOutUnderrunFrames.store(0, std::memory_order_relaxed);
+                m_xfadeDiagReady.store(false, std::memory_order_release);
+                m_xfadeInCallbackActive.store(true, std::memory_order_release);
+                m_xfadeDiagActive.store(true, std::memory_order_release);
+
+                m_diagMetrics = DiagTransitionMetrics{};
+                m_diagMetrics.sourceCall = "ClearBuffers";
+                m_diagMetrics.clearCallCount = 1;
+                m_diagMetrics.waitDecUs = wDec;
+                m_diagMetrics.waitNetUs = wNet;
+                m_diagMetrics.waitAudioUs = diagWaitAud;
+                m_diagMetrics.holdAudioUs = diagHoldAud;
+                m_diagMetrics.initiateXfadeUs = diagInitXfadeUs;
+                m_diagMetrics.aacReopenUs = diagAacReopenUs;
+                m_diagMetrics.fadeOutPcmMs = diagFadeOutMs;
+                m_diagMetrics.normGainBefore = diagNormBefore;
+                m_diagMetrics.normGainAfter = diagNormAfter;
+                m_diagMetrics.normEnabled = m_isNormalizationEnabled.load(std::memory_order_relaxed);
+                m_diagMetrics.hasMetrics = true;
+
+                if (m_diagCaptureState.load(std::memory_order_acquire) == 0) {
+                    const uint64_t target = m_diagCaptureTotalSamples.load(std::memory_order_acquire) +
+                                            static_cast<uint64_t>(SAMPLE_RATE) * 2 * DIAG_CAPTURE_POST_SECONDS;
+                    m_diagCaptureFreezeTarget.store(target, std::memory_order_release);
+                    m_diagCaptureState.store(1, std::memory_order_release);
+                }
+            } else {
+                m_diagMetrics.clearCallCount++;
+                m_diagMetrics.waitDecUs = std::max(m_diagMetrics.waitDecUs, wDec);
+                m_diagMetrics.waitNetUs = std::max(m_diagMetrics.waitNetUs, wNet);
+                m_diagMetrics.waitAudioUs = std::max(m_diagMetrics.waitAudioUs, diagWaitAud);
+                m_diagMetrics.holdAudioUs = std::max(m_diagMetrics.holdAudioUs, diagHoldAud);
+                m_diagMetrics.aacReopenUs = std::max(m_diagMetrics.aacReopenUs, diagAacReopenUs);
+                m_diagMetrics.normGainAfter = diagNormAfter;
+            }
+        }
+#endif
     }
     m_decodeCv.notify_all();
 }
 
 void MiniaudioEngine::PrepareCrossfade() {
     m_seekGeneration.fetch_add(1, std::memory_order_release);
+    std::unique_ptr<ma_decoder, DecoderDeleter> deferredFadeOutDecoder;
     std::lock_guard<std::mutex> decLock(m_decoderMutex);
     std::lock_guard<std::mutex> netLock(m_networkMutex);
-    std::lock_guard<std::mutex> lock(m_audioMutex);
-    InitiateCrossfade();
+    {
+        std::lock_guard<std::mutex> lock(m_audioMutex);
+        InitiateCrossfade(deferredFadeOutDecoder);
+    }
+    deferredFadeOutDecoder.reset();
 }
 
-void MiniaudioEngine::InitiateCrossfade() {
+void MiniaudioEngine::InitiateCrossfade(std::unique_ptr<ma_decoder, DecoderDeleter>& deferredDecoder) {
+    static constexpr size_t kMinNewTrackPcmBytes = (SAMPLE_RATE / 4) * 2 * sizeof(int16_t);
     if (m_isCrossfading && (!m_fadeOutPcm.empty() || m_fadeOutDecoder)) {
-        m_pcmBuffer.Clear();
-        return;
+        const bool hasNewTrackAudio = (m_decoder != nullptr) ||
+                                      (m_pcmBuffer.GetAvailableRead() >= kMinNewTrackPcmBytes);
+        if (!hasNewTrackAudio) {
+            m_pcmBuffer.Clear();
+            m_hasPendingNormTransition = false;
+            return;
+        }
     }
 
-    StopFadeOut();
+    const float capturedFadeOutNorm = m_hasPendingNormTransition ? m_prevTrackNormGain : m_normGain;
+    m_hasPendingNormTransition = false;
+
+    StopFadeOut(deferredDecoder);
 
     if (m_decoder) {
         m_fadeOutDecoder = std::move(m_decoder);
@@ -1083,17 +1407,26 @@ void MiniaudioEngine::InitiateCrossfade() {
         ma_uint32 targetFrames = static_cast<ma_uint32>((m_crossfadeDurationMs.load(std::memory_order_relaxed) / 1000.0) * SAMPLE_RATE);
         m_crossfadeFramesTotal = targetFrames;
         m_crossfadeFramesRemaining = targetFrames;
+        m_crossfadeBlendStarted = false;
+        m_fadeOutStartScale = 1.0f;
+        m_fadeOutNormGain = capturedFadeOutNorm;
         m_isCrossfading = (targetFrames > 0);
     } else {
         m_isCrossfading = false;
+        m_crossfadeBlendStarted = false;
+        m_fadeOutNormGain = 1.0f;
     }
 }
 
-void MiniaudioEngine::StopFadeOut() {
-    m_fadeOutDecoder.reset();
+void MiniaudioEngine::StopFadeOut(std::unique_ptr<ma_decoder, DecoderDeleter>& deferredDecoder) {
+    if (m_fadeOutDecoder) {
+        deferredDecoder = std::move(m_fadeOutDecoder);
+    }
     m_fadeOutPcm.clear();
     m_fadeOutPcmReadPos = 0;
     m_isCrossfading = false;
+    m_crossfadeBlendStarted = false;
+    m_fadeOutStartScale = 1.0f;
 }
 
 void MiniaudioEngine::PollEvents() {
@@ -1140,7 +1473,170 @@ void MiniaudioEngine::PollEvents() {
             }
         }
     }
+
+#ifdef VKAP_CROSSFADE_DIAG
+    if (m_xfadeDiagReady.exchange(false, std::memory_order_acq_rel)) {
+        const uint64_t lockMissCnt = m_lockMissCount.load(std::memory_order_relaxed);
+        const uint64_t lockMissFrames = m_lockMissFrames.load(std::memory_order_relaxed);
+        const uint32_t maxConsecMiss = m_maxConsecutiveLockMisses.load(std::memory_order_relaxed);
+        const uint64_t prebufZeroFrames = m_xfadePrebufZeroFrames.load(std::memory_order_relaxed);
+        const int64_t firstMainOffset = m_xfadeFirstMainFrameOffset.load(std::memory_order_relaxed);
+        const float firstMainVol = m_xfadeFirstMainVol.load(std::memory_order_relaxed);
+        const uint64_t fadeOutUnderrunFrames = m_xfadeOutUnderrunFrames.load(std::memory_order_relaxed);
+
+        const double framesToMs = 1000.0 / static_cast<double>(SAMPLE_RATE);
+        std::ostringstream oss;
+        oss << std::fixed << std::setprecision(2)
+            << "[XFADE_DIAG] event=crossfade_done"
+            << " src=" << m_diagMetrics.sourceCall
+            << " clearCalls=" << m_diagMetrics.clearCallCount
+            << " waitDecUs=" << m_diagMetrics.waitDecUs
+            << " waitNetUs=" << m_diagMetrics.waitNetUs
+            << " waitAudioUs=" << m_diagMetrics.waitAudioUs
+            << " holdAudioUs=" << m_diagMetrics.holdAudioUs
+            << " initXfadeUs=" << m_diagMetrics.initiateXfadeUs
+            << " aacReopenUs=" << m_diagMetrics.aacReopenUs
+            << " fadeOutPcmMs=" << m_diagMetrics.fadeOutPcmMs
+            << " normEnabled=" << (m_diagMetrics.normEnabled ? 1 : 0)
+            << " normBefore=" << m_diagMetrics.normGainBefore
+            << " normAfter=" << m_diagMetrics.normGainAfter
+            << " lockMissCnt=" << lockMissCnt
+            << " lockMissFrames=" << lockMissFrames
+            << " lockMissMs=" << (static_cast<double>(lockMissFrames) * framesToMs)
+            << " maxConsecMiss=" << maxConsecMiss
+            << " prebufZeroFrames=" << prebufZeroFrames
+            << " prebufZeroMs=" << (static_cast<double>(prebufZeroFrames) * framesToMs)
+            << " firstMainOffsetFrames=" << firstMainOffset
+            << " firstMainOffsetMs=" << (firstMainOffset >= 0 ? static_cast<double>(firstMainOffset) * framesToMs : -1.0)
+            << " firstMainVol=" << firstMainVol
+            << " fadeOutUnderrunFrames=" << fadeOutUnderrunFrames
+            << " fadeOutUnderrunMs=" << (static_cast<double>(fadeOutUnderrunFrames) * framesToMs);
+        Logger::Log(LogLevel::INFO, oss.str());
+
+        DiagResetTransitionCounters();
+        m_xfadeDiagActive.store(false, std::memory_order_release);
+    } else if (!m_xfadeDiagActive.load(std::memory_order_acquire) &&
+               !m_xfadeInCallbackActive.load(std::memory_order_acquire) &&
+               m_lockMissCount.load(std::memory_order_relaxed) > 0) {
+        const uint64_t lockMissCnt = m_lockMissCount.exchange(0, std::memory_order_relaxed);
+        const uint64_t lockMissFrames = m_lockMissFrames.exchange(0, std::memory_order_relaxed);
+        const uint32_t maxConsecMiss = m_maxConsecutiveLockMisses.exchange(0, std::memory_order_relaxed);
+        const double framesToMs = 1000.0 / static_cast<double>(SAMPLE_RATE);
+        std::ostringstream oss;
+        oss << std::fixed << std::setprecision(2)
+            << "[XFADE_DIAG] event=lock_miss"
+            << " lockMissCnt=" << lockMissCnt
+            << " lockMissFrames=" << lockMissFrames
+            << " lockMissMs=" << (static_cast<double>(lockMissFrames) * framesToMs)
+            << " maxConsecMiss=" << maxConsecMiss;
+        Logger::Log(LogLevel::INFO, oss.str());
+    }
+
+    if (m_diagCaptureState.load(std::memory_order_acquire) == 2) {
+        DiagDumpCaptureWav();
+        m_diagCaptureState.store(0, std::memory_order_release);
+    }
+#endif
 }
+
+#ifdef VKAP_CROSSFADE_DIAG
+void MiniaudioEngine::DiagRecordOutputLockFree(const int16_t* interleavedPcm, ma_uint32 frameCount) {
+    if (m_diagCaptureRing.empty() || !interleavedPcm || frameCount == 0) return;
+    const int state = m_diagCaptureState.load(std::memory_order_acquire);
+    if (state == 2) return;
+
+    const size_t cap = DIAG_CAPTURE_RING_SAMPLES;
+    const size_t totalSamples = static_cast<size_t>(frameCount) * 2;
+    const uint64_t writtenBefore = m_diagCaptureTotalSamples.load(std::memory_order_relaxed);
+    const size_t writePos = static_cast<size_t>(writtenBefore % cap);
+
+    const size_t first = std::min(totalSamples, cap - writePos);
+    std::memcpy(m_diagCaptureRing.data() + writePos, interleavedPcm, first * sizeof(int16_t));
+    if (first < totalSamples) {
+        const size_t second = std::min(totalSamples - first, cap);
+        std::memcpy(m_diagCaptureRing.data(), interleavedPcm + first, second * sizeof(int16_t));
+    }
+
+    const uint64_t writtenAfter = m_diagCaptureTotalSamples.fetch_add(totalSamples, std::memory_order_release) + totalSamples;
+    if (state == 1 && writtenAfter >= m_diagCaptureFreezeTarget.load(std::memory_order_acquire)) {
+        m_diagCaptureState.store(2, std::memory_order_release);
+    }
+}
+
+void MiniaudioEngine::DiagResetTransitionCounters() {
+    m_lockMissCount.store(0, std::memory_order_relaxed);
+    m_lockMissFrames.store(0, std::memory_order_relaxed);
+    m_consecutiveLockMisses.store(0, std::memory_order_relaxed);
+    m_maxConsecutiveLockMisses.store(0, std::memory_order_relaxed);
+    m_xfadePrebufZeroFrames.store(0, std::memory_order_relaxed);
+    m_xfadeElapsedFrames.store(0, std::memory_order_relaxed);
+    m_xfadeFirstMainFrameOffset.store(-1, std::memory_order_relaxed);
+    m_xfadeFirstMainVol.store(0.0f, std::memory_order_relaxed);
+    m_xfadeOutUnderrunFrames.store(0, std::memory_order_relaxed);
+    m_diagMetrics = DiagTransitionMetrics{};
+}
+
+void MiniaudioEngine::DiagDumpCaptureWav() {
+    const uint64_t totalWritten = m_diagCaptureTotalSamples.load(std::memory_order_acquire);
+    const size_t cap = DIAG_CAPTURE_RING_SAMPLES;
+    const size_t samplesToDump = static_cast<size_t>(std::min<uint64_t>(totalWritten, cap));
+    if (samplesToDump == 0 || m_diagCaptureRing.empty()) return;
+
+    const QString logsDir = PathManager::GetLogsDir();
+    QDir().mkpath(logsDir);
+    const QString ts = QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss_zzz");
+    const QString wavPath = logsDir + "/crossfade_capture_" + ts + ".wav";
+
+    QFile file(wavPath);
+    if (!file.open(QIODevice::WriteOnly)) {
+        Logger::Log(LogLevel::ERROR, "[XFADE_DIAG] Failed to open capture WAV: " + wavPath.toStdString());
+        return;
+    }
+
+    const uint32_t sampleRate = SAMPLE_RATE;
+    const uint16_t numChannels = 2;
+    const uint16_t bitsPerSample = 16;
+    const uint32_t byteRate = sampleRate * numChannels * (bitsPerSample / 8);
+    const uint16_t blockAlign = numChannels * (bitsPerSample / 8);
+    const uint32_t dataSize = static_cast<uint32_t>(samplesToDump * sizeof(int16_t));
+    const uint32_t riffSize = 36 + dataSize;
+    const uint32_t fmtSize = 16;
+    const uint16_t audioFormat = 1; // PCM
+
+    file.write("RIFF", 4);
+    file.write(reinterpret_cast<const char*>(&riffSize), 4);
+    file.write("WAVE", 4);
+    file.write("fmt ", 4);
+    file.write(reinterpret_cast<const char*>(&fmtSize), 4);
+    file.write(reinterpret_cast<const char*>(&audioFormat), 2);
+    file.write(reinterpret_cast<const char*>(&numChannels), 2);
+    file.write(reinterpret_cast<const char*>(&sampleRate), 4);
+    file.write(reinterpret_cast<const char*>(&byteRate), 4);
+    file.write(reinterpret_cast<const char*>(&blockAlign), 2);
+    file.write(reinterpret_cast<const char*>(&bitsPerSample), 2);
+    file.write("data", 4);
+    file.write(reinterpret_cast<const char*>(&dataSize), 4);
+
+    if (totalWritten < cap) {
+        file.write(reinterpret_cast<const char*>(m_diagCaptureRing.data()), static_cast<qint64>(samplesToDump * sizeof(int16_t)));
+    } else {
+        const size_t startPos = static_cast<size_t>(totalWritten % cap);
+        const size_t first = cap - startPos;
+        file.write(reinterpret_cast<const char*>(m_diagCaptureRing.data() + startPos), static_cast<qint64>(first * sizeof(int16_t)));
+        if (startPos > 0) {
+            file.write(reinterpret_cast<const char*>(m_diagCaptureRing.data()), static_cast<qint64>(startPos * sizeof(int16_t)));
+        }
+    }
+    file.close();
+
+    const double durationSec = static_cast<double>(samplesToDump) / static_cast<double>(SAMPLE_RATE * 2);
+    std::ostringstream oss;
+    oss << std::fixed << std::setprecision(2)
+        << "[XFADE_DIAG] event=wav_dumped path=" << wavPath.toStdString()
+        << " durationSec=" << durationSec;
+    Logger::Log(LogLevel::INFO, oss.str());
+}
+#endif
 
 void MiniaudioEngine::InitEqualizer() {
     LoadEqualizerConfig();
@@ -1306,6 +1802,9 @@ void MiniaudioEngine::SetNormalizationEnabled(bool enabled) {
     if (!enabled) {
         std::lock_guard<std::mutex> lock(m_audioMutex);
         m_normGain = 1.0f;
+        m_fadeOutNormGain = 1.0f;
+        m_prevTrackNormGain = 1.0f;
+        m_hasPendingNormTransition = false;
         m_currentTrackGain.store(1.0f, std::memory_order_release);
     }
 }
@@ -1316,6 +1815,10 @@ bool MiniaudioEngine::IsNormalizationEnabled() const {
 
 void MiniaudioEngine::SetTrackPrecalculatedGain(float gain) {
     std::lock_guard<std::mutex> lock(m_audioMutex);
+    if (!m_hasPendingNormTransition) {
+        m_prevTrackNormGain = m_normGain;
+        m_hasPendingNormTransition = true;
+    }
     float clamped = std::clamp(gain, 0.80f, 1.35f);
     m_currentTrackGain.store(clamped, std::memory_order_release);
     m_normGain = clamped;
@@ -1329,6 +1832,10 @@ void MiniaudioEngine::SetTrackPrecalculatedGain(float gain) {
 
 void MiniaudioEngine::ResetTrackNormalization(const std::string& trackId) {
     std::lock_guard<std::mutex> lock(m_audioMutex);
+    if (!m_hasPendingNormTransition) {
+        m_prevTrackNormGain = m_normGain;
+        m_hasPendingNormTransition = true;
+    }
     m_currentNormalizedTrackId = trackId;
     m_currentTrackGain.store(1.0f, std::memory_order_release);
     m_normGain = 1.0f;

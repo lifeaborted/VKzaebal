@@ -617,7 +617,11 @@ void TuiController::WireCallbacks() {
                 bool shufEnabled = m_configService->GetShuffle();
                 int repMode = m_configService->GetRepeatMode();
                 QMetaObject::invokeMethod(QCoreApplication::instance(), [this, cfEnabled, cfMs, normEnabled, shufEnabled, repMode]() {
-                    m_audio.SetCrossfadeEnabled(cfEnabled);
+                    if (OnGaplessModeChanged) {
+                        OnGaplessModeChanged(cfEnabled);
+                    } else {
+                        m_audio.SetCrossfadeEnabled(cfEnabled);
+                    }
                     m_audio.SetCrossfadeDurationMs(cfMs);
                     m_audio.SetNormalizationEnabled(normEnabled);
                     m_playlist.SetShuffle(shufEnabled);

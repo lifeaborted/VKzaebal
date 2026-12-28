@@ -12,6 +12,8 @@ else()
     option(ENABLE_FTXUI "Build with modern FTXUI terminal interface" ON)
 endif()
 
+option(VKAP_CROSSFADE_DIAG "Enable lock-free crossfade diagnostics and WAV capture" ON)
+
 # Включаем автоматическую генерацию мета-кода Qt глобально
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
@@ -375,6 +377,10 @@ if(ENABLE_FTXUI)
         ftxui::dom
         ftxui::component
     )
+endif()
+
+if(VKAP_CROSSFADE_DIAG)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE VKAP_CROSSFADE_DIAG)
 endif()
 
 # --- Внешние библиотеки и FFI ---
