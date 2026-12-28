@@ -14,16 +14,16 @@ Popup {
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
-    readonly property color colBgSurface: "#111116"
-    readonly property color colBgCard: "#16161D"
-    readonly property color colBgHighlight: "#1F1F28"
-    readonly property color colBorderShell: "#14FFFFFF"
-    readonly property color colBorderInner: "#0DFFFFFF"
-    readonly property color colAccentGreen: "#47B881"
+    readonly property color colBgSurface: (typeof window !== "undefined" && window.colBgSurface) ? window.colBgSurface : "#111116"
+    readonly property color colBgCard: (typeof window !== "undefined" && window.colBgSurfaceElevated) ? window.colBgSurfaceElevated : "#16161D"
+    readonly property color colBgHighlight: (typeof window !== "undefined" && window.colBgHighlight) ? window.colBgHighlight : "#1F1F28"
+    readonly property color colBorderShell: (typeof window !== "undefined" && window.colBorderShell) ? window.colBorderShell : "#14FFFFFF"
+    readonly property color colBorderInner: (typeof window !== "undefined" && window.colBorderInner) ? window.colBorderInner : "#0DFFFFFF"
+    readonly property color colAccentGreen: (typeof window !== "undefined" && window.colAccentActive) ? window.colAccentActive : "#47B881"
     readonly property color colAccentDanger: "#E05353"
-    readonly property color colTextPrimary: "#FFFFFF"
-    readonly property color colTextSecondary: "#9E9EA8"
-    readonly property color colTextSubdued: "#5C5C66"
+    readonly property color colTextPrimary: (typeof window !== "undefined" && window.colTextPrimary) ? window.colTextPrimary : "#FFFFFF"
+    readonly property color colTextSecondary: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9E9EA8"
+    readonly property color colTextSubdued: (typeof window !== "undefined" && window.colTextSubdued) ? window.colTextSubdued : "#8A8A96"
 
     background: Rectangle {
         color: root.colBgSurface
@@ -45,21 +45,15 @@ Popup {
     }
 
     enter: Transition {
-        NumberAnimation {
-            property: "y"
-            from: root.parent ? root.parent.height : 800
-            to: root.parent ? (root.parent.height - root.height) : 0
-            duration: 250
-            easing.type: Easing.OutCubic
+        ParallelAnimation {
+            NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 220; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: 220; easing.type: Easing.OutCubic }
         }
     }
     exit: Transition {
-        NumberAnimation {
-            property: "y"
-            from: root.parent ? (root.parent.height - root.height) : 0
-            to: root.parent ? root.parent.height : 800
-            duration: 200
-            easing.type: Easing.InCubic
+        ParallelAnimation {
+            NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 180; easing.type: Easing.InCubic }
+            NumberAnimation { property: "scale"; from: 1.0; to: 0.96; duration: 180; easing.type: Easing.InCubic }
         }
     }
 

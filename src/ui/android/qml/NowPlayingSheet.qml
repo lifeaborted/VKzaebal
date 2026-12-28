@@ -4,6 +4,7 @@ import QtQuick.Layouts
 
 Popup {
     id: root
+    y: 0
     width: parent.width
     height: parent.height
     padding: 0
@@ -12,8 +13,15 @@ Popup {
     z: 100
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
+    readonly property color colBgBase: (typeof window !== "undefined" && window.colBgBase) ? window.colBgBase : "#09090C"
+    readonly property color colBgSurface: (typeof window !== "undefined" && window.colBgSurface) ? window.colBgSurface : "#111116"
+    readonly property color colBgSurfaceElevated: (typeof window !== "undefined" && window.colBgSurfaceElevated) ? window.colBgSurfaceElevated : "#16161D"
+    readonly property color colBorderShell: (typeof window !== "undefined" && window.colBorderShell) ? window.colBorderShell : "#1AFFFFFF"
+    readonly property color colTextPrimary: (typeof window !== "undefined" && window.colTextPrimary) ? window.colTextPrimary : "#FFFFFF"
+    readonly property color colTextSecondary: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9E9EA8"
+
     background: Rectangle {
-        color: "#09090C"
+        color: root.colBgBase
 
         // Тонкий мягкий градиент сверху
         Rectangle {
@@ -22,17 +30,23 @@ Popup {
             anchors.right: parent.right
             height: 280
             gradient: Gradient {
-                GradientStop { position: 0.0; color: "#161622" }
-                GradientStop { position: 1.0; color: "#09090C" }
+                GradientStop { position: 0.0; color: root.colBgSurfaceElevated }
+                GradientStop { position: 1.0; color: root.colBgBase }
             }
         }
     }
 
     enter: Transition {
-        NumberAnimation { property: "y"; from: root.height; to: 0; duration: 250; easing.type: Easing.OutCubic }
+        ParallelAnimation {
+            NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 220; easing.type: Easing.OutCubic }
+            NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: 220; easing.type: Easing.OutCubic }
+        }
     }
     exit: Transition {
-        NumberAnimation { property: "y"; from: 0; to: root.height; duration: 200; easing.type: Easing.InCubic }
+        ParallelAnimation {
+            NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 180; easing.type: Easing.InCubic }
+            NumberAnimation { property: "scale"; from: 1.0; to: 0.96; duration: 180; easing.type: Easing.InCubic }
+        }
     }
 
     signal openEqualizer()
@@ -59,18 +73,20 @@ Popup {
                 width: 36
                 height: 36
                 radius: 18
-                color: "#16161D"
-                border.color: "#1AFFFFFF"
+                color: root.colBgSurfaceElevated
+                border.color: root.colBorderShell
 
                 ArgonIcon {
                     anchors.centerIn: parent
                     name: "chevron-down"
                     size: 16
-                    color: "#9E9EA8"
+                    color: root.colTextSecondary
                 }
 
                 MouseArea {
-                    anchors.fill: parent
+                    anchors.centerIn: parent
+                    width: 48
+                    height: 48
                     onClicked: root.close()
                 }
             }
@@ -553,16 +569,22 @@ Popup {
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
         background: Rectangle {
-            color: "#111116"
+            color: root.colBgSurface
             radius: 20
-            border.color: "#1AFFFFFF"
+            border.color: root.colBorderShell
         }
 
         enter: Transition {
-            NumberAnimation { property: "y"; from: root.height; to: root.height - lyricsPopup.height; duration: 250; easing.type: Easing.OutCubic }
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 0.0; to: 1.0; duration: 220; easing.type: Easing.OutCubic }
+                NumberAnimation { property: "scale"; from: 0.96; to: 1.0; duration: 220; easing.type: Easing.OutCubic }
+            }
         }
         exit: Transition {
-            NumberAnimation { property: "y"; from: root.height - lyricsPopup.height; to: root.height; duration: 200; easing.type: Easing.InCubic }
+            ParallelAnimation {
+                NumberAnimation { property: "opacity"; from: 1.0; to: 0.0; duration: 180; easing.type: Easing.InCubic }
+                NumberAnimation { property: "scale"; from: 1.0; to: 0.96; duration: 180; easing.type: Easing.InCubic }
+            }
         }
 
         ColumnLayout {
@@ -577,7 +599,7 @@ Popup {
                     text: "Текст песни"
                     font.pixelSize: 18
                     font.bold: true
-                    color: "#FFFFFF"
+                    color: root.colTextPrimary
                 }
 
                 Item { Layout.fillWidth: true }
@@ -586,18 +608,20 @@ Popup {
                     width: 32
                     height: 32
                     radius: 16
-                    color: "#16161D"
-                    border.color: "#1AFFFFFF"
+                    color: root.colBgSurfaceElevated
+                    border.color: root.colBorderShell
 
                     ArgonIcon {
                         anchors.centerIn: parent
                         name: "close"
                         size: 14
-                        color: "#9E9EA8"
+                        color: root.colTextSecondary
                     }
 
                     MouseArea {
-                        anchors.fill: parent
+                        anchors.centerIn: parent
+                        width: 48
+                        height: 48
                         onClicked: lyricsPopup.close()
                     }
                 }

@@ -59,6 +59,13 @@ Popup {
         return "VK";
     }
 
+    function wcagContrastText(c) {
+        var col = Qt.color(c)
+        var lin = function(v) { return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+        var lum = 0.2126 * lin(col.r) + 0.7152 * lin(col.g) + 0.0722 * lin(col.b)
+        return lum > 0.1855 ? "#09090C" : "#FFFFFF"
+    }
+
     readonly property string serviceDisplayName: {
         switch (effectiveService) {
             case "VK": return "ВКонтакте"
@@ -157,7 +164,7 @@ Popup {
                 placeholderTextColor: "#5C5C66"
                 font.pixelSize: 14
                 selectionColor: authPopup.brandColor
-                selectedTextColor: (authPopup.brandColor === "#FFCC00") ? "#121218" : "#FFFFFF"
+                selectedTextColor: authPopup.wcagContrastText(authPopup.brandColor)
                 echoMode: (fieldRoot.isPassword && !fieldRoot.showPassword) ? TextInput.Password : TextInput.Normal
                 inputMethodHints: fieldRoot.inputMethodHints
                 onAccepted: fieldRoot.accepted()
@@ -219,7 +226,7 @@ Popup {
     component ArgonActionButton: Button {
         id: btnRoot
         property color btnColor: authPopup.brandColor
-        property color textColor: (btnColor === "#FFCC00") ? "#121218" : "#FFFFFF"
+        property color textColor: authPopup.wcagContrastText(btnColor)
         property string iconName: ""
         property bool isSecondary: false
 

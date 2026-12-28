@@ -171,7 +171,7 @@ ApplicationWindow {
     readonly property color colAccentActiveHl: Qt.rgba(colAccentActive.r, colAccentActive.g, colAccentActive.b, 0.08)
     readonly property color colTextPrimary: "#FFFFFF"
     readonly property color colTextSecondary: "#9E9EA8"
-    readonly property color colTextSubdued: "#5C5C66"
+    readonly property color colTextSubdued: "#8A8A96"
 
 
     // -------------------------------------------------------------------------
@@ -1121,7 +1121,9 @@ ApplicationWindow {
                             }
 
                             MouseArea {
-                                anchors.fill: parent
+                                anchors.centerIn: parent
+                                width: 48
+                                height: 48
                                 onClicked: searchTextInput.text = ""
                             }
                         }
@@ -1397,13 +1399,13 @@ ApplicationWindow {
                         border.color: window.colAccentGreen
                         border.width: 1.5
                         opacity: player.isShazamRecognizing ? 0.6 : 0.15
+                        scale: player.isShazamRecognizing ? 1.18 : 0.92
 
-                        NumberAnimation on scale {
-                            running: player.isShazamRecognizing
-                            loops: Animation.Infinite
-                            from: 0.8
-                            to: 1.3
-                            duration: 1500
+                        Behavior on scale {
+                            NumberAnimation { duration: 280; easing.type: Easing.OutCubic }
+                        }
+                        Behavior on opacity {
+                            NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
                         }
                     }
 
@@ -1417,13 +1419,13 @@ ApplicationWindow {
                         border.color: window.colAccentGreen
                         border.width: 1
                         opacity: player.isShazamRecognizing ? 0.3 : 0.08
+                        scale: player.isShazamRecognizing ? 1.28 : 0.96
 
-                        NumberAnimation on scale {
-                            running: player.isShazamRecognizing
-                            loops: Animation.Infinite
-                            from: 0.9
-                            to: 1.45
-                            duration: 1500
+                        Behavior on scale {
+                            NumberAnimation { duration: 320; easing.type: Easing.OutCubic }
+                        }
+                        Behavior on opacity {
+                            NumberAnimation { duration: 260; easing.type: Easing.OutCubic }
                         }
                     }
 
@@ -2742,15 +2744,16 @@ ApplicationWindow {
                                     color: window.colBgHighlight
 
                                     Rectangle {
-                                        anchors.left: parent.left
-                                        anchors.top: parent.top
-                                        anchors.bottom: parent.bottom
+                                        anchors.fill: parent
                                         radius: 3
-                                        width: Math.max(4, parent.width * Math.min(1.0, Math.max(0.0, player.storageUsagePercent / 100.0)))
                                         color: player.storageUsagePercent > 90 ? "#E05D5D" : (player.storageUsagePercent > 75 ? "#F2994A" : window.colAccentGreen)
 
-                                        Behavior on width {
-                                            NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
+                                        transform: Scale {
+                                            origin.x: 0
+                                            xScale: Math.max(0.02, Math.min(1.0, Math.max(0.0, player.storageUsagePercent / 100.0)))
+                                            Behavior on xScale {
+                                                NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
+                                            }
                                         }
                                     }
                                 }
@@ -3334,7 +3337,9 @@ ApplicationWindow {
                     }
 
                     MouseArea {
-                        anchors.fill: parent
+                        anchors.centerIn: parent
+                        width: 48
+                        height: 48
                         onClicked: {
                             player.triggerHaptic()
                             player.toggleCurrentFavorite()
@@ -3357,7 +3362,9 @@ ApplicationWindow {
                     }
 
                     MouseArea {
-                        anchors.fill: parent
+                        anchors.centerIn: parent
+                        width: 48
+                        height: 48
                         onClicked: {
                             player.triggerHaptic()
                             player.prevTrack()
@@ -3380,7 +3387,9 @@ ApplicationWindow {
                     }
 
                     MouseArea {
-                        anchors.fill: parent
+                        anchors.centerIn: parent
+                        width: 48
+                        height: 48
                         onClicked: {
                             player.triggerHaptic()
                             player.togglePlay()
@@ -3403,7 +3412,9 @@ ApplicationWindow {
                     }
 
                     MouseArea {
-                        anchors.fill: parent
+                        anchors.centerIn: parent
+                        width: 48
+                        height: 48
                         onClicked: {
                             player.triggerHaptic()
                             player.nextTrack()
@@ -3416,7 +3427,7 @@ ApplicationWindow {
             MouseArea {
                 id: miniPlayerGestureArea
                 anchors.fill: parent
-                anchors.rightMargin: 175 // Не блокирует кнопки управления мини-плеера (Like, Prev, Play/Pause, Next)
+                anchors.rightMargin: 196 // Не блокирует кнопки управления мини-плеера (Like, Prev, Play/Pause, Next)
                 preventStealing: true
                 cursorShape: Qt.PointingHandCursor
 

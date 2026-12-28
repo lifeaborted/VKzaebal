@@ -2357,41 +2357,56 @@ void AndroidPlayerBridge::startShazamRecognition() {
         });
     });
 #else
-    QThreadPool::globalInstance()->start([this]() {
-        std::string recordPath = m_audioCapture ? m_audioCapture->GetDefaultRecordPath()
-                                               : (PathManager::GetTempDir() + "/shazam_mic_record.wav").toStdString();
-        bool ok = m_audioCapture ? m_audioCapture->RecordToFile(recordPath, 7) : false;
+    std::string recordPath = m_audioCapture ? m_audioCapture->GetDefaultRecordPath()
+                                            : (PathManager::GetTempDir() + "/shazam_mic_record.wav").toStdString();
+    QPointer<AndroidPlayerBridge> safeThis(this);
+    QThreadPool::globalInstance()->start([safeThis, recordPath]() {
+        AudioCaptureService localCapture;
+        bool ok = localCapture.RecordToFile(recordPath, 7);
+
+        if (!safeThis) {
+            QFile::remove(QString::fromStdString(recordPath));
+            return;
+        }
 
         if (!ok) {
-            QMetaObject::invokeMethod(this, [this]() {
-                m_isShazamRecognizing = false;
+            QMetaObject::invokeMethod(safeThis, [safeThis]() {
+                if (!safeThis) return;
+                safeThis->m_isShazamRecognizing = false;
 #ifdef Q_OS_ANDROID
-                m_shazamStatus = "Распознавание микрофона на Android в разработке (требуется NDK запись звука). Доступно на Windows.";
+                safeThis->m_shazamStatus = "Распознавание микрофона на Android в разработке (требуется NDK запись звука). Доступно на Windows.";
 #else
-                m_shazamStatus = "Ошибка захвата звука с микрофона.";
+                safeThis->m_shazamStatus = "Ошибка захвата звука с микрофона.";
 #endif
-                emit shazamStateChanged();
+                emit safeThis->shazamStateChanged();
             }, Qt::QueuedConnection);
             return;
         }
 
-        QMetaObject::invokeMethod(this, [this]() {
-            m_shazamStatus = "Формирование отпечатка (DSP)...";
-            emit shazamStateChanged();
+        QMetaObject::invokeMethod(safeThis, [safeThis]() {
+            if (!safeThis) return;
+            safeThis->m_shazamStatus = "Формирование отпечатка (DSP)...";
+            emit safeThis->shazamStateChanged();
         }, Qt::QueuedConnection);
 
         char* raw_base64 = generate_shazam_signature(recordPath.c_str());
         QFile::remove(QString::fromStdString(recordPath));
 
+        if (!safeThis) {
+            if (raw_base64) free_shazam_string(raw_base64);
+            return;
+        }
+
         if (!raw_base64) {
-            QMetaObject::invokeMethod(this, [this]() {
-                m_isShazamRecognizing = false;
+            QMetaObject::invokeMethod(safeThis, [safeThis]() {
+                if (!safeThis) return;
+                safeThis->m_isShazamRecognizing = false;
 #ifdef Q_OS_ANDROID
-                m_shazamStatus = "На Android библиотека shazamio-core пока недоступна (требуется aarch64 Rust сборка). Доступно на Windows.";
+                safeThis->m_shazamStatus = "На Android библиотека shazamio-core пока недоступна (требуется aarch64 Rust сборка). Доступно на Windows.";
 #else
-                m_shazamStatus = "Ошибка: не удалось сформировать отпечаток трека.";
+                safeThis->m_shazamStatus = "Ошибка: не удалось сформировать отпечаток трека.";
 #endif
-                emit shazamStateChanged();
+                emit safeThis->shazamStateChanged();
             }, Qt::QueuedConnection);
             return;
         }
@@ -2399,19 +2414,20 @@ void AndroidPlayerBridge::startShazamRecognition() {
         QString base64Sig = QString::fromUtf8(raw_base64);
         free_shazam_string(raw_base64);
 
-        QMetaObject::invokeMethod(this, [this, base64Sig = std::move(base64Sig)]() {
-            m_shazamStatus = "Поиск трека в базе Shazam...";
-            emit shazamStateChanged();
+        QMetaObject::invokeMethod(safeThis, [safeThis, base64Sig = std::move(base64Sig)]() {
+            if (!safeThis) return;
+            safeThis->m_shazamStatus = "Поиск трека в базе Shazam...";
+            emit safeThis->shazamStateChanged();
 
             QJsonObject sigObj{ {"uri", base64Sig}, {"samplems", 12000} };
             QJsonObject rootObj{ {"signature", sigObj} };
             QByteArray jsonPayload = QJsonDocument(rootObj).toJson(QJsonDocument::Compact);
 
-            QNetworkAccessManager* mgr = m_core.GetNetworkManager();
+            QNetworkAccessManager* mgr = safeThis->m_core.GetNetworkManager();
             if (!mgr) {
-                m_isShazamRecognizing = false;
-                m_shazamStatus = "Ошибка: сетевой менеджер недоступен.";
-                emit shazamStateChanged();
+                safeThis->m_isShazamRecognizing = false;
+                safeThis->m_shazamStatus = "Ошибка: сетевой менеджер недоступен.";
+                emit safeThis->shazamStateChanged();
                 return;
             }
 
@@ -2423,23 +2439,24 @@ void AndroidPlayerBridge::startShazamRecognition() {
             request.setRawHeader("User-Agent", "Shazam Android/13.7.0");
 
             QNetworkReply* reply = mgr->post(request, jsonPayload);
-            connect(reply, &QNetworkReply::finished, this, [this, reply]() {
-                m_isShazamRecognizing = false;
+            connect(reply, &QNetworkReply::finished, safeThis.data(), [safeThis, reply]() {
+                reply->deleteLater();
+                if (!safeThis) return;
+                safeThis->m_isShazamRecognizing = false;
                 if (reply->error() == QNetworkReply::NoError) {
                     QJsonObject obj = QJsonDocument::fromJson(reply->readAll()).object();
                     QJsonObject trackObj = obj["track"].toObject();
                     if (trackObj.isEmpty()) {
-                        m_shazamStatus = "Трек не распознан. Возможно, его нет в базе Shazam.";
+                        safeThis->m_shazamStatus = "Трек не распознан. Возможно, его нет в базе Shazam.";
                     } else {
-                        m_shazamResultTitle = trackObj["title"].toString();
-                        m_shazamResultArtist = trackObj["subtitle"].toString();
-                        m_shazamStatus = "Успешно распознано!";
+                        safeThis->m_shazamResultTitle = trackObj["title"].toString();
+                        safeThis->m_shazamResultArtist = trackObj["subtitle"].toString();
+                        safeThis->m_shazamStatus = "Успешно распознано!";
                     }
                 } else {
-                    m_shazamStatus = "Ошибка связи с Shazam: " + reply->errorString();
+                    safeThis->m_shazamStatus = "Ошибка связи с Shazam: " + reply->errorString();
                 }
-                reply->deleteLater();
-                emit shazamStateChanged();
+                emit safeThis->shazamStateChanged();
             });
         }, Qt::QueuedConnection);
     });

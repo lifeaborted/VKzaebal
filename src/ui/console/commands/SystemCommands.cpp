@@ -177,7 +177,7 @@ namespace {
             } else if (arg == "mic") {
                 isMic = true;
                 filePath = ctx.audioCapture.GetDefaultRecordPath();
-                if (ctx.print) ctx.print("[Shazam] \xF0\x9F\x8E\xA4 Запись с микрофона (7 секунд)...\n> ");
+                if (ctx.print) ctx.print("[Shazam] [MIC] Запись с микрофона (7 секунд)...\n> ");
             } else if (!arg.empty()) {
                 filePath = arg;
             } else {

@@ -6,12 +6,16 @@ Item {
     id: root
     width: parent ? parent.width : 0
     height: parent ? parent.height : 0
+    x: 0
     y: 0
-    x: isOpen ? 0 : (parent ? parent.width : 1000)
-    visible: isOpen || (parent && x < parent.width)
-    Behavior on x {
-        NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
+    transform: Translate {
+        id: slideTransform
+        x: root.isOpen ? 0 : (root.parent ? root.parent.width : 1000)
+        Behavior on x {
+            NumberAnimation { duration: 250; easing.type: Easing.OutCubic }
+        }
     }
+    visible: root.isOpen || slideTransform.x < (root.parent ? root.parent.width : 1000)
 
     property bool isOpen: false
     property string title: ""
@@ -39,15 +43,15 @@ Item {
     signal moreClicked(int index, string title, string artist, bool isLibrary)
     signal albumSelected(string albumTitle, string albumArtist, string albumSource, int albumIndex)
 
-    readonly property color colBgBase: "#09090C"
-    readonly property color colBgSurfaceElevated: "#16161D"
-    readonly property color colBgHighlight: "#1F1F28"
-    readonly property color colBorderShell: "#14FFFFFF"
-    readonly property color colBorderInner: "#0DFFFFFF"
-    readonly property color colAccentGreen: "#47B881"
-    readonly property color colTextPrimary: "#FFFFFF"
-    readonly property color colTextSecondary: "#9E9EA8"
-    readonly property color colTextSubdued: "#5C5C66"
+    readonly property color colBgBase: (typeof window !== "undefined" && window.colBgBase) ? window.colBgBase : "#09090C"
+    readonly property color colBgSurfaceElevated: (typeof window !== "undefined" && window.colBgSurfaceElevated) ? window.colBgSurfaceElevated : "#16161D"
+    readonly property color colBgHighlight: (typeof window !== "undefined" && window.colBgHighlight) ? window.colBgHighlight : "#1F1F28"
+    readonly property color colBorderShell: (typeof window !== "undefined" && window.colBorderShell) ? window.colBorderShell : "#14FFFFFF"
+    readonly property color colBorderInner: (typeof window !== "undefined" && window.colBorderInner) ? window.colBorderInner : "#0DFFFFFF"
+    readonly property color colAccentGreen: (typeof window !== "undefined" && window.colAccentActive) ? window.colAccentActive : "#47B881"
+    readonly property color colTextPrimary: (typeof window !== "undefined" && window.colTextPrimary) ? window.colTextPrimary : "#FFFFFF"
+    readonly property color colTextSecondary: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9E9EA8"
+    readonly property color colTextSubdued: (typeof window !== "undefined" && window.colTextSubdued) ? window.colTextSubdued : "#8A8A96"
 
     Rectangle {
         anchors.fill: parent
@@ -80,7 +84,9 @@ Item {
                 }
 
                 MouseArea {
-                    anchors.fill: parent
+                    anchors.centerIn: parent
+                    width: 48
+                    height: 48
                     onClicked: root.backClicked()
                 }
             }

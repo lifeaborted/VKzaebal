@@ -7,6 +7,13 @@ Item {
 
     signal authRequested(string service)
 
+    function wcagContrastText(c) {
+        var col = Qt.color(c)
+        var lin = function(v) { return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+        var lum = 0.2126 * lin(col.r) + 0.7152 * lin(col.g) + 0.0722 * lin(col.b)
+        return lum > 0.1855 ? "#09090C" : "#FFFFFF"
+    }
+
     readonly property var services: [
         { id: "VK", label: "VKontakte", color: "#2787F5" },
         { id: "Yandex", label: "Яндекс Музыка", color: "#FFCC00" },
@@ -218,7 +225,7 @@ Item {
                     text: "Войти"
                     font.pixelSize: 16
                     font.bold: true
-                    color: root.selectedService === "Yandex" ? "#121218" : "#FFFFFF"
+                    color: root.wcagContrastText(root.selectedColor)
                 }
 
                 MouseArea {

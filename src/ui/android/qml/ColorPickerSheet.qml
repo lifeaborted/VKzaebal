@@ -21,6 +21,13 @@ Item {
     signal colorAccepted(string hexColor)
     signal closed()
 
+    function wcagContrastText(c) {
+        var col = Qt.color(c)
+        var lin = function(v) { return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+        var lum = 0.2126 * lin(col.r) + 0.7152 * lin(col.g) + 0.0722 * lin(col.b)
+        return lum > 0.1855 ? "#09090C" : "#FFFFFF"
+    }
+
     function open(title, initialHex, defaultHex) {
         targetTitle = title
         initialColor = Qt.color(initialHex || "#47B881")
@@ -242,32 +249,39 @@ Item {
                     }
                 }
 
-                // Hue Gradient Track
-                Rectangle {
+                // Hue Gradient Track (48px touch target)
+                Item {
                     Layout.fillWidth: true
-                    height: 18
-                    radius: 9
-                    gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0.00; color: "#FF0000" }
-                        GradientStop { position: 0.17; color: "#FFFF00" }
-                        GradientStop { position: 0.33; color: "#00FF00" }
-                        GradientStop { position: 0.50; color: "#00FFFF" }
-                        GradientStop { position: 0.67; color: "#0000FF" }
-                        GradientStop { position: 0.83; color: "#FF00FF" }
-                        GradientStop { position: 1.00; color: "#FF0000" }
-                    }
+                    height: 48
 
-                    // Thumb
                     Rectangle {
-                        x: Math.max(0, Math.min(parent.width - width, root.currentH * parent.width - width / 2))
+                        anchors.left: parent.left
+                        anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 22
-                        height: 22
-                        radius: 11
-                        color: Qt.hsva(root.currentH, 1.0, 1.0, 1.0)
-                        border.color: "#FFFFFF"
-                        border.width: 2
+                        height: 18
+                        radius: 9
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0.00; color: "#FF0000" }
+                            GradientStop { position: 0.17; color: "#FFFF00" }
+                            GradientStop { position: 0.33; color: "#00FF00" }
+                            GradientStop { position: 0.50; color: "#00FFFF" }
+                            GradientStop { position: 0.67; color: "#0000FF" }
+                            GradientStop { position: 0.83; color: "#FF00FF" }
+                            GradientStop { position: 1.00; color: "#FF0000" }
+                        }
+
+                        // Thumb
+                        Rectangle {
+                            x: Math.max(0, Math.min(parent.width - width, root.currentH * parent.width - width / 2))
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 22
+                            height: 22
+                            radius: 11
+                            color: Qt.hsva(root.currentH, 1.0, 1.0, 1.0)
+                            border.color: "#FFFFFF"
+                            border.width: 2
+                        }
                     }
 
                     MouseArea {
@@ -304,25 +318,32 @@ Item {
                     }
                 }
 
-                Rectangle {
+                Item {
                     Layout.fillWidth: true
-                    height: 18
-                    radius: 9
-                    gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0.0; color: Qt.hsva(root.currentH, 0.0, root.currentV, 1.0) }
-                        GradientStop { position: 1.0; color: Qt.hsva(root.currentH, 1.0, root.currentV, 1.0) }
-                    }
+                    height: 48
 
                     Rectangle {
-                        x: Math.max(0, Math.min(parent.width - width, root.currentS * parent.width - width / 2))
+                        anchors.left: parent.left
+                        anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 22
-                        height: 22
-                        radius: 11
-                        color: root.currentColor
-                        border.color: "#FFFFFF"
-                        border.width: 2
+                        height: 18
+                        radius: 9
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0.0; color: Qt.hsva(root.currentH, 0.0, root.currentV, 1.0) }
+                            GradientStop { position: 1.0; color: Qt.hsva(root.currentH, 1.0, root.currentV, 1.0) }
+                        }
+
+                        Rectangle {
+                            x: Math.max(0, Math.min(parent.width - width, root.currentS * parent.width - width / 2))
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 22
+                            height: 22
+                            radius: 11
+                            color: root.currentColor
+                            border.color: "#FFFFFF"
+                            border.width: 2
+                        }
                     }
 
                     MouseArea {
@@ -359,25 +380,32 @@ Item {
                     }
                 }
 
-                Rectangle {
+                Item {
                     Layout.fillWidth: true
-                    height: 18
-                    radius: 9
-                    gradient: Gradient {
-                        orientation: Gradient.Horizontal
-                        GradientStop { position: 0.0; color: "#000000" }
-                        GradientStop { position: 1.0; color: Qt.hsva(root.currentH, root.currentS, 1.0, 1.0) }
-                    }
+                    height: 48
 
                     Rectangle {
-                        x: Math.max(0, Math.min(parent.width - width, root.currentV * parent.width - width / 2))
+                        anchors.left: parent.left
+                        anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        width: 22
-                        height: 22
-                        radius: 11
-                        color: root.currentColor
-                        border.color: "#FFFFFF"
-                        border.width: 2
+                        height: 18
+                        radius: 9
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0.0; color: "#000000" }
+                            GradientStop { position: 1.0; color: Qt.hsva(root.currentH, root.currentS, 1.0, 1.0) }
+                        }
+
+                        Rectangle {
+                            x: Math.max(0, Math.min(parent.width - width, root.currentV * parent.width - width / 2))
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 22
+                            height: 22
+                            radius: 11
+                            color: root.currentColor
+                            border.color: "#FFFFFF"
+                            border.width: 2
+                        }
                     }
 
                     MouseArea {
@@ -430,8 +458,8 @@ Item {
                         text: "Применить"
                         font.pixelSize: 13
                         font.bold: true
-                        // Dynamic text contrast color
-                        color: root.currentV > 0.6 && root.currentS < 0.7 ? "#09090C" : "#FFFFFF"
+                        // Dynamic WCAG 2.2 relative luminance contrast text color
+                        color: root.wcagContrastText(root.currentColor)
                     }
 
                     MouseArea {

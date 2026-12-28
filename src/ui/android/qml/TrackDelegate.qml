@@ -9,7 +9,7 @@ Rectangle {
 
     readonly property var itemData: (typeof modelData !== "undefined" && modelData !== null) ? modelData : model
 
-    color: (itemData && itemData.isPlaying) ? "#1447B881" : (itemMouse.pressed ? "#16161D" : "transparent")
+    color: (itemData && itemData.isPlaying) ? ((typeof window !== "undefined" && window.colAccentGreenHl) ? window.colAccentGreenHl : "#1447B881") : (itemMouse.pressed ? ((typeof window !== "undefined" && window.colBgSurfaceElevated) ? window.colBgSurfaceElevated : "#16161D") : "transparent")
 
     signal trackClicked()
     signal likeClicked()
@@ -19,7 +19,7 @@ Rectangle {
     MouseArea {
         id: itemMouse
         anchors.fill: parent
-        anchors.rightMargin: 80 // Надежный отступ, чтобы не перекрывать кнопки лайка и меню
+        anchors.rightMargin: 100 // Надежный отступ, чтобы не перекрывать кнопки лайка и меню
         onClicked: root.trackClicked()
     }
 
@@ -35,8 +35,8 @@ Rectangle {
             width: 44
             height: 44
             radius: 6
-            color: "#16161D"
-            border.color: "#14FFFFFF"
+            color: (typeof window !== "undefined" && window.colBgSurfaceElevated) ? window.colBgSurfaceElevated : "#16161D"
+            border.color: (typeof window !== "undefined" && window.colBorderShell) ? window.colBorderShell : "#14FFFFFF"
             clip: true
 
             Image {
@@ -83,7 +83,7 @@ Rectangle {
                 text: (root.itemData && root.itemData.title) || "Без названия"
                 font.pixelSize: 13
                 font.bold: true
-                color: (root.itemData && root.itemData.isPlaying) ? "#47B881" : "#FFFFFF"
+                color: (root.itemData && root.itemData.isPlaying) ? ((typeof window !== "undefined" && window.colAccentActive) ? window.colAccentActive : "#47B881") : ((typeof window !== "undefined" && window.colTextPrimary) ? window.colTextPrimary : "#FFFFFF")
                 Layout.fillWidth: true
                 elide: Text.ElideRight
             }
@@ -95,7 +95,7 @@ Rectangle {
                 Text {
                     text: (root.itemData && root.itemData.artist) !== "" ? root.itemData.artist : "Неизвестный исполнитель"
                     font.pixelSize: 11
-                    color: "#9E9EA8"
+                    color: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9E9EA8"
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                 }
@@ -104,7 +104,7 @@ Rectangle {
                     text: (root.itemData && root.itemData.durationStr) || ""
                     font.pixelSize: 10
                     font.family: "JetBrains Mono"
-                    color: "#5C5C66"
+                    color: (typeof window !== "undefined" && window.colTextSubdued) ? window.colTextSubdued : "#8A8A96"
                     visible: text !== ""
                 }
             }
@@ -112,21 +112,21 @@ Rectangle {
 
         // Две кнопки справа: Лайк и •••
         RowLayout {
-            Layout.preferredWidth: 84
-            Layout.preferredHeight: 44
+            Layout.preferredWidth: 96
+            Layout.preferredHeight: 48
             Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-            spacing: 4
+            spacing: 0
 
             // Кнопка Лайк
             Item {
-                Layout.preferredWidth: 38
-                Layout.preferredHeight: 44
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
 
                 ArgonIcon {
                     anchors.centerIn: parent
                     name: (root.itemData && root.itemData.isLibrary) ? "heart-fill" : "heart"
                     size: 17
-                    color: (root.itemData && root.itemData.isLibrary) ? window.colAccentActive : "#5C5C66"
+                    color: (root.itemData && root.itemData.isLibrary) ? window.colAccentActive : ((typeof window !== "undefined" && window.colTextSubdued) ? window.colTextSubdued : "#8A8A96")
                 }
 
                 MouseArea {
@@ -137,14 +137,14 @@ Rectangle {
 
             // Кнопка •••
             Item {
-                Layout.preferredWidth: 38
-                Layout.preferredHeight: 44
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
 
                 ArgonIcon {
                     anchors.centerIn: parent
                     name: "more"
                     size: 17
-                    color: "#9E9EA8"
+                    color: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9E9EA8"
                 }
 
                 MouseArea {

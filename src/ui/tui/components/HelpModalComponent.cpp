@@ -170,7 +170,7 @@ ftxui::Element HelpModalComponent::RenderHelpView() {
         visibleRows.push_back(std::move(allRows[i]));
     }
 
-    const std::string kSysInfoBtnText = " 🛈 Дополнительная информация ";
+    const std::string kSysInfoBtnText = " [i] Дополнительная информация ";
 
     bool isBtnActive = m_isSysInfoBtnHovered || m_isSysInfoBtnFocused;
     ftxui::Element sysInfoBtn = ftxui::text(kSysInfoBtnText)
