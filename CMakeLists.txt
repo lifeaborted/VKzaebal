@@ -290,6 +290,7 @@ endif()
 find_package(qt6keychain QUIET CONFIG)
 if(NOT TARGET qt6keychain)
     set(BUILD_SHARED_LIBS_SAVED ${BUILD_SHARED_LIBS})
+    set(BUILD_TESTING_SAVED ${BUILD_TESTING})
     set(BUILD_SHARED_LIBS OFF)
     set(BUILD_TRANSLATIONS OFF CACHE BOOL "" FORCE)
     set(BUILD_TEST_APPLICATION OFF CACHE BOOL "" FORCE)
@@ -302,6 +303,7 @@ if(NOT TARGET qt6keychain)
     )
     FetchContent_MakeAvailable(qtkeychain)
     set(BUILD_SHARED_LIBS ${BUILD_SHARED_LIBS_SAVED})
+    set(BUILD_TESTING ${BUILD_TESTING_SAVED} CACHE BOOL "" FORCE)
 endif()
 
 # 3. Подключаем FTXUI для нативного TUI интерфейса (проверяем Conan или FetchContent)
@@ -489,4 +491,40 @@ if(NOT ANDROID)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/covers")
         install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/covers" DESTINATION "${CMAKE_INSTALL_BINDIR}")
     endif()
+endif()
+
+# ==============================================================================
+# Automated C++ Unit / Integration Tests (Desktop only)
+# ==============================================================================
+option(BUILD_TESTING "Build C++ unit tests" OFF)
+if(BUILD_TESTING AND NOT ANDROID)
+    find_package(Qt6 REQUIRED COMPONENTS Test)
+    enable_testing()
+
+    add_executable(VKAudioPlayerTests
+        tests/cpp/test_core.cpp
+        src/utils/buffer/RingBuffer.cpp
+        src/utils/parser/MpegTsDemuxer.cpp
+        src/services/database/DatabaseManager.cpp
+        src/services/database/repositories/TrackRepository.cpp
+        src/services/database/repositories/PlaylistRepository.cpp
+        src/services/database/repositories/SessionRepository.cpp
+        src/core/playlist/PlaylistManager.cpp
+        src/services/network/NetworkStreamer.cpp
+        src/core/api/vk/VkDeviceManager.cpp
+        src/utils/logger/Logger.cpp
+        src/utils/path/PathManager.cpp
+        libs/tiny-aes/aes.c
+    )
+    target_include_directories(VKAudioPlayerTests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+        ${CMAKE_CURRENT_SOURCE_DIR}/libs/tiny-aes
+    )
+    target_link_libraries(VKAudioPlayerTests PRIVATE
+        Qt6::Core
+        Qt6::Network
+        Qt6::Sql
+        Qt6::Test
+    )
+    add_test(NAME VKAudioPlayerTests COMMAND VKAudioPlayerTests)
 endif()
