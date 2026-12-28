@@ -261,7 +261,7 @@ void DatabaseManager::CreateTables() {
 }
 
 void DatabaseManager::SetSetting(const QString& key, const QString& value) {
-    QSqlQuery query;
+    QSqlQuery query(m_db);
     query.prepare("INSERT OR REPLACE INTO Settings (key, value) VALUES (:key, :value)");
     query.bindValue(":key", key);
     query.bindValue(":value", value);
@@ -269,7 +269,7 @@ void DatabaseManager::SetSetting(const QString& key, const QString& value) {
 }
 
 QString DatabaseManager::GetSetting(const QString& key) const {
-    QSqlQuery query;
+    QSqlQuery query(m_db);
     query.prepare("SELECT value FROM Settings WHERE key = :key");
     query.bindValue(":key", key);
     if (query.exec() && query.next()) {
@@ -279,7 +279,7 @@ QString DatabaseManager::GetSetting(const QString& key) const {
 }
 
 void DatabaseManager::ClearSetting(const QString& key) {
-    QSqlQuery query;
+    QSqlQuery query(m_db);
     query.prepare("DELETE FROM Settings WHERE key = :key");
     query.bindValue(":key", key);
     query.exec();

@@ -137,8 +137,9 @@ private:
     std::unique_ptr<TuiTrackService> m_trackService;
 
     int m_activeScreenIndex = 0;
+    std::atomic<int> m_activeScreenIndexAtomic{0};
     bool m_showSidebar = true;
-    bool m_isOnline = true;
+    std::atomic<bool> m_isOnline{true};
     ftxui::Component m_tabContainer;
     ftxui::Component m_rootContainer;
     ftxui::Component m_mainComponent;
@@ -151,6 +152,7 @@ private:
     QTimer* m_spectrumTimer = nullptr;
     QTimer* m_statusTimer = nullptr;
     int m_searchThrottleCounter = 0;
+    int m_spectrumDecayTicks = 0;
 };
 
 } // namespace tui

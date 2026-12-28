@@ -18,6 +18,7 @@
 
 #include <ftxui/dom/linear_gradient.hpp>
 #include <QCoreApplication>
+#include <QPointer>
 #include <QTimer>
 #include <QNetworkInformation>
 #include <iostream>
@@ -121,10 +122,13 @@ TuiController::TuiController(
     m_statusTimer = new QTimer(this);
     m_statusTimer->setSingleShot(true);
     connect(m_statusTimer, &QTimer::timeout, this, [this]() {
-        if (m_nowPlayingScreen) {
-            m_nowPlayingScreen->SetStatusMessage("");
-            m_screen.PostEvent(ftxui::Event::Custom);
-        }
+        QPointer<TuiController> safeThis(this);
+        m_screen.Post([safeThis]() {
+            if (safeThis && safeThis->m_nowPlayingScreen) {
+                safeThis->m_nowPlayingScreen->SetStatusMessage("");
+            }
+        });
+        m_screen.PostEvent(ftxui::Event::Custom);
     });
 }
 
@@ -179,11 +183,15 @@ void TuiController::SetupComponents() {
     if (m_configService) {
         m_nowPlayingScreen->SetAutoScroll(m_configService->GetAutoScroll());
     }
-    m_router.CheckSourceAuthorized(sidebarId, [this, sidebarId](bool isAuth) {
-        if (m_nowPlayingScreen) {
-            m_nowPlayingScreen->SetActiveSource(sidebarId, isAuth);
-            m_screen.PostEvent(ftxui::Event::Custom);
-        }
+    QPointer<TuiController> selfPtr(this);
+    m_router.CheckSourceAuthorized(sidebarId, [selfPtr, sidebarId](bool isAuth) {
+        if (!selfPtr) return;
+        selfPtr->m_screen.Post([selfPtr, sidebarId, isAuth]() {
+            if (selfPtr && selfPtr->m_nowPlayingScreen) {
+                selfPtr->m_nowPlayingScreen->SetActiveSource(sidebarId, isAuth);
+            }
+        });
+        selfPtr->m_screen.PostEvent(ftxui::Event::Custom);
     });
 
     m_searchScreen = std::make_shared<SearchScreen>(m_audio, m_playlist, *m_coverRenderer, m_sidebar);
@@ -234,16 +242,18 @@ void TuiController::SetupComponents() {
     if (vkAuth) {
         connect(vkAuth, &VkAuthService::CodeRequired, this, [this](const QString& method, const QString& sid, const QString& phoneMask) {
             (void)sid;
-            if (m_vkLoginModal) {
-                m_vkLoginModal->SetCodeRequired(method.toStdString(), phoneMask.toStdString());
-                m_screen.PostEvent(ftxui::Event::Custom);
-            }
+            QPointer<TuiController> safeThis(this);
+            std::string methodStr = method.toStdString();
+            std::string maskStr = phoneMask.toStdString();
+            m_screen.Post([safeThis, methodStr, maskStr]() {
+                if (safeThis && safeThis->m_vkLoginModal) {
+                    safeThis->m_vkLoginModal->SetCodeRequired(methodStr, maskStr);
+                }
+            });
+            m_screen.PostEvent(ftxui::Event::Custom);
         });
         connect(vkAuth, &VkAuthService::AuthSuccess, this, [this](const std::string& token, const std::string& secret, int userId) {
             (void)userId;
-            if (m_vkLoginModal) {
-                m_vkLoginModal->Hide();
-            }
             m_router.GetAuthManager()->SaveToken(token, "VK");
             m_router.GetAuthManager()->SaveSecret(secret, "VK");
             SetStatusMessage("[УСПЕХ] Авторизация в VK успешно завершена!");
@@ -253,37 +263,58 @@ void TuiController::SetupComponents() {
                 vk->SetSecret(secret);
                 vk->FetchAllUserAudio(0, 200);
             }
-            if (m_nowPlayingScreen) {
-                m_nowPlayingScreen->SetActiveSource("VK", true);
-            }
+            QPointer<TuiController> safeThis(this);
+            m_screen.Post([safeThis]() {
+                if (!safeThis) return;
+                if (safeThis->m_vkLoginModal) {
+                    safeThis->m_vkLoginModal->Hide();
+                }
+                if (safeThis->m_nowPlayingScreen) {
+                    safeThis->m_nowPlayingScreen->SetActiveSource("VK", true);
+                }
+            });
             m_screen.PostEvent(ftxui::Event::Custom);
         });
         connect(vkAuth, &VkAuthService::AuthError, this, [this](const QString& err) {
-            if (m_vkLoginModal) {
-                m_vkLoginModal->SetError(err.toStdString());
-                m_screen.PostEvent(ftxui::Event::Custom);
-            }
+            QPointer<TuiController> safeThis(this);
+            std::string errStr = err.toStdString();
+            m_screen.Post([safeThis, errStr]() {
+                if (safeThis && safeThis->m_vkLoginModal) {
+                    safeThis->m_vkLoginModal->SetError(errStr);
+                }
+            });
+            m_screen.PostEvent(ftxui::Event::Custom);
         });
         connect(vkAuth, &VkAuthService::StatusChanged, this, [this](const QString& st) {
-            if (m_vkLoginModal) {
-                m_vkLoginModal->SetStatus(st.toStdString());
-                m_screen.PostEvent(ftxui::Event::Custom);
-            }
+            QPointer<TuiController> safeThis(this);
+            std::string statusStr = st.toStdString();
+            m_screen.Post([safeThis, statusStr]() {
+                if (safeThis && safeThis->m_vkLoginModal) {
+                    safeThis->m_vkLoginModal->SetStatus(statusStr);
+                }
+            });
+            m_screen.PostEvent(ftxui::Event::Custom);
         });
     }
 
     connect(&m_router, &SourceRouter::SourceAuthRequired, this, [this](const std::string& source) {
-        if (m_nowPlayingScreen) {
-            m_nowPlayingScreen->SetActiveSource(source, false);
-            m_screen.PostEvent(ftxui::Event::Custom);
-        }
+        QPointer<TuiController> safeThis(this);
+        m_screen.Post([safeThis, source]() {
+            if (safeThis && safeThis->m_nowPlayingScreen) {
+                safeThis->m_nowPlayingScreen->SetActiveSource(source, false);
+            }
+        });
+        m_screen.PostEvent(ftxui::Event::Custom);
     });
 
     connect(&m_router, &SourceRouter::SourceAuthSuccess, this, [this](const std::string& source) {
-        if (m_nowPlayingScreen) {
-            m_nowPlayingScreen->SetActiveSource(source, true);
-            m_screen.PostEvent(ftxui::Event::Custom);
-        }
+        QPointer<TuiController> safeThis(this);
+        m_screen.Post([safeThis, source]() {
+            if (safeThis && safeThis->m_nowPlayingScreen) {
+                safeThis->m_nowPlayingScreen->SetActiveSource(source, true);
+            }
+        });
+        m_screen.PostEvent(ftxui::Event::Custom);
     });
 
     m_modalManager.RegisterModal(m_playlistModal);
@@ -297,12 +328,17 @@ void TuiController::SetupComponents() {
 
     // Wire live config reload
     m_themeConfig->OnConfigChanged = [this]() {
-        m_currentTheme = m_themeConfig->GetTheme();
+        ThemePalette newTheme = m_themeConfig->GetTheme();
         auto vis = m_themeConfig->GetVisualizerConfig();
-        if (m_sidebar) m_sidebar->UpdateTheme(m_currentTheme);
-        if (m_nowPlayingScreen) m_nowPlayingScreen->UpdateTheme(m_currentTheme, vis);
-        if (m_searchScreen) m_searchScreen->UpdateTheme(m_currentTheme);
-        m_modalManager.UpdateTheme(m_currentTheme);
+        QPointer<TuiController> safeThis(this);
+        m_screen.Post([safeThis, newTheme, vis]() {
+            if (!safeThis) return;
+            safeThis->m_currentTheme = newTheme;
+            if (safeThis->m_sidebar) safeThis->m_sidebar->UpdateTheme(safeThis->m_currentTheme);
+            if (safeThis->m_nowPlayingScreen) safeThis->m_nowPlayingScreen->UpdateTheme(safeThis->m_currentTheme, vis);
+            if (safeThis->m_searchScreen) safeThis->m_searchScreen->UpdateTheme(safeThis->m_currentTheme);
+            safeThis->m_modalManager.UpdateTheme(safeThis->m_currentTheme);
+        });
         m_screen.PostEvent(ftxui::Event::Custom);
     };
 
@@ -335,10 +371,14 @@ void TuiController::SetupComponents() {
         } else if (cmd == "settings" || cmd == "cfg" || cmd == "config") {
             OpenSettingsModal();
         } else if (m_dispatcher) {
-            m_dispatcher->Dispatch(cmd);
-            if (cmd.rfind("pl", 0) == 0) {
-                ReloadPlaylists();
-            }
+            QPointer<TuiController> safeThis(this);
+            QMetaObject::invokeMethod(this, [safeThis, cmd]() {
+                if (!safeThis || !safeThis->m_dispatcher) return;
+                safeThis->m_dispatcher->Dispatch(cmd);
+                if (cmd.rfind("pl", 0) == 0) {
+                    safeThis->ReloadPlaylists();
+                }
+            }, Qt::QueuedConnection);
         }
         m_screen.PostEvent(ftxui::Event::Custom);
     };
@@ -711,7 +751,7 @@ void TuiController::WireCallbacks() {
                 m_screen.PostEvent(ftxui::Event::Custom);
             }, Qt::QueuedConnection);
         } else {
-            if (!m_isOnline) {
+            if (!m_isOnline.load(std::memory_order_acquire)) {
                 m_screen.Post([this]() {
                     m_searchScreen->SetSearchResults({}, "Нет подключения к сети [OFFLINE]");
                 });
@@ -749,7 +789,7 @@ void TuiController::WireCallbacks() {
     };
 
     m_searchScreen->OnLoadMoreResults = [this](const std::string& query, const std::string& source, int offset) {
-        if (!m_isOnline) return;
+        if (!m_isOnline.load(std::memory_order_acquire)) return;
         QMetaObject::invokeMethod(QCoreApplication::instance(), [this, query, source, offset]() {
             m_router.Search(source, query, 50, offset, [this](const std::vector<Track>& tracks, const std::string&) {
                 std::unordered_map<std::string, std::string> plMap;
@@ -768,28 +808,35 @@ void TuiController::WireCallbacks() {
     };
 
     m_searchScreen->OnPlayTrackNow = [this](const Track& track) {
-        QMetaObject::invokeMethod(QCoreApplication::instance(), [this, track]() {
-            bool jumpToPos = m_configService ? m_configService->GetJumpToSourceTrack() : true;
+        std::string curSource = m_sidebar ? m_sidebar->GetSelectedId() : "";
+        QPointer<TuiController> safeThis(this);
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [safeThis, track, curSource]() {
+            if (!safeThis) return;
+            bool jumpToPos = safeThis->m_configService ? safeThis->m_configService->GetJumpToSourceTrack() : true;
             if (jumpToPos) {
-                std::string curSource = m_sidebar ? m_sidebar->GetSelectedId() : "";
                 if (!track.source.empty() && track.source != "All" && track.source != "Offline" &&
                     track.source != "Custom" && track.source.rfind("Custom:", 0) != 0 &&
                     !curSource.empty() && curSource != track.source) {
-                    if (m_sidebar) m_sidebar->SetSelectedId(track.source);
-                    emit SourceChanged(track.source);
+                    std::string newSource = track.source;
+                    safeThis->m_screen.Post([safeThis, newSource]() {
+                        if (safeThis && safeThis->m_sidebar) {
+                            safeThis->m_sidebar->SetSelectedId(newSource);
+                        }
+                    });
+                    emit safeThis->SourceChanged(track.source);
                 }
-                int existingIdx = m_playlist.FindTrackIndexById(track.id);
+                int existingIdx = safeThis->m_playlist.FindTrackIndexById(track.id);
                 if (existingIdx >= 0) {
-                    m_playlist.JumpTo(existingIdx);
+                    safeThis->m_playlist.JumpTo(existingIdx);
                 } else {
-                    m_playlist.SetActiveTrack(track);
-                    m_playbackCtrl.AttemptPlay(track);
-                    OnTrackChanged(track);
+                    safeThis->m_playlist.SetActiveTrack(track);
+                    safeThis->m_playbackCtrl.AttemptPlay(track);
+                    safeThis->OnTrackChanged(track);
                 }
             } else {
-                m_playlist.SetActiveTrack(track);
-                m_playbackCtrl.AttemptPlay(track);
-                OnTrackChanged(track);
+                safeThis->m_playlist.SetActiveTrack(track);
+                safeThis->m_playbackCtrl.AttemptPlay(track);
+                safeThis->OnTrackChanged(track);
             }
         }, Qt::QueuedConnection);
     };
@@ -824,6 +871,7 @@ void TuiController::WireCallbacks() {
 
 void TuiController::SwitchScreen(ScreenType type) {
     m_activeScreenIndex = static_cast<int>(type);
+    m_activeScreenIndexAtomic.store(m_activeScreenIndex, std::memory_order_release);
     if (m_tabContainer) {
         if (type == ScreenType::NOW_PLAYING && m_nowPlayingScreen) {
             if (m_searchScreen) {
@@ -953,14 +1001,17 @@ void TuiController::SetStatusMessage(const std::string& rawMsg) {
         msg = msg.substr(0, 87) + "...";
     }
 
-    if (m_nowPlayingScreen) {
-        m_nowPlayingScreen->SetStatusMessage(msg);
-    }
+    QPointer<TuiController> safeThis(this);
+    m_screen.Post([safeThis, msg]() {
+        if (safeThis && safeThis->m_nowPlayingScreen) {
+            safeThis->m_nowPlayingScreen->SetStatusMessage(msg);
+        }
+    });
 
     // Safely start timer on Qt thread via invokeMethod
-    QMetaObject::invokeMethod(this, [this]() {
-        if (m_statusTimer) {
-            m_statusTimer->start(3500);
+    QMetaObject::invokeMethod(this, [safeThis]() {
+        if (safeThis && safeThis->m_statusTimer) {
+            safeThis->m_statusTimer->start(3500);
         }
     }, Qt::QueuedConnection);
 
@@ -979,9 +1030,13 @@ void TuiController::OnTrackChanged(const Track& track) {
     if (m_coverRenderer) {
         m_coverRenderer->RequestCover(track.coverUrl);
     }
-    if (m_nowPlayingScreen) {
-        m_nowPlayingScreen->SetCurrentTrackLiked(m_favoriteTrackIds.count(track.id) > 0);
-    }
+    bool liked = (m_favoriteTrackIds.count(track.id) > 0);
+    QPointer<TuiController> safeThis(this);
+    m_screen.Post([safeThis, liked]() {
+        if (safeThis && safeThis->m_nowPlayingScreen) {
+            safeThis->m_nowPlayingScreen->SetCurrentTrackLiked(liked);
+        }
+    });
     m_screen.PostEvent(ftxui::Event::Custom);
 }
 
@@ -991,14 +1046,20 @@ void TuiController::OnAudioFetched(const std::vector<Track>& tracks) {
             m_favoriteTrackIds.insert(t.id);
         }
     }
-    if (m_searchScreen) {
-        m_searchScreen->SetFavoriteTrackIds(m_favoriteTrackIds);
-    }
-    if (m_nowPlayingScreen) {
-        m_nowPlayingScreen->SetFavoriteTrackIds(m_favoriteTrackIds);
-        Track cur = m_playlist.GetCurrentTrack();
-        m_nowPlayingScreen->SetCurrentTrackLiked(m_favoriteTrackIds.count(cur.id) > 0);
-    }
+    auto favCopy = m_favoriteTrackIds;
+    Track cur = m_playlist.GetCurrentTrack();
+    bool curLiked = (favCopy.count(cur.id) > 0);
+    QPointer<TuiController> safeThis(this);
+    m_screen.Post([safeThis, favCopy = std::move(favCopy), curLiked]() {
+        if (!safeThis) return;
+        if (safeThis->m_searchScreen) {
+            safeThis->m_searchScreen->SetFavoriteTrackIds(favCopy);
+        }
+        if (safeThis->m_nowPlayingScreen) {
+            safeThis->m_nowPlayingScreen->SetFavoriteTrackIds(favCopy);
+            safeThis->m_nowPlayingScreen->SetCurrentTrackLiked(curLiked);
+        }
+    });
     m_screen.PostEvent(ftxui::Event::Custom);
 }
 
@@ -1009,24 +1070,31 @@ void TuiController::OnFinishedFetching() {
 void TuiController::OnSpectrumTick() {
     if (!m_isRunning) return;
 
-    if (m_audio.IsPlaying()) {
-        if (m_activeScreenIndex == 0) {
+    const bool playing = m_audio.IsPlaying();
+    const int screenIdx = m_activeScreenIndexAtomic.load(std::memory_order_acquire);
+    const bool advanceTicker = (++m_searchThrottleCounter % 4 == 0);
+    QPointer<TuiController> safeThis(this);
+
+    if (playing) {
+        m_spectrumDecayTicks = 45;
+        if (screenIdx == 0) {
             std::vector<float> fft = m_audio.GetSpectrumData();
-            if (m_nowPlayingScreen) {
-                m_nowPlayingScreen->UpdateSpectrum(fft);
-                if (++m_searchThrottleCounter % 4 == 0) {
-                    m_nowPlayingScreen->AdvanceTicker();
+            m_screen.Post([safeThis, fft = std::move(fft), advanceTicker]() {
+                if (!safeThis || !safeThis->m_nowPlayingScreen) return;
+                safeThis->m_nowPlayingScreen->UpdateSpectrum(fft);
+                if (advanceTicker) {
+                    safeThis->m_nowPlayingScreen->AdvanceTicker();
                 }
-            }
+            });
             m_screen.PostEvent(ftxui::Event::Custom);
-        } else if (m_activeScreenIndex == 1) {
+        } else if (screenIdx == 1 && advanceTicker) {
             // On Search screen: advance ticker for smooth marquee text scrolling
-            if (m_searchScreen) {
-                if (++m_searchThrottleCounter % 4 == 0) {
-                    m_searchScreen->AdvanceTicker();
-                    m_screen.PostEvent(ftxui::Event::Custom);
+            m_screen.Post([safeThis]() {
+                if (safeThis && safeThis->m_searchScreen) {
+                    safeThis->m_searchScreen->AdvanceTicker();
                 }
-            }
+            });
+            m_screen.PostEvent(ftxui::Event::Custom);
         }
 
         Track cur = m_playlist.GetCurrentTrack();
@@ -1035,23 +1103,30 @@ void TuiController::OnSpectrumTick() {
             m_coverRenderer->RequestCover(cur.coverUrl);
         }
     } else {
-        if (m_activeScreenIndex == 1 && m_searchScreen) {
-            if (++m_searchThrottleCounter % 4 == 0) {
-                m_searchScreen->AdvanceTicker();
-                m_screen.PostEvent(ftxui::Event::Custom);
-            }
+        if (screenIdx == 1 && advanceTicker) {
+            m_screen.Post([safeThis]() {
+                if (safeThis && safeThis->m_searchScreen) {
+                    safeThis->m_searchScreen->AdvanceTicker();
+                }
+            });
+            m_screen.PostEvent(ftxui::Event::Custom);
         }
-        if (m_nowPlayingScreen && m_activeScreenIndex == 0) {
-            bool needRefresh = false;
-            if (m_nowPlayingScreen->HasActiveSpectrum()) {
-                m_nowPlayingScreen->UpdateSpectrum({});
-                needRefresh = true;
+        if (screenIdx == 0) {
+            bool decaySpectrum = false;
+            if (m_spectrumDecayTicks > 0) {
+                --m_spectrumDecayTicks;
+                decaySpectrum = true;
             }
-            if (++m_searchThrottleCounter % 4 == 0) {
-                m_nowPlayingScreen->AdvanceTicker();
-                needRefresh = true;
-            }
-            if (needRefresh) {
+            if (decaySpectrum || advanceTicker) {
+                m_screen.Post([safeThis, decaySpectrum, advanceTicker]() {
+                    if (!safeThis || !safeThis->m_nowPlayingScreen) return;
+                    if (decaySpectrum) {
+                        safeThis->m_nowPlayingScreen->UpdateSpectrum({});
+                    }
+                    if (advanceTicker) {
+                        safeThis->m_nowPlayingScreen->AdvanceTicker();
+                    }
+                });
                 m_screen.PostEvent(ftxui::Event::Custom);
             }
         }
@@ -1059,36 +1134,49 @@ void TuiController::OnSpectrumTick() {
 }
 
 void TuiController::ReloadPlaylists() {
-    auto plInfos = m_dbManager.GetPlaylists();
-    std::vector<std::string> plNames;
-    std::vector<PlaylistInfo> filtered;
-    for (const auto& pl : plInfos) {
-        if (IsUserPlaylist(pl.name)) {
-            plNames.push_back(pl.name);
-            filtered.push_back(pl);
+    QPointer<TuiController> safeThis(this);
+    QMetaObject::invokeMethod(this, [safeThis]() {
+        if (!safeThis) return;
+        auto plInfos = safeThis->m_dbManager.GetPlaylists();
+        std::vector<std::string> plNames;
+        std::vector<PlaylistInfo> filtered;
+        for (const auto& pl : plInfos) {
+            if (IsUserPlaylist(pl.name)) {
+                plNames.push_back(pl.name);
+                filtered.push_back(pl);
+            }
         }
-    }
-    if (m_sidebar) {
-        m_sidebar->SetPlaylists(plNames);
-    }
-    if (m_playlistModal) {
-        m_playlistModal->SetPlaylists(filtered);
-    }
-    m_screen.PostEvent(ftxui::Event::Custom);
+        safeThis->m_screen.Post([safeThis, plNames = std::move(plNames), filtered = std::move(filtered)]() {
+            if (!safeThis) return;
+            if (safeThis->m_sidebar) {
+                safeThis->m_sidebar->SetPlaylists(plNames);
+            }
+            if (safeThis->m_playlistModal) {
+                safeThis->m_playlistModal->SetPlaylists(filtered);
+            }
+        });
+        safeThis->m_screen.PostEvent(ftxui::Event::Custom);
+    }, Qt::QueuedConnection);
 }
 
 void TuiController::OpenPlaylistManagerModal() {
-    auto plInfos = m_dbManager.GetPlaylists();
-    std::vector<PlaylistInfo> filtered;
-    for (const auto& pl : plInfos) {
-        if (IsUserPlaylist(pl.name)) {
-            filtered.push_back(pl);
+    QPointer<TuiController> safeThis(this);
+    QMetaObject::invokeMethod(this, [safeThis]() {
+        if (!safeThis) return;
+        auto plInfos = safeThis->m_dbManager.GetPlaylists();
+        std::vector<PlaylistInfo> filtered;
+        for (const auto& pl : plInfos) {
+            if (IsUserPlaylist(pl.name)) {
+                filtered.push_back(pl);
+            }
         }
-    }
-    if (m_playlistModal) {
-        m_playlistModal->Show(filtered);
-    }
-    m_screen.PostEvent(ftxui::Event::Custom);
+        safeThis->m_screen.Post([safeThis, filtered = std::move(filtered)]() {
+            if (safeThis && safeThis->m_playlistModal) {
+                safeThis->m_playlistModal->Show(filtered);
+            }
+        });
+        safeThis->m_screen.PostEvent(ftxui::Event::Custom);
+    }, Qt::QueuedConnection);
 }
 
 void TuiController::ReloadFavoriteIds() {
@@ -1132,26 +1220,32 @@ void TuiController::ToggleLikeForTrack(const Track& track) {
 void TuiController::OpenAddToPlaylistModal(const Track& track) {
     if (track.id.empty()) return;
 
-    auto allPls = m_dbManager.GetPlaylists();
-    auto containedIds = m_dbManager.GetPlaylistIdsContainingTrack(track.id);
-    std::unordered_set<int> inPls(containedIds.begin(), containedIds.end());
+    QPointer<TuiController> safeThis(this);
+    QMetaObject::invokeMethod(this, [safeThis, track]() {
+        if (!safeThis) return;
+        auto allPls = safeThis->m_dbManager.GetPlaylists();
+        auto containedIds = safeThis->m_dbManager.GetPlaylistIdsContainingTrack(track.id);
+        std::unordered_set<int> inPls(containedIds.begin(), containedIds.end());
 
-    std::vector<PlaylistSelectionItem> items;
-    for (const auto& pl : allPls) {
-        if (IsUserPlaylist(pl.name)) {
-            PlaylistSelectionItem item;
-            item.id = pl.id;
-            item.name = pl.name;
-            item.trackCount = pl.trackCount;
-            item.alreadyContains = (inPls.count(pl.id) > 0);
-            items.push_back(item);
+        std::vector<PlaylistSelectionItem> items;
+        for (const auto& pl : allPls) {
+            if (IsUserPlaylist(pl.name)) {
+                PlaylistSelectionItem item;
+                item.id = pl.id;
+                item.name = pl.name;
+                item.trackCount = pl.trackCount;
+                item.alreadyContains = (inPls.count(pl.id) > 0);
+                items.push_back(item);
+            }
         }
-    }
 
-    if (m_addToPlaylistModal) {
-        m_addToPlaylistModal->Show(track, items);
-    }
-    m_screen.PostEvent(ftxui::Event::Custom);
+        safeThis->m_screen.Post([safeThis, track, items = std::move(items)]() {
+            if (safeThis && safeThis->m_addToPlaylistModal) {
+                safeThis->m_addToPlaylistModal->Show(track, items);
+            }
+        });
+        safeThis->m_screen.PostEvent(ftxui::Event::Custom);
+    }, Qt::QueuedConnection);
 }
 
 void TuiController::ToggleBottomBar() {
@@ -1209,16 +1303,19 @@ void TuiController::DownloadTrack(const Track& track) {
 }
 
 void TuiController::SetIsOnline(bool online) {
-    if (m_isOnline == online) return;
-    m_isOnline = online;
-    m_bottomBar.SetIsOnline(online);
-    if (m_nowPlayingScreen) m_nowPlayingScreen->SetIsOnline(online);
-    if (m_searchScreen) m_searchScreen->SetIsOnline(online);
+    if (m_isOnline.exchange(online, std::memory_order_acq_rel) == online) return;
+    QPointer<TuiController> safeThis(this);
+    m_screen.Post([safeThis, online]() {
+        if (!safeThis) return;
+        safeThis->m_bottomBar.SetIsOnline(online);
+        if (safeThis->m_nowPlayingScreen) safeThis->m_nowPlayingScreen->SetIsOnline(online);
+        if (safeThis->m_searchScreen) safeThis->m_searchScreen->SetIsOnline(online);
+    });
     m_screen.PostEvent(ftxui::Event::Custom);
 
     if (online) {
-        QMetaObject::invokeMethod(QCoreApplication::instance(), [this]() {
-            m_router.RevalidateCurrentSource();
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [safeThis]() {
+            if (safeThis) safeThis->m_router.RevalidateCurrentSource();
         }, Qt::QueuedConnection);
     }
 }

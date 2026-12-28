@@ -130,13 +130,13 @@ namespace {
                 return;
             }
 
-            auto showLyricsFile = [&ctx, &currentTrack](const std::string& text) {
+            auto showLyricsFile = [print = ctx.print, artist = currentTrack.artist, title = currentTrack.title](const std::string& text) {
                 if (text.empty()) {
-                    if (ctx.print) ctx.print("[Текст] Текст для данного трека не найден.\n\n> ");
+                    if (print) print("[Текст] Текст для данного трека не найден.\n\n> ");
                     return;
                 }
                 bool isNewFile = false;
-                QString filePath = PathManager::GetLyricsFilePath(currentTrack.artist, currentTrack.title, isNewFile);
+                QString filePath = PathManager::GetLyricsFilePath(artist, title, isNewFile);
                 QFile file(filePath);
                 if (file.open(QIODevice::WriteOnly | QIODevice::Text)) {
                     file.write(QByteArray::fromStdString(text));
@@ -144,7 +144,7 @@ namespace {
                 }
                 QFileInfo fileInfo(filePath);
                 QDesktopServices::openUrl(QUrl::fromLocalFile(fileInfo.absoluteFilePath()));
-                if (ctx.print) ctx.print("[Текст] Открыт файл: " + filePath.toStdString() + "\n\n> ");
+                if (print) print("[Текст] Открыт файл: " + filePath.toStdString() + "\n\n> ");
             };
 
             std::string text = currentTrack.lyrics;
