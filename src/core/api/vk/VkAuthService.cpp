@@ -452,9 +452,9 @@ void VkAuthService::ExchangeTokenForSecret(const std::string& accessToken, int u
 }
 
 void VkAuthService::RefreshToken(const std::string& secret,
-                                std::function<void(bool, const std::string&, const std::string&)> callback) {
+                                std::function<void(bool, const std::string&, const std::string&, bool)> callback) {
     if (secret.empty()) {
-        callback(false, "", "Secret is empty");
+        if (callback) callback(false, "", "Secret is empty", false);
         return;
     }
 
@@ -464,6 +464,7 @@ void VkAuthService::RefreshToken(const std::string& secret,
     request.setRawHeader("User-Agent", VkDeviceManager::Instance().GetAuthUserAgent().toUtf8());
     request.setRawHeader("x-vk-android-client", "new");
     request.setRawHeader("x-screen", "nowhere");
+    request.setTransferTimeout(10000);
 
     QUrlQuery body;
     body.addQueryItem("client_id", VkDeviceManager::kClientId);
@@ -476,14 +477,23 @@ void VkAuthService::RefreshToken(const std::string& secret,
     body.addQueryItem("v", VkDeviceManager::kApiVersionAuth);
 
     QNetworkReply* reply = m_netManager->post(request, body.query(QUrl::FullyEncoded).toUtf8());
-    connect(reply, &QNetworkReply::finished, [reply, callback]() {
+    connect(reply, &QNetworkReply::finished, this, [reply, callback]() {
         reply->deleteLater();
+        int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        QByteArray data = reply->readAll();
+
         if (reply->error() != QNetworkReply::NoError) {
-            callback(false, "", reply->errorString().toStdString());
+            bool isExplicitRejection = (statusCode == 401 || statusCode == 403);
+            if (callback) callback(false, "", reply->errorString().toStdString(), !isExplicitRejection);
             return;
         }
 
-        QJsonDocument doc = QJsonDocument::fromJson(reply->readAll());
+        QJsonDocument doc = QJsonDocument::fromJson(data);
+        if (doc.isNull() || !doc.isObject()) {
+            if (callback) callback(false, "", "Invalid JSON response", true);
+            return;
+        }
+
         QJsonObject root = doc.object();
         if (root.contains("response")) {
             QJsonObject resp = root["response"].toObject();
@@ -494,17 +504,26 @@ void VkAuthService::RefreshToken(const std::string& secret,
                     std::string newToken = item["access_token"].toObject()["token"].toString().toStdString();
                     if (!newToken.empty()) {
                         Logger::Log(LogLevel::INFO, "VkAuthService: Token refreshed successfully via exchange_token!");
-                        callback(true, newToken, "");
+                        if (callback) callback(true, newToken, "", false);
                         return;
                     }
                 }
             }
+            if (resp.contains("errors") && !resp["errors"].toArray().isEmpty()) {
+                if (callback) callback(false, "", "Exchange token rejected by VK", false);
+                return;
+            }
         }
 
-        std::string err = "Failed to parse refreshed token from response";
         if (root.contains("error")) {
-            err = root["error"].toObject()["error_msg"].toString().toStdString();
+            QJsonObject errObj = root["error"].toObject();
+            int errCode = errObj["error_code"].toInt();
+            std::string errMsg = errObj["error_msg"].toString().toStdString();
+            bool isTransient = (errCode == 1 || errCode == 6 || errCode == 9 || errCode == 10);
+            if (callback) callback(false, "", errMsg, isTransient);
+            return;
         }
-        callback(false, "", err);
+
+        if (callback) callback(false, "", "Failed to parse refreshed token from response", true);
     });
 }

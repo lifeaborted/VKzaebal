@@ -11,7 +11,7 @@ public:
     std::string StartAuthPkce(const QString& clientId);
     void ExchangeCodeForToken(const std::string& code);
 
-    void ValidateToken(std::function<void(bool)> callback);
+    void ValidateToken(std::function<void(bool isValid, bool isNetworkError)> callback);
     void FetchTrackUrl(const std::string& trackId, std::function<void(const std::string&, bool)> callback) override;
     void FetchAllUserAudio(int offset = 0, int count = 200) override;
 

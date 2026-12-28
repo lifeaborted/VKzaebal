@@ -29,7 +29,7 @@ public:
     QString GetLastCaptchaSid() const { return m_lastCaptchaSid; }
 
     // Silent token refresh using secret (exchange_token)
-    void RefreshToken(const std::string& secret, std::function<void(bool success, const std::string& newToken, const std::string& error)> callback);
+    void RefreshToken(const std::string& secret, std::function<void(bool success, const std::string& newToken, const std::string& error, bool isNetworkError)> callback);
 
 signals:
     void CaptchaRequired(const QString& redirectUri, const QString& captchaImg, const QString& captchaSid);

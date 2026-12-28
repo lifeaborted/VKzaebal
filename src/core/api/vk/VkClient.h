@@ -16,7 +16,7 @@ public:
     void SetUserId(const std::string& userId) { m_userId = userId; }
     [[nodiscard]] std::string GetUserId() const { return m_userId; }
 
-    void ValidateToken(std::function<void(bool isValid)> callback);
+    void ValidateToken(std::function<void(bool isValid, bool isNetworkError)> callback);
     void FetchTrackUrl(const std::string& trackId, std::function<void(const std::string&, bool isNetworkError)> callback) override;
     void CancelFetchTrackUrl() override;
     void FetchAllUserAudio(int offset = 0, int count = 200) override;

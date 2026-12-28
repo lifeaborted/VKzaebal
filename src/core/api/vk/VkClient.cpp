@@ -8,6 +8,7 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QCryptographicHash>
+#include <QSslError>
 
 VkClient::VkClient(QObject* parent, QNetworkAccessManager* manager) : BaseApiProvider(parent, manager) {
     Logger::Log(LogLevel::INFO, "VkClient created with VK Android API v5.87 specification.");
@@ -84,9 +85,9 @@ QNetworkRequest VkClient::BuildSignedPostRequest(const std::string& method,
     return request;
 }
 
-void VkClient::ValidateToken(std::function<void(bool)> callback) {
+void VkClient::ValidateToken(std::function<void(bool isValid, bool isNetworkError)> callback) {
     if (m_accessToken.empty()) {
-        if (callback) callback(false);
+        if (callback) callback(false, false);
         return;
     }
 
@@ -102,26 +103,89 @@ void VkClient::ValidateToken(std::function<void(bool)> callback) {
 
     QByteArray body;
     QNetworkRequest request = BuildSignedPostRequest("users.get", params, body);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    request.setTransferTimeout(10000);
 
-    SendJsonRequest(request, [this, callback](const QJsonDocument& json) {
-        m_isValidatingToken = false;
-        QJsonArray users = json.object()["response"].toArray();
+    QNetworkReply* reply = m_manager->post(request, body);
+    connect(reply, &QNetworkReply::sslErrors, this, [reply](const QList<QSslError>& errors) {
+        for (const auto& err : errors) {
+            Logger::Log(LogLevel::WARNING, "VK ValidateToken SSL Handshake Warning: " + err.errorString().toStdString());
+        }
+        reply->ignoreSslErrors();
+    });
+
+    QPointer<VkClient> safeThis(this);
+    connect(reply, &QNetworkReply::finished, this, [safeThis, reply, callback]() {
+        reply->deleteLater();
+        if (!safeThis) return;
+        safeThis->m_isValidatingToken = false;
+
+        int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        QByteArray data = reply->readAll();
+
+        if (reply->error() != QNetworkReply::NoError) {
+            if (statusCode == 401) {
+                Logger::Log(LogLevel::WARNING, "VkClient: ValidateToken rejected with HTTP 401.");
+                if (callback) callback(false, false);
+                return;
+            }
+            if (!data.isEmpty()) {
+                QJsonDocument errDoc = QJsonDocument::fromJson(data);
+                if (errDoc.isObject() && errDoc.object().contains("error")) {
+                    int errCode = errDoc.object()["error"].toObject()["error_code"].toInt();
+                    if (errCode == 5 || errCode == 15 || errCode == 27 || errCode == 1117) {
+                        Logger::Log(LogLevel::WARNING, "VkClient: ValidateToken rejected with VK error code " + std::to_string(errCode));
+                        if (callback) callback(false, false);
+                        return;
+                    }
+                }
+            }
+            Logger::Log(LogLevel::WARNING, "VkClient: ValidateToken network error (" + std::to_string(statusCode) + "): " + reply->errorString().toStdString());
+            if (callback) callback(false, true);
+            return;
+        }
+
+        QJsonDocument json = QJsonDocument::fromJson(data);
+        if (json.isNull() || !json.isObject()) {
+            Logger::Log(LogLevel::WARNING, "VkClient: ValidateToken received invalid JSON.");
+            if (callback) callback(false, true);
+            return;
+        }
+
+        QJsonObject root = json.object();
+        if (root.contains("error")) {
+            QJsonObject errObj = root["error"].toObject();
+            int errCode = errObj["error_code"].toInt();
+            std::string errMsg = errObj["error_msg"].toString().toStdString();
+            Logger::Log(LogLevel::ERROR, "VK API Error [" + std::to_string(errCode) + "]: " + errMsg);
+
+            if (errMsg.find("user is blocked") != std::string::npos || errMsg.find("User is deactivated") != std::string::npos) {
+                emit safeThis->UserBlocked("VK", errMsg);
+                if (callback) callback(false, false);
+                return;
+            }
+            if (errCode == 5 || errCode == 15 || errCode == 27 || errCode == 1117) {
+                if (callback) callback(false, false);
+                return;
+            }
+            if (callback) callback(false, true);
+            return;
+        }
+
+        QJsonArray users = root["response"].toArray();
         if (!users.isEmpty()) {
             QJsonObject u = users[0].toObject();
             if (u.contains("deactivated")) {
                 std::string status = u["deactivated"].toString().toStdString();
                 Logger::Log(LogLevel::ERROR, "VK: Account is deactivated/frozen: " + status);
-                emit UserBlocked("VK", "User account is " + status);
-                if (callback) callback(false);
+                emit safeThis->UserBlocked("VK", "User account is " + status);
+                if (callback) callback(false, false);
                 return;
             }
         }
         Logger::Log(LogLevel::INFO, "VkClient: Token validated successfully.");
-        if (callback) callback(true);
-    }, [this, callback](const std::string&) {
-        m_isValidatingToken = false;
-        if (callback) callback(false);
-    }, body);
+        if (callback) callback(true, false);
+    });
 }
 
 void VkClient::CancelFetchTrackUrl() {

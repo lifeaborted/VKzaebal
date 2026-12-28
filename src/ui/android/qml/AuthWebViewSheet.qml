@@ -135,36 +135,40 @@ Rectangle {
         repeat: true
         onTriggered: {
             var service = player.webViewAuthService.toLowerCase()
+            var currentUrl = webView.url.toString()
 
             // --- 1. Прямой перехват через Android CookieManager JNI ---
             if (service === "soundcloud") {
-                var scCookies = player.getWebViewCookies("https://soundcloud.com")
-                if (scCookies && scCookies.indexOf("oauth_token=") !== -1) {
-                    var match = scCookies.match(/oauth_token=([^;]+)/)
-                    if (match && match[1]) {
-                        console.log("[Sniper] SoundCloud token intercepted via CookieManager!")
-                        sniperTimer.stop()
-                        webView.stop()
-                        webView.url = "about:blank"
-                        player.onScTokenIntercepted(match[1])
-                        return
+                if (currentUrl.indexOf("soundcloud.com") !== -1) {
+                    var scCookies = player.getWebViewCookies("https://soundcloud.com")
+                    if (scCookies && scCookies.indexOf("oauth_token=") !== -1) {
+                        var match = scCookies.match(/oauth_token=([^;]+)/)
+                        if (match && match[1]) {
+                            console.log("[Sniper] SoundCloud token intercepted via CookieManager!")
+                            sniperTimer.stop()
+                            webView.stop()
+                            webView.url = "about:blank"
+                            player.onScTokenIntercepted(match[1])
+                            return
+                        }
                     }
                 }
             } else if (service === "youtube") {
-                var ytCookies = player.getWebViewCookies("https://music.youtube.com")
-                if (!ytCookies || (ytCookies.indexOf("SAPISID=") === -1 && ytCookies.indexOf("__Secure-1PAPISID=") === -1)) {
-                    ytCookies = player.getWebViewCookies("https://youtube.com")
-                }
-                if (!ytCookies || (ytCookies.indexOf("SAPISID=") === -1 && ytCookies.indexOf("__Secure-1PAPISID=") === -1)) {
-                    ytCookies = player.getWebViewCookies("https://accounts.google.com")
-                }
-                if (ytCookies && (ytCookies.indexOf("SAPISID=") !== -1 || ytCookies.indexOf("__Secure-1PAPISID=") !== -1 || ytCookies.indexOf("__Secure-3PAPISID=") !== -1)) {
-                    console.log("[Sniper] YouTube session intercepted via CookieManager!")
-                    sniperTimer.stop()
-                    webView.stop()
-                    webView.url = "about:blank"
-                    player.onYtAuthIntercepted(ytCookies)
-                    return
+                if (currentUrl.indexOf("https://music.youtube.com") === 0 || currentUrl.indexOf("http://music.youtube.com") === 0) {
+                    var ytCookies = player.getWebViewCookies("https://music.youtube.com")
+                    if (!ytCookies || (ytCookies.indexOf("SAPISID=") === -1 && ytCookies.indexOf("__Secure-1PAPISID=") === -1 && ytCookies.indexOf("__Secure-3PAPISID=") === -1)) {
+                        ytCookies = player.getWebViewCookies("https://youtube.com")
+                    }
+                    if (ytCookies &&
+                        (ytCookies.indexOf("SAPISID=") !== -1 || ytCookies.indexOf("__Secure-1PAPISID=") !== -1 || ytCookies.indexOf("__Secure-3PAPISID=") !== -1) &&
+                        (ytCookies.indexOf("SID=") !== -1 || ytCookies.indexOf("__Secure-1PSID=") !== -1 || ytCookies.indexOf("__Secure-3PSID=") !== -1)) {
+                        console.log("[Sniper] YouTube session intercepted via CookieManager!")
+                        sniperTimer.stop()
+                        webView.stop()
+                        webView.url = "about:blank"
+                        player.onYtAuthIntercepted(ytCookies)
+                        return
+                    }
                 }
             }
 
@@ -194,7 +198,6 @@ Rectangle {
                     }
                 })
             } else if (service === "youtube") {
-                var currentUrl = webView.url.toString()
                 if (currentUrl.indexOf("https://music.youtube.com") === 0 || currentUrl.indexOf("http://music.youtube.com") === 0) {
                     var ytCode = `
                         (function() {

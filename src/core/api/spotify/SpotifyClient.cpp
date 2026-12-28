@@ -5,6 +5,8 @@
 #include <QJsonArray>
 #include <QCryptographicHash>
 #include <QRandomGenerator>
+#include <QSslError>
+#include <QPointer>
 
 SpotifyClient::SpotifyClient(QObject* parent, QNetworkAccessManager* manager) : BaseApiProvider(parent, manager) {
     Logger::Log(LogLevel::INFO, "SpotifyClient created.");
@@ -31,18 +33,43 @@ bool SpotifyClient::HandleApiError(const QJsonDocument& json, int httpStatusCode
     return false;
 }
 
-void SpotifyClient::ValidateToken(std::function<void(bool)> callback) {
-    if (m_accessToken.empty()) { callback(false); return; }
+void SpotifyClient::ValidateToken(std::function<void(bool isValid, bool isNetworkError)> callback) {
+    if (m_accessToken.empty()) {
+        if (callback) callback(false, false);
+        return;
+    }
     QUrl url("https://api.spotify.com/v1/me");
     QNetworkRequest request(url);
     request.setRawHeader("Authorization", QByteArray("Bearer ") + QString::fromStdString(m_accessToken).toUtf8());
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+    request.setTransferTimeout(10000);
 
-    SendJsonRequest(request, [callback](const QJsonDocument&) {
-        Logger::Log(LogLevel::INFO, "Spotify: Token is valid.");
-        callback(true);
-    }, [callback](const std::string&) {
-        Logger::Log(LogLevel::WARNING, "Spotify: Token validation failed.");
-        callback(false);
+    QNetworkReply* reply = m_manager->get(request);
+    connect(reply, &QNetworkReply::sslErrors, this, [reply](const QList<QSslError>& errors) {
+        for (const auto& err : errors) {
+            Logger::Log(LogLevel::WARNING, "Spotify ValidateToken SSL Handshake Warning: " + err.errorString().toStdString());
+        }
+        reply->ignoreSslErrors();
+    });
+
+    QPointer<SpotifyClient> safeThis(this);
+    connect(reply, &QNetworkReply::finished, this, [safeThis, reply, callback]() {
+        reply->deleteLater();
+        if (!safeThis) return;
+
+        int statusCode = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if (reply->error() == QNetworkReply::NoError && statusCode >= 200 && statusCode < 300) {
+            Logger::Log(LogLevel::INFO, "Spotify: Token is valid.");
+            if (callback) callback(true, false);
+            return;
+        }
+        if (statusCode == 401 || statusCode == 403) {
+            Logger::Log(LogLevel::WARNING, "Spotify: Token validation rejected with HTTP " + std::to_string(statusCode));
+            if (callback) callback(false, false);
+            return;
+        }
+        Logger::Log(LogLevel::WARNING, "Spotify: Token validation network/transient error (" + std::to_string(statusCode) + "): " + reply->errorString().toStdString());
+        if (callback) callback(false, true);
     });
 }
 

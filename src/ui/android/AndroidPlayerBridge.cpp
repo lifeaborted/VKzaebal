@@ -1407,6 +1407,9 @@ void AndroidPlayerBridge::removeTrackFromFavorites(int index) {
 }
 
 void AndroidPlayerBridge::setWebViewAuthOpen(bool open) {
+    if (!open) {
+        m_core.GetRouter().FinishAuthFlow();
+    }
     if (m_isWebViewAuthOpen != open) {
         m_isWebViewAuthOpen = open;
         emit webViewAuthOpenChanged(open);
@@ -1464,6 +1467,7 @@ void AndroidPlayerBridge::startWebViewAuth(const QString& service) {
 
 void AndroidPlayerBridge::closeWebViewAuth() {
     setWebViewAuthOpen(false);
+    m_core.GetRouter().FinishAuthFlow();
 }
 
 void AndroidPlayerBridge::onWebViewUrlChanged(const QString& url) {
@@ -1537,6 +1541,7 @@ void AndroidPlayerBridge::cancelAuth() {
     m_authStatusMessage.clear();
     emit authStepChanged(m_authStep);
     closeAuthDialog();
+    m_core.GetRouter().FinishAuthFlow();
 }
 
 void AndroidPlayerBridge::startVkLogin(const QString& login, const QString& password) {
@@ -1622,22 +1627,28 @@ void AndroidPlayerBridge::saveToken(const QString& service, const QString& token
         if (vk) {
             vk->SetAccessToken(tokenStd);
             if (!secretStd.empty()) vk->SetSecret(secretStd);
-            vk->ValidateToken([this, vk](bool ok) {
-                QMetaObject::invokeMethod(this, [this, vk, ok]() {
+            QPointer<AndroidPlayerBridge> safeThis(this);
+            vk->ValidateToken([safeThis, vk](bool ok, bool isNetworkError) {
+                QMetaObject::invokeMethod(safeThis, [safeThis, vk, ok, isNetworkError]() {
+                    if (!safeThis) return;
                     if (ok) {
-                        m_isAuthorized = true;
-                        m_authStep = "success";
-                        m_authStatusMessage = "Токен VK сохранен и проверен!";
-                        emit isAuthorizedChanged(true);
-                        emit authStepChanged(m_authStep);
-                        emit authStatusMessageChanged(m_authStatusMessage);
-                        emit authSuccess("VK");
+                        safeThis->m_isAuthorized = true;
+                        safeThis->m_authStep = "success";
+                        safeThis->m_authStatusMessage = "Токен VK сохранен и проверен!";
+                        emit safeThis->isAuthorizedChanged(true);
+                        emit safeThis->authStepChanged(safeThis->m_authStep);
+                        emit safeThis->authStatusMessageChanged(safeThis->m_authStatusMessage);
+                        emit safeThis->authSuccess("VK");
                         vk->FetchAllUserAudio(0, 200);
-                        SetStatus("Токен VK сохранен и подтвержден!");
+                        safeThis->SetStatus("Токен VK сохранен и подтвержден!");
+                    } else if (isNetworkError) {
+                        safeThis->m_authStep = "error";
+                        safeThis->m_authError = "Ошибка сети при проверке токена VK";
+                        emit safeThis->authStepChanged(safeThis->m_authStep);
                     } else {
-                        m_authStep = "error";
-                        m_authError = "Введенный токен VK недействителен";
-                        emit authStepChanged(m_authStep);
+                        safeThis->m_authStep = "error";
+                        safeThis->m_authError = "Введенный токен VK недействителен";
+                        emit safeThis->authStepChanged(safeThis->m_authStep);
                     }
                 }, Qt::QueuedConnection);
             });
@@ -1706,20 +1717,103 @@ void AndroidPlayerBridge::saveToken(const QString& service, const QString& token
 }
 
 void AndroidPlayerBridge::logout(const QString& service) {
-    QString svc = service.isEmpty() ? m_currentSource : service;
-    m_core.GetRouter().Logout(svc.toStdString());
-    m_isAuthorized = false;
-    emit isAuthorizedChanged(false);
+    QString svc = service.trimmed().isEmpty() ? m_currentSource : service.trimmed();
+    QString lowerSvc = svc.toLower();
+    std::string canonicalSvc;
+    if (lowerSvc == "vk") canonicalSvc = "VK";
+    else if (lowerSvc == "spotify") canonicalSvc = "Spotify";
+    else if (lowerSvc == "sc" || lowerSvc == "soundcloud") canonicalSvc = "SoundCloud";
+    else if (lowerSvc == "yandex") canonicalSvc = "Yandex";
+    else if (lowerSvc == "youtube" || lowerSvc == "yt") canonicalSvc = "YouTube";
+    else if (lowerSvc == "all") canonicalSvc = "all";
+    else canonicalSvc = svc.toStdString();
+
+    std::vector<std::string> servicesToClear;
+    if (canonicalSvc == "all") {
+        servicesToClear = {"VK", "Spotify", "SoundCloud", "Yandex", "YouTube"};
+    } else {
+        servicesToClear = {canonicalSvc};
+    }
+
+    m_core.GetRouter().Logout(canonicalSvc);
+
+    for (const auto& s : servicesToClear) {
+        m_core.GetDbManager().ClearTracksForSource(s);
+        m_core.GetDbManager().ClearSourceSession(s);
+        m_sourceCache.erase(s);
+    }
+    m_sourceCache.erase("All");
+
+#if defined(Q_OS_ANDROID)
+    try {
+        QJniObject cookieManager = QJniObject::callStaticObjectMethod(
+            "android/webkit/CookieManager",
+            "getInstance",
+            "()Landroid/webkit/CookieManager;"
+        );
+        if (cookieManager.isValid()) {
+            cookieManager.callMethod<void>(
+                "removeAllCookies",
+                "(Landroid/webkit/ValueCallback;)V",
+                static_cast<jobject>(nullptr)
+            );
+            cookieManager.callMethod<void>("flush", "()V");
+        }
+        QJniEnvironment env;
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: JNI exception clearing WebView cookies");
+        }
+    } catch (...) {
+        Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Exception clearing WebView cookies via JNI");
+    }
+#endif
+
+    auto matchesClearedService = [&servicesToClear](const std::string& src) {
+        for (const auto& s : servicesToClear) {
+            if (QString::compare(QString::fromStdString(src), QString::fromStdString(s), Qt::CaseInsensitive) == 0) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    if (Track curTrack = m_core.GetPlaylist().GetCurrentTrack(); !curTrack.id.empty() && matchesClearedService(curTrack.source)) {
+        m_core.GetPlaybackCtrl().ClearState();
+        m_core.GetAudio().Pause();
+        m_isPlaying = false;
+        emit isPlayingChanged(false);
+        m_core.GetPlaylist().Clear();
+        emit currentTrackChanged();
+        emit upNextChanged();
+    }
+
+    bool isCurrentAffected = (canonicalSvc == "all") ||
+                             (QString::compare(m_currentSource, QString::fromStdString(canonicalSvc), Qt::CaseInsensitive) == 0);
+    bool isCurrentAll = (m_currentSource.compare("All", Qt::CaseInsensitive) == 0);
+
+    if (isCurrentAffected) {
+        m_isAuthorized = false;
+        emit isAuthorizedChanged(false);
+        m_myTracks.clear();
+        m_trackModel.ClearTracks();
+    } else if (isCurrentAll) {
+        std::erase_if(m_myTracks, [&matchesClearedService](const Track& t) {
+            return matchesClearedService(t.source);
+        });
+        if (m_activeTabIndex != 1 || !m_isSearching) {
+            m_trackModel.SetTracks(m_myTracks);
+        }
+    }
+
     m_authStep = "idle";
     m_authStatusMessage = "Вы вышли из учетной записи " + svc;
     emit authStepChanged(m_authStep);
     emit authStatusMessageChanged(m_authStatusMessage);
 
     refreshAllSourceAuth();
-
-    if (m_activeTabIndex == 0) {
-        m_myTracks.clear();
-        m_trackModel.ClearTracks();
+    if (isCurrentAffected || isCurrentAll) {
+        refreshHomeRecommendations(m_currentSource);
     }
     SetStatus(QString("Выход из %1 выполнен").arg(svc));
 }
@@ -1731,10 +1825,10 @@ void AndroidPlayerBridge::refreshAllSourceAuth() {
                 if (*field != isAuth) {
                     *field = isAuth;
                     emit sourceAuthChanged();
-                    if (QString::compare(m_currentSource, QString::fromStdString(src), Qt::CaseInsensitive) == 0) {
-                        m_isAuthorized = isAuth;
-                        emit isAuthorizedChanged(isAuth);
-                    }
+                }
+                if (QString::compare(m_currentSource, QString::fromStdString(src), Qt::CaseInsensitive) == 0 && m_isAuthorized != isAuth) {
+                    m_isAuthorized = isAuth;
+                    emit isAuthorizedChanged(isAuth);
                 }
             }, Qt::QueuedConnection);
         });

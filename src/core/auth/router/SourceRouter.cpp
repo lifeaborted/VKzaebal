@@ -92,7 +92,7 @@ SourceRouter::SourceRouter(const QMap<QString, QString>& envVars,
         if (m_currentAuthService == "Spotify") {
             OnSpotifyTokenReceived(token);
         } else if (m_currentAuthService == "SoundCloud") {
-            if (m_authEngine) { m_authEngine->deleteLater(); m_authEngine = nullptr; }
+            FinishAuthFlow();
 
             m_authManager->SaveToken(token, "SoundCloud");
             emit AuthUiStateChanged(false);
@@ -106,7 +106,7 @@ SourceRouter::SourceRouter(const QMap<QString, QString>& envVars,
             }
             emit ProviderReady(true);
         } else if (m_currentAuthService == "Yandex") {
-            if (m_authEngine) { m_authEngine->deleteLater(); m_authEngine = nullptr; }
+            FinishAuthFlow();
             m_authManager->SaveToken(token, "Yandex");
             m_authManager->ClearSavedUserId("Yandex");
             emit AuthUiStateChanged(false);
@@ -125,10 +125,7 @@ SourceRouter::SourceRouter(const QMap<QString, QString>& envVars,
 
     // Перехват успеха авторизации YouTube
     connect(m_authManager.get(), &OAuthManager::YtAuthSucceeded, this, [this](const std::string& cookies) {
-        if (m_authEngine) {
-            m_authEngine->deleteLater();
-            m_authEngine = nullptr;
-        }
+        FinishAuthFlow();
 
         emit AuthUiStateChanged(false);
         emit SourceAuthSuccess("YouTube");
@@ -143,9 +140,8 @@ SourceRouter::SourceRouter(const QMap<QString, QString>& envVars,
         lastCode = code;
 
         if (m_currentAuthService == "Spotify") {
-            if (m_authEngine) {
-                m_authEngine->deleteLater();
-                m_authEngine = nullptr;
+            if (m_authEngine || m_isAuthFlowActive) {
+                FinishAuthFlow();
                 emit AuthUiStateChanged(false);
                 EmitStatus("[Инфо] Код перехвачен. Закрываем окно авторизации...");
             }
@@ -316,28 +312,14 @@ void SourceRouter::StartAuthFlow(const QString& service, const QString& authUrl,
 
     if (m_authEngine->rootObjects().isEmpty()) {
         Logger::Log(LogLevel::ERROR, "SourceRouter: Failed to load auth.qml!");
-        if (m_silentAuthTimer) {
-            m_silentAuthTimer->stop();
-            m_silentAuthTimer->deleteLater();
-            m_silentAuthTimer = nullptr;
-        }
-        m_authEngine->deleteLater();
-        m_authEngine = nullptr;
-        m_isAuthFlowActive = false;
+        FinishAuthFlow();
         emit AuthUiStateChanged(false);
     } else {
         QWindow* rootWindow = qobject_cast<QWindow*>(m_authEngine->rootObjects().first());
         if (rootWindow) {
             connect(rootWindow, &QWindow::visibleChanged, this, [this, forceVisible](bool visible) {
                 if (!visible && forceVisible && m_authEngine) {
-                    if (m_silentAuthTimer) {
-                        m_silentAuthTimer->stop();
-                        m_silentAuthTimer->deleteLater();
-                        m_silentAuthTimer = nullptr;
-                    }
-                    m_authEngine->deleteLater();
-                    m_authEngine = nullptr;
-                    m_isAuthFlowActive = false;
+                    FinishAuthFlow();
                     emit AuthUiStateChanged(false);
                     EmitStatus("[Инфо] Окно авторизации закрыто.");
                 }
@@ -347,8 +329,24 @@ void SourceRouter::StartAuthFlow(const QString& service, const QString& authUrl,
 #endif
 }
 
+void SourceRouter::FinishAuthFlow() {
+    if (m_silentAuthTimer) {
+        m_silentAuthTimer->stop();
+        m_silentAuthTimer->deleteLater();
+        m_silentAuthTimer = nullptr;
+    }
+    if (m_authEngine) {
+        m_authEngine->deleteLater();
+        m_authEngine = nullptr;
+    }
+    if (m_isAuthFlowActive) {
+        m_isAuthFlowActive = false;
+        emit AuthUiStateChanged(false);
+    }
+}
+
 void SourceRouter::OnSpotifyTokenReceived(const std::string& token) {
-    m_isAuthFlowActive = false;
+    FinishAuthFlow();
     m_authManager->SaveToken(token, "Spotify");
     emit AuthUiStateChanged(false);
     EmitStatus("[УСПЕХ] Авторизация Spotify пройдена!");
@@ -362,7 +360,7 @@ void SourceRouter::OnSpotifyTokenReceived(const std::string& token) {
 }
 
 void SourceRouter::OnSpotifyAuthError(const std::string& err) {
-    m_isAuthFlowActive = false;
+    FinishAuthFlow();
     EmitStatus("[ОШИБКА] Не удалось получить токен Spotify: " + err);
     emit AuthUiStateChanged(false);
 }
@@ -384,7 +382,7 @@ void SourceRouter::OnVkTokenExpired() {
         if (!safeThis) return;
         if (!secret.empty()) {
             safeThis->EmitStatus("[VK] Токен устарел. Выполняется фоновое продление сессии через secret...");
-            safeThis->m_vkAuthService->RefreshToken(secret, [safeThis, secret](bool ok, const std::string& newToken, const std::string& err) {
+            safeThis->m_vkAuthService->RefreshToken(secret, [safeThis, secret](bool ok, const std::string& newToken, const std::string& err, bool isNetworkError) {
                 if (!safeThis) return;
                 if (ok && !newToken.empty()) {
                     safeThis->m_authManager->SaveToken(newToken, "VK");
@@ -394,8 +392,20 @@ void SourceRouter::OnVkTokenExpired() {
                         vk->SetSecret(secret);
                         Logger::Log(LogLevel::INFO, "SourceRouter: VK token silently refreshed via secret!");
                         safeThis->EmitStatus("[УСПЕХ] Токен VK успешно продлен в фоне!");
+                        emit safeThis->AuthUiStateChanged(false);
+                        emit safeThis->SourceAuthSuccess("VK");
                         emit safeThis->ProviderReady(true);
+                        if (safeThis->m_currentProvider == vk) {
+                            vk->FetchAllUserAudio(0, 200);
+                        }
                     }
+                    return;
+                }
+
+                if (isNetworkError) {
+                    Logger::Log(LogLevel::WARNING, "SourceRouter: Network error during VK silent refresh (" + err + "). Preserving saved token.");
+                    safeThis->EmitStatus("[VK] Ошибка сети при продлении сессии — сохраненный токен оставлен.");
+                    emit safeThis->ProviderReady(false);
                     return;
                 }
 
@@ -437,7 +447,7 @@ void SourceRouter::StartVkService() {
                     vk->SetAccessToken(savedToken);
                     if (!savedSecret.empty()) vk->SetSecret(savedSecret);
 
-                    vk->ValidateToken([safeThis, vk](bool isValid) {
+                    vk->ValidateToken([safeThis, vk](bool isValid, bool isNetworkError) {
                         if (!safeThis) return;
                         if (isValid) {
                             Logger::Log(LogLevel::INFO, "SourceRouter: Saved VK token is valid.");
@@ -445,6 +455,10 @@ void SourceRouter::StartVkService() {
                             emit safeThis->SourceAuthSuccess("VK");
                             emit safeThis->ProviderReady(true);
                             vk->FetchAllUserAudio(0, 200);
+                        } else if (isNetworkError) {
+                            Logger::Log(LogLevel::WARNING, "SourceRouter: Network error validating VK token. Preserving saved token.");
+                            safeThis->EmitStatus("[VK] Нет соединения с сетью — сохранена локальная сессия.");
+                            emit safeThis->ProviderReady(false);
                         } else {
                             Logger::Log(LogLevel::WARNING, "SourceRouter: Saved VK token is invalid or expired. Attempting refresh...");
                             safeThis->OnVkTokenExpired();
@@ -479,65 +493,77 @@ void SourceRouter::StartSpotifyService() {
     QString spDc = m_envVars.value("SPOTIFY_SP_DC", "");
     QString clientId = m_envVars.value("SPOTIFY_CLIENT_ID", "");
 
-    m_authManager->GetSavedToken("Spotify", [this, spDc, clientId](const std::string& savedToken) {
-        auto* sp = GetSpotifyClient();
+    QPointer<SourceRouter> safeThis(this);
+    m_authManager->GetSavedToken("Spotify", [safeThis, spDc, clientId](const std::string& savedToken) {
+        if (!safeThis) return;
+        auto* sp = safeThis->GetSpotifyClient();
         if (!sp) return;
 
         if (!spDc.isEmpty()) {
             if (savedToken.empty()) {
-                EmitStatus("[Spotify] Требуется авторизация в аккаунте.");
-                emit SourceAuthRequired("Spotify");
-                emit ProviderReady(false);
+                safeThis->EmitStatus("[Spotify] Требуется авторизация в аккаунте.");
+                emit safeThis->SourceAuthRequired("Spotify");
+                emit safeThis->ProviderReady(false);
             } else {
                 sp->SetAccessToken(savedToken);
-                EmitStatus("[Spotify] Проверка сохраненного токена (sp_dc)...");
+                safeThis->EmitStatus("[Spotify] Проверка сохраненного токена (sp_dc)...");
 
-                sp->ValidateToken([this, spDc, sp](bool isValid) {
+                sp->ValidateToken([safeThis, sp](bool isValid, bool isNetworkError) {
+                    if (!safeThis) return;
                     if (isValid) {
-                        emit AuthUiStateChanged(false);
-                        EmitStatus("[УСПЕХ] Синхронизация треков Spotify...");
-                        emit SourceAuthSuccess("Spotify");
-                        emit ProviderReady(true);
+                        emit safeThis->AuthUiStateChanged(false);
+                        safeThis->EmitStatus("[УСПЕХ] Синхронизация треков Spotify...");
+                        emit safeThis->SourceAuthSuccess("Spotify");
+                        emit safeThis->ProviderReady(true);
                         sp->FetchAllUserAudio(0, 50);
+                    } else if (isNetworkError) {
+                        Logger::Log(LogLevel::WARNING, "SourceRouter: Network error validating Spotify token (sp_dc). Preserving saved token.");
+                        safeThis->EmitStatus("[Spotify] Нет соединения с сетью — сохранена локальная сессия.");
+                        emit safeThis->ProviderReady(false);
                     } else {
-                        EmitStatus("[ВНИМАНИЕ] Токен Spotify устарел.");
-                        m_authManager->ClearSavedToken("Spotify");
+                        safeThis->EmitStatus("[ВНИМАНИЕ] Токен Spotify устарел.");
+                        safeThis->m_authManager->ClearSavedToken("Spotify");
                         sp->SetAccessToken("");
-                        emit SourceAuthRequired("Spotify");
-                        emit ProviderReady(false);
+                        emit safeThis->SourceAuthRequired("Spotify");
+                        emit safeThis->ProviderReady(false);
                     }
                 });
             }
         } else if (!clientId.isEmpty()) {
             if (savedToken.empty()) {
-                EmitStatus("[Spotify] Требуется авторизация в аккаунте.");
-                emit SourceAuthRequired("Spotify");
-                emit ProviderReady(false);
+                safeThis->EmitStatus("[Spotify] Требуется авторизация в аккаунте.");
+                emit safeThis->SourceAuthRequired("Spotify");
+                emit safeThis->ProviderReady(false);
             } else {
                 sp->SetAccessToken(savedToken);
-                EmitStatus("[Spotify] Проверка сохраненного токена (PKCE)...");
+                safeThis->EmitStatus("[Spotify] Проверка сохраненного токена (PKCE)...");
 
-                sp->ValidateToken([this, clientId, sp](bool isValid) {
+                sp->ValidateToken([safeThis, sp](bool isValid, bool isNetworkError) {
+                    if (!safeThis) return;
                     if (isValid) {
-                        emit AuthUiStateChanged(false);
-                        EmitStatus("[УСПЕХ] Синхронизация треков Spotify...");
-                        emit SourceAuthSuccess("Spotify");
-                        emit ProviderReady(true);
+                        emit safeThis->AuthUiStateChanged(false);
+                        safeThis->EmitStatus("[УСПЕХ] Синхронизация треков Spotify...");
+                        emit safeThis->SourceAuthSuccess("Spotify");
+                        emit safeThis->ProviderReady(true);
                         sp->FetchAllUserAudio(0, 50);
+                    } else if (isNetworkError) {
+                        Logger::Log(LogLevel::WARNING, "SourceRouter: Network error validating Spotify token (PKCE). Preserving saved token.");
+                        safeThis->EmitStatus("[Spotify] Нет соединения с сетью — сохранена локальная сессия.");
+                        emit safeThis->ProviderReady(false);
                     } else {
-                        EmitStatus("[ВНИМАНИЕ] Токен Spotify устарел.");
-                        m_authManager->ClearSavedToken("Spotify");
+                        safeThis->EmitStatus("[ВНИМАНИЕ] Токен Spotify устарел.");
+                        safeThis->m_authManager->ClearSavedToken("Spotify");
                         sp->SetAccessToken("");
-                        emit SourceAuthRequired("Spotify");
-                        emit ProviderReady(false);
+                        emit safeThis->SourceAuthRequired("Spotify");
+                        emit safeThis->ProviderReady(false);
                     }
                 });
             }
         } else {
-            emit AuthUiStateChanged(false);
-            EmitStatus("[Spotify] Требуется авторизация в аккаунте.");
-            emit SourceAuthRequired("Spotify");
-            emit ProviderReady(false);
+            emit safeThis->AuthUiStateChanged(false);
+            safeThis->EmitStatus("[Spotify] Требуется авторизация в аккаунте.");
+            emit safeThis->SourceAuthRequired("Spotify");
+            emit safeThis->ProviderReady(false);
         }
     });
 }
@@ -763,16 +789,7 @@ IAudioProvider* SourceRouter::GetProvider(const std::string& sourceName) const {
 }
 
 void SourceRouter::Logout(const std::string& service) {
-    if (m_silentAuthTimer) {
-        m_silentAuthTimer->stop();
-        m_silentAuthTimer->deleteLater();
-        m_silentAuthTimer = nullptr;
-    }
-    if (m_authEngine) {
-        m_authEngine->deleteLater();
-        m_authEngine = nullptr;
-        emit AuthUiStateChanged(false);
-    }
+    FinishAuthFlow();
 
     auto processLogout = [this](const QString& svcName, IAudioProvider* client) {
         m_authManager->ClearSavedToken(svcName);
@@ -1244,12 +1261,16 @@ void SourceRouter::RevalidateCurrentSource() {
         auto* vk = GetVkClient();
         if (vk && !vk->GetAccessToken().empty()) {
             QPointer<SourceRouter> safeThis(this);
-            vk->ValidateToken([safeThis, vk](bool isValid) {
+            vk->ValidateToken([safeThis, vk](bool isValid, bool isNetworkError) {
                 if (!safeThis) return;
                 if (isValid) {
                     safeThis->EmitStatus("[Сеть] Соединение с VK подтверждено.");
                     emit safeThis->SourceAuthSuccess("VK");
                     emit safeThis->ProviderReady(true);
+                } else if (isNetworkError) {
+                    Logger::Log(LogLevel::WARNING, "SourceRouter: Network error revalidating VK token. Preserving saved token.");
+                    safeThis->EmitStatus("[VK] Нет соединения с сетью — сохранена локальная сессия.");
+                    emit safeThis->ProviderReady(false);
                 } else {
                     safeThis->OnVkTokenExpired();
                 }
@@ -1261,16 +1282,23 @@ void SourceRouter::RevalidateCurrentSource() {
     } else if (currentSource == "Spotify") {
         auto* sp = GetSpotifyClient();
         if (sp && !sp->GetAccessToken().empty()) {
-            sp->ValidateToken([this](bool isValid) {
+            QPointer<SourceRouter> safeThis(this);
+            sp->ValidateToken([safeThis, sp](bool isValid, bool isNetworkError) {
+                if (!safeThis) return;
                 if (isValid) {
-                    EmitStatus("[Сеть] Соединение со Spotify подтверждено.");
-                    emit SourceAuthSuccess("Spotify");
-                    emit ProviderReady(true);
+                    safeThis->EmitStatus("[Сеть] Соединение со Spotify подтверждено.");
+                    emit safeThis->SourceAuthSuccess("Spotify");
+                    emit safeThis->ProviderReady(true);
+                } else if (isNetworkError) {
+                    Logger::Log(LogLevel::WARNING, "SourceRouter: Network error revalidating Spotify token. Preserving saved token.");
+                    safeThis->EmitStatus("[Spotify] Нет соединения с сетью — сохранена локальная сессия.");
+                    emit safeThis->ProviderReady(false);
                 } else {
-                    EmitStatus("[Внимание] Сессия Spotify устарела.");
-                    m_authManager->ClearSavedToken("Spotify");
-                    emit SourceAuthRequired("Spotify");
-                    emit ProviderReady(false);
+                    safeThis->EmitStatus("[Внимание] Сессия Spotify устарела.");
+                    safeThis->m_authManager->ClearSavedToken("Spotify");
+                    sp->SetAccessToken("");
+                    emit safeThis->SourceAuthRequired("Spotify");
+                    emit safeThis->ProviderReady(false);
                 }
             });
         }

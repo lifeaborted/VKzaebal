@@ -73,6 +73,7 @@ public:
     void SendWaveFeedback(const std::string& source, const std::string& eventType, const std::string& trackId, int playedSeconds);
 
     void AuthenticateSource(const std::string& service);
+    void FinishAuthFlow();
     void RevalidateCurrentSource();
     void SetCurrentAuthService(const QString& service) { m_currentAuthService = service; }
     QString GetCurrentAuthService() const { return m_currentAuthService; }
