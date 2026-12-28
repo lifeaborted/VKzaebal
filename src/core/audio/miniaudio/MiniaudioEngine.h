@@ -49,7 +49,10 @@ public:
     }
 
     void SetNetworkStreamFinished() override {
-        m_isNetworkFinished = true;
+        {
+            std::lock_guard<std::mutex> lock(m_networkMutex);
+            m_isNetworkFinished = true;
+        }
         m_decodeCv.notify_all();
     }
 
@@ -173,6 +176,7 @@ private:
     std::atomic<ma_uint64> m_networkDiscardFrames{0};
 
     std::atomic<bool> m_isNetworkFinished{false};
+    std::atomic<bool> m_isDecodeDrained{false};
     std::atomic<bool> m_wasBufferPaused{false};
 
     FastFourierTransform m_fft{FFT_SIZE};

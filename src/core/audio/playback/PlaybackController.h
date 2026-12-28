@@ -82,6 +82,8 @@ private:
     Track m_prevTrack;
     QByteArray m_currentStreamBuffer;
     Track m_currentStreamTrack;
+    bool m_currentStreamComplete = false;
+    bool m_currentStreamTruncatedOrSeeked = false;
 
     bool m_startPaused = false;
 

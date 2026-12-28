@@ -34,9 +34,28 @@ PlaybackController::PlaybackController(IAudioEngine& audio, PlaylistManager& pla
 
     connect(&m_streamer, &NetworkStreamer::DataReceived, this, [this](const QByteArray& data) {
         m_streamErrorCount = 0;
-        if (m_currentStreamBuffer.size() < 6 * 1024 * 1024) {
-            m_currentStreamBuffer.append(data);
+        if (!m_currentStreamTruncatedOrSeeked) {
+            if (m_currentStreamBuffer.size() + data.size() <= 6 * 1024 * 1024) {
+                m_currentStreamBuffer.append(data);
+            } else {
+                m_currentStreamTruncatedOrSeeked = true;
+                m_currentStreamBuffer.clear();
+                m_currentStreamBuffer.squeeze();
+            }
         }
+    });
+
+    connect(&m_streamer, &NetworkStreamer::DownloadFinished, this, [this]() {
+        if (!m_currentStreamTruncatedOrSeeked && !m_currentStreamBuffer.isEmpty()) {
+            m_currentStreamComplete = true;
+        }
+    });
+
+    connect(&m_streamer, &NetworkStreamer::SeekStarted, this, [this]() {
+        m_currentStreamTruncatedOrSeeked = true;
+        m_currentStreamComplete = false;
+        m_currentStreamBuffer.clear();
+        m_currentStreamBuffer.squeeze();
     });
 
     connect(&m_streamer, &NetworkStreamer::DownloadError, this, [this](const std::string& err) {
@@ -119,6 +138,9 @@ void PlaybackController::ClearState() {
     m_cachedNextUrl = "";
     m_savedPosition = 0.0;
     m_savedPositionTrackId = "";
+    m_currentStreamBuffer.clear();
+    m_currentStreamComplete = false;
+    m_currentStreamTruncatedOrSeeked = false;
 }
 
 void PlaybackController::CancelPlaybackAndRetries() {
@@ -131,6 +153,9 @@ void PlaybackController::CancelPlaybackAndRetries() {
     m_streamer.StopDownload();
     m_audio.Pause();
     m_audio.ClearBuffers(false, 0);
+    m_currentStreamBuffer.clear();
+    m_currentStreamComplete = false;
+    m_currentStreamTruncatedOrSeeked = false;
     Logger::Log(LogLevel::INFO, "PlaybackController: Playback and retries cancelled.");
 }
 
@@ -351,7 +376,12 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
         CancelPreload();
         m_skipCount = 0;
         m_currentPlayingTrack = track;
+        m_currentStreamTrack = Track();
+        m_currentStreamBuffer.clear();
+        m_currentStreamComplete = false;
+        m_currentStreamTruncatedOrSeeked = true;
         m_streamer.StopDownload();
+        ApplyTrackNormalization(track);
         bool shouldCrossfade = m_crossfadeEnabled && m_audio.IsPlaying();
         m_audio.ClearBuffers(shouldCrossfade, track.duration);
         m_audio.PushNetworkData(reinterpret_cast<const uint8_t*>(m_prevTrackData.constData()), m_prevTrackData.size());
@@ -361,14 +391,20 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
         return;
     }
 
-    // Сохраняем текущий скачанный поток в качестве трека i-1 перед переключением
-    if (!m_currentStreamTrack.id.empty() && !m_currentStreamBuffer.isEmpty()) {
+    // Сохраняем текущий полностью скачанный поток в качестве трека i-1 перед переключением
+    if (m_currentStreamComplete && !m_currentStreamTruncatedOrSeeked &&
+        !m_currentStreamTrack.id.empty() && !m_currentStreamBuffer.isEmpty()) {
         m_prevTrack = m_currentStreamTrack;
         m_prevTrackData = std::move(m_currentStreamBuffer);
         m_currentStreamBuffer.clear();
+    } else if (!m_currentStreamTrack.id.empty() && m_prevTrack.id == m_currentStreamTrack.id) {
+        m_prevTrack = Track();
+        m_prevTrackData.clear();
     }
     m_currentStreamTrack = track;
     m_currentStreamBuffer.clear();
+    m_currentStreamComplete = false;
+    m_currentStreamTruncatedOrSeeked = false;
 
     // 1. Локальный трек (скачан на диск) - играть немедленно без дебаунса
     if (isDownloaded) {

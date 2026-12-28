@@ -151,6 +151,7 @@ void MiniaudioEngine::SetPositionSeconds(double pos) {
             Logger::Log(LogLevel::INFO, "Miniaudio: Exact seeked to " + std::to_string(m_playbackFrameCount.load() / static_cast<double>(SAMPLE_RATE)) + "s");
         } else {
             m_isNetworkFinished = false;
+            m_isDecodeDrained.store(false, std::memory_order_release);
             m_isPrebuffering.store(true, std::memory_order_release);
             m_networkDiscardFrames = 0;
             m_playbackFrameCount = static_cast<ma_uint64>(pos * static_cast<double>(SAMPLE_RATE));
@@ -489,31 +490,31 @@ void MiniaudioEngine::DataCallback(ma_device* pDevice, void* pOutput, const void
         double crossfadeSec = engine->m_crossfadeDurationMs.load(std::memory_order_relaxed) / 1000.0;
 
         // --- ДЕТЕКТОР EOF ---
+        bool isEof = false;
         if (framesRead == 0 && frameCount > 0 && !engine->m_isPrebuffering.load(std::memory_order_relaxed)) {
             static int s_underflowLogCount = 0;
             if (++s_underflowLogCount <= 5) {
                 Logger::Log(LogLevel::WARNING, "audioCallback: underflow! currentSec=" + std::to_string(currentSec) +
                             " totalSec=" + std::to_string(totalSec) +
                             " isNetFin=" + std::to_string(engine->m_isNetworkFinished) +
+                            " isDrained=" + std::to_string(engine->m_isDecodeDrained.load(std::memory_order_relaxed)) +
                             " pcmAvailRead=" + std::to_string(engine->m_pcmBuffer.GetAvailableRead()) +
                             " netBufSize=" + std::to_string(engine->GetNetworkBufferSize()));
             }
-            bool isEof = false;
             if (engine->m_decoder) {
                 isEof = true;
-            } else if (engine->m_isNetworkFinished && engine->m_pcmBuffer.GetAvailableRead() == 0) {
-                if (totalSec <= 0.0 || currentSec >= totalSec - 5.0) {
-                    isEof = true;
-                }
+            } else if (engine->m_isDecodeDrained.load(std::memory_order_acquire) &&
+                       engine->m_pcmBuffer.GetAvailableRead() == 0) {
+                isEof = true;
             }
 
-            if (isEof) {
+            if (isEof && totalSec > 0.0) {
                 engine->m_playbackFrameCount = static_cast<ma_uint64>(totalSec * static_cast<double>(SAMPLE_RATE));
                 currentSec = totalSec;
             }
         }
 
-        if (totalSec > 0.0 || (framesRead == 0 && engine->m_decoder)) {
+        if (totalSec > 0.0 || isEof) {
             if (totalSec > 0.0 && !engine->m_nearEndTriggered && currentSec >= totalSec - 10.0) {
                 engine->m_nearEndTriggered = true;
                 engine->m_nearEndSignaled.store(true, std::memory_order_release);
@@ -528,7 +529,7 @@ void MiniaudioEngine::DataCallback(ma_device* pDevice, void* pOutput, const void
                 }
             }
 
-            if (!engine->m_finishedTriggered && currentSec >= endTriggerSec) {
+            if (!engine->m_finishedTriggered && (isEof || currentSec >= endTriggerSec)) {
                 engine->m_finishedTriggered = true;
                 engine->m_finishedSignaled.store(true, std::memory_order_release);
             }
@@ -572,6 +573,7 @@ bool MiniaudioEngine::PlayStream(const std::string& url, int durationSec, bool c
     // Инкрементируем поколение ДО захвата m_decoderMutex для корректного прерывания DecodeLoop
     m_seekGeneration.fetch_add(1, std::memory_order_release);
     m_isNetworkFinished = false;
+    m_isDecodeDrained.store(false, std::memory_order_release);
     m_wasBufferPaused.store(false, std::memory_order_release);
 
     {
@@ -653,6 +655,7 @@ void MiniaudioEngine::SetVolume(float volume) {
 void MiniaudioEngine::PushNetworkData(const uint8_t* data, size_t size) {
     {
         std::lock_guard<std::mutex> lock(m_networkMutex);
+        m_isDecodeDrained.store(false, std::memory_order_release);
         m_aacBuffer.insert(m_aacBuffer.end(), data, data + size);
         m_atomicAacBufferSize.store(m_aacBuffer.size(), std::memory_order_release);
     }
@@ -676,10 +679,12 @@ void MiniaudioEngine::DecodeLoop() {
             std::unique_lock<std::mutex> lock(m_networkMutex);
             m_decodeCv.wait(lock, [this]() {
                 size_t mp3Rem = m_atomicMp3RemainingBytes.load(std::memory_order_acquire);
-                bool hasAac = (m_aacBuffer.size() >= 188) || (m_isNetworkFinished && !m_aacBuffer.empty());
+                bool canFeedDemuxer = (mp3Rem < 65536);
+                bool hasAac = canFeedDemuxer && ((m_aacBuffer.size() >= 188) || (m_isNetworkFinished && !m_aacBuffer.empty()));
                 bool hasMp3 = (mp3Rem >= 8192) || (m_isNetworkFinished && mp3Rem > 0);
                 bool resetReq = m_demuxerResetRequested.load(std::memory_order_acquire);
-                return !m_isDecoding || hasAac || hasMp3 || resetReq;
+                bool canDrainEof = m_isNetworkFinished && !m_isDecodeDrained.load(std::memory_order_acquire);
+                return !m_isDecoding || hasAac || hasMp3 || resetReq || canDrainEof;
             });
 
             if (!m_isDecoding) break;
@@ -688,15 +693,15 @@ void MiniaudioEngine::DecodeLoop() {
                 m_demuxer.Reset(m_demuxerPreserveFormat.load(std::memory_order_acquire));
             }
 
-            if (m_aacBuffer.empty() && m_atomicMp3RemainingBytes.load(std::memory_order_acquire) == 0) {
+            size_t mp3Rem = m_atomicMp3RemainingBytes.load(std::memory_order_acquire);
+            if (m_aacBuffer.empty() && mp3Rem == 0) {
                 if (m_isNetworkFinished) {
-                    lock.unlock();
-                    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                    m_isDecodeDrained.store(true, std::memory_order_release);
                 }
                 continue;
             }
 
-            if (!m_aacBuffer.empty()) {
+            if (!m_aacBuffer.empty() && mp3Rem < 65536) {
                 size_t take = std::min(m_aacBuffer.size(), static_cast<size_t>(65536));
                 if (m_demuxer.IsTsStream() && m_aacBuffer.size() > take) {
                     take -= (take % 188);
@@ -925,6 +930,9 @@ void MiniaudioEngine::DecodeMp3Payload(const uint8_t* payload, size_t payloadSiz
                                           pcmBuf, &info);
 
         if (info.frame_bytes == 0) {
+            if (isEof) {
+                m_mp3ReadOffset = m_mp3Buffer.size();
+            }
             break;
         }
 
@@ -998,6 +1006,7 @@ void MiniaudioEngine::DecodeMp3Payload(const uint8_t* payload, size_t payloadSiz
 void MiniaudioEngine::ClearBuffers(bool crossfade, int nextDurationSec) {
     m_seekGeneration.fetch_add(1, std::memory_order_release);
     m_isNetworkFinished = false;
+    m_isDecodeDrained.store(false, std::memory_order_release);
     m_wasBufferPaused.store(false, std::memory_order_release);
     m_isPrebuffering.store(true, std::memory_order_release);
 

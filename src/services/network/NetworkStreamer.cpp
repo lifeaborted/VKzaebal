@@ -74,7 +74,8 @@ void NetworkStreamer::StartDownloadWithOffset(const std::string& urlString, qint
         if (m_reply) m_reply->ignoreSslErrors();
     });
     m_reply->setReadBufferSize(512 * 1024);
-    m_isPaused = false;
+    m_isBytePaused = false;
+    m_isTimePaused = false;
     m_downloadedPositionSec = 0.0;
     m_currentPlaybackSec = 0.0;
     m_seekStartSec = 0.0;
@@ -120,7 +121,8 @@ void NetworkStreamer::StopDownload() {
     m_hasInitMap = false;
     m_initMapEmitted = false;
     m_initMapChunk = HlsChunk();
-    m_isPaused = false;
+    m_isBytePaused = false;
+    m_isTimePaused = false;
     m_bytesToSkip = 0;
     m_readyChunks.clear();
     m_chunksInFlight = 0;
@@ -143,7 +145,8 @@ void NetworkStreamer::AbortInFlightChunks() {
     m_streamGeneration.fetch_add(1, std::memory_order_relaxed);
     m_chunkQueue.clear();
     m_currentChunk = HlsChunk();
-    m_isPaused = false;
+    m_isBytePaused = false;
+    m_isTimePaused = false;
     m_bytesToSkip = 0;
     m_readyChunks.clear();
     m_chunksInFlight = 0;
@@ -336,7 +339,7 @@ void NetworkStreamer::DownloadKey(const QUrl& keyUrl) {
 }
 
 void NetworkStreamer::DownloadNextChunk() {
-    if (m_isPaused) {
+    if (IsPaused()) {
         Logger::Log(LogLevel::INFO, "NetworkStreamer: Download paused (watermark). Not dequeuing next chunk.");
         return;
     }
@@ -382,7 +385,7 @@ void NetworkStreamer::StartChunkDownload() {
 
 void NetworkStreamer::OnReadyRead() {
     if (!m_reply) return;
-    if (m_isPaused) return;
+    if (IsPaused()) return;
 
     if (m_streamType == StreamType::DirectHttp && m_totalFileSize == 0) {
         int statusCode = m_reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -420,6 +423,18 @@ void NetworkStreamer::OnReadyRead() {
         }
 
         if (!newData.isEmpty()) {
+            m_downloadedBytes += newData.size();
+            if (m_totalFileSize > 0 && m_trackDurationSec > 0) {
+                m_downloadedPositionSec = m_seekStartSec +
+                    (static_cast<double>(m_downloadedBytes) / static_cast<double>(m_totalFileSize)) *
+                    static_cast<double>(m_trackDurationSec);
+                if (m_downloadedPositionSec - m_currentPlaybackSec >= BUFFER_AHEAD_MAX && !m_isTimePaused) {
+                    m_isTimePaused = true;
+                    Logger::Log(LogLevel::INFO, "Time buffer window limit reached (downloaded=" +
+                                std::to_string(m_downloadedPositionSec) + "s, pos=" +
+                                std::to_string(m_currentPlaybackSec) + "s). Pausing network read.");
+                }
+            }
             emit DataReceived(newData);
         }
     }
@@ -441,7 +456,7 @@ void NetworkStreamer::OnChunkFinished() {
         if (m_streamType == StreamType::DirectHttp) {
             emit DownloadFinished();
         } else {
-            if (!m_isPaused && !m_chunkQueue.isEmpty()) {
+            if (!IsPaused() && !m_chunkQueue.isEmpty()) {
                 DownloadNextChunk();
             } else if (m_chunkQueue.isEmpty() && m_readyChunks.empty() && m_chunksInFlight == 0) {
                 emit DownloadFinished();
@@ -458,6 +473,18 @@ void NetworkStreamer::OnChunkFinished() {
             m_bytesToSkip -= skipNow;
         }
         if (!newData.isEmpty()) {
+            m_downloadedBytes += newData.size();
+            if (m_totalFileSize > 0 && m_trackDurationSec > 0) {
+                m_downloadedPositionSec = m_seekStartSec +
+                    (static_cast<double>(m_downloadedBytes) / static_cast<double>(m_totalFileSize)) *
+                    static_cast<double>(m_trackDurationSec);
+                if (m_downloadedPositionSec - m_currentPlaybackSec >= BUFFER_AHEAD_MAX && !m_isTimePaused) {
+                    m_isTimePaused = true;
+                    Logger::Log(LogLevel::INFO, "Time buffer window limit reached (downloaded=" +
+                                std::to_string(m_downloadedPositionSec) + "s, pos=" +
+                                std::to_string(m_currentPlaybackSec) + "s). Pausing network read.");
+                }
+            }
             emit DataReceived(newData);
         }
         emit DownloadFinished();
@@ -477,12 +504,15 @@ void NetworkStreamer::OnChunkFinished() {
     uint64_t currentGen = m_streamGeneration.load(std::memory_order_relaxed);
 
     m_downloadedPositionSec += completedChunk.durationSec;
-    if (m_downloadedPositionSec - m_currentPlaybackSec >= BUFFER_AHEAD_MAX) {
-        PauseDownload();
+    if (m_downloadedPositionSec - m_currentPlaybackSec >= BUFFER_AHEAD_MAX && !m_isTimePaused) {
+        m_isTimePaused = true;
+        Logger::Log(LogLevel::INFO, "Time buffer window limit reached (downloaded=" +
+                    std::to_string(m_downloadedPositionSec) + "s, pos=" +
+                    std::to_string(m_currentPlaybackSec) + "s). Pausing network read.");
     }
 
     // --- PIPELINING: Скачивание следующего чанка запускаем СРАЗУ, не дожидаясь окончания дешифровки! ---
-    if (!m_isPaused && !m_chunkQueue.isEmpty()) {
+    if (!IsPaused() && !m_chunkQueue.isEmpty()) {
         DownloadNextChunk();
     }
 
@@ -660,44 +690,48 @@ void NetworkStreamer::DeliverChunk(uint64_t seq, QByteArray data, uint64_t curre
 
 void NetworkStreamer::UpdatePlaybackPosition(double currentSeconds) {
     m_currentPlaybackSec = currentSeconds;
-    if (m_isPaused) {
-        if (m_streamType == StreamType::DirectHttp) {
-            if (m_totalFileSize > 0 && m_trackDurationSec > 0) {
-                if (m_downloadedPositionSec - m_currentPlaybackSec <= BUFFER_AHEAD_MIN) {
-                    ResumeDownload();
-                }
-            }
-        } else {
-            if (m_downloadedPositionSec - m_currentPlaybackSec <= BUFFER_AHEAD_MIN) {
-                ResumeDownload();
-            }
+    if (m_isTimePaused) {
+        bool canResume = (m_streamType != StreamType::DirectHttp) ||
+                         (m_totalFileSize > 0 && m_trackDurationSec > 0);
+        if (canResume && (m_downloadedPositionSec - m_currentPlaybackSec <= BUFFER_AHEAD_MIN)) {
+            m_isTimePaused = false;
+            Logger::Log(LogLevel::INFO, "Time buffer window below threshold (downloaded=" +
+                        std::to_string(m_downloadedPositionSec) + "s, pos=" +
+                        std::to_string(m_currentPlaybackSec) + "s).");
+            TryResumeNetworkRead();
         }
     }
 }
 
 void NetworkStreamer::PauseDownload() {
-    if (!m_isPaused) {
-        m_isPaused = true;
-        Logger::Log(LogLevel::INFO, "Buffer window limit reached (downloaded=" +
+    if (!m_isBytePaused) {
+        m_isBytePaused = true;
+        Logger::Log(LogLevel::INFO, "Byte buffer limit reached (downloaded=" +
                     std::to_string(m_downloadedPositionSec) + "s, pos=" +
                     std::to_string(m_currentPlaybackSec) + "s). Pausing network read.");
     }
 }
 
 void NetworkStreamer::ResumeDownload() {
-    if (m_isPaused) {
-        m_isPaused = false;
-        Logger::Log(LogLevel::INFO, "Buffer window below threshold (downloaded=" +
+    if (m_isBytePaused) {
+        m_isBytePaused = false;
+        Logger::Log(LogLevel::INFO, "Byte buffer below low watermark (downloaded=" +
                     std::to_string(m_downloadedPositionSec) + "s, pos=" +
-                    std::to_string(m_currentPlaybackSec) + "s). Resuming network read.");
-        if (m_streamType == StreamType::DirectHttp) {
-            if (m_reply && m_reply->bytesAvailable() > 0) {
-                OnReadyRead();
-            }
-        } else {
-            if (!m_reply && !m_chunkQueue.isEmpty()) {
-                DownloadNextChunk();
-            }
+                    std::to_string(m_currentPlaybackSec) + "s).");
+        TryResumeNetworkRead();
+    }
+}
+
+void NetworkStreamer::TryResumeNetworkRead() {
+    if (IsPaused()) return;
+    Logger::Log(LogLevel::INFO, "Resuming network read.");
+    if (m_streamType == StreamType::DirectHttp) {
+        if (m_reply && m_reply->bytesAvailable() > 0) {
+            OnReadyRead();
+        }
+    } else {
+        if (!m_reply && !m_chunkQueue.isEmpty()) {
+            DownloadNextChunk();
         }
     }
 }
@@ -718,6 +752,7 @@ void NetworkStreamer::SeekTo(double targetSeconds) {
     }
     AbortInFlightChunks();
     m_currentChunkData.clear();
+    emit SeekStarted();
 
     if (m_streamType == StreamType::DirectHttp) {
         if (m_totalFileSize > 0 && m_trackDurationSec > 0) {
@@ -725,7 +760,8 @@ void NetworkStreamer::SeekTo(double targetSeconds) {
             m_seekStartSec = targetSeconds;
             m_downloadedPositionSec = targetSeconds;
             m_currentPlaybackSec = targetSeconds;
-            m_isPaused = false;
+            m_isBytePaused = false;
+            m_isTimePaused = false;
             qint64 targetByte = static_cast<qint64>((targetSeconds / m_trackDurationSec) * m_totalFileSize);
             Logger::Log(LogLevel::INFO, "NetworkStreamer: [Direct HTTP] Requesting bytes=" + std::to_string(targetByte) + "-");
 
@@ -781,7 +817,8 @@ void NetworkStreamer::SeekTo(double targetSeconds) {
         m_nextEmitSequence = 0;
         m_readyChunks.clear();
         m_chunksInFlight = 0;
-        m_isPaused = false;
+        m_isBytePaused = false;
+        m_isTimePaused = false;
         m_currentPlaybackSec = targetSeconds;
         m_downloadedPositionSec = accumulatedTime;
 

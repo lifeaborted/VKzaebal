@@ -44,7 +44,7 @@ public:
     void SeekTo(double targetSeconds);
     
     void SetTrackDuration(int durationSec) { m_trackDurationSec = durationSec; }
-    bool IsPaused() const { return m_isPaused; }
+    bool IsPaused() const { return m_isBytePaused || m_isTimePaused; }
     void UpdatePlaybackPosition(double currentSeconds);
 
 signals:
@@ -52,6 +52,7 @@ signals:
     void DownloadFinished();
     void DownloadError(const std::string& errorString);
     void ExactSeekOffset(double skipSeconds);
+    void SeekStarted();
 
 public slots:
     void PauseDownload();
@@ -69,8 +70,10 @@ private:
     void StartChunkDownload();
     void DeliverChunk(uint64_t seq, QByteArray data, uint64_t currentGen, bool wasEncrypted);
     void AbortInFlightChunks();
+    void TryResumeNetworkRead();
 
-    bool m_isPaused = false;
+    bool m_isBytePaused = false;
+    bool m_isTimePaused = false;
     QNetworkAccessManager* m_manager;
     QNetworkReply* m_reply;
 
