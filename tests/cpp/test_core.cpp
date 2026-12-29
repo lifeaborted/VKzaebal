@@ -17,6 +17,7 @@
 #include <thread>
 #include <vector>
 
+#include "core/api/IAudioProvider.h"
 #include "core/audio/IAudioEngine.h"
 #include "core/audio/playback/PlaybackController.h"
 #include "core/playlist/PlaylistManager.h"
@@ -1081,6 +1082,59 @@ private slots:
 
         QFile::remove(dlPath);
         QDir::setCurrent(oldCwd);
+    }
+
+    void testFailingFetchStopsAtSkipLimit() {
+        struct StubAudioEngine : public IAudioEngine {
+            bool playing = false;
+            bool paused = false;
+            bool Init() override { return true; }
+            bool PlayStream(const std::string&, int, bool, const std::string&) override { return false; }
+            void Pause() override { paused = true; playing = false; }
+            void Resume() override { playing = true; paused = false; }
+            void SetVolume(float) override {}
+            void SetPositionSeconds(double) override {}
+            float GetVolume() const override { return 1.0f; }
+            bool IsPlaying() const override { return playing; }
+            double GetPositionSeconds() const override { return 0.0; }
+            double GetLengthSeconds() const override { return 0.0; }
+            std::vector<float> GetSpectrumData() override { return {}; }
+            void ClearBuffers(bool, int) override {}
+        };
+
+        struct FailingProvider : public IAudioProvider {
+            int fetchCalls = 0;
+            void SetAccessToken(const std::string&) override {}
+            void FetchTrackUrl(const std::string&, std::function<void(const std::string&, bool)> callback) override {
+                fetchCalls++;
+                if (callback) callback("", false);
+            }
+            void FetchAllUserAudio(int, int) override {}
+        };
+
+        StubAudioEngine audio;
+        PlaylistManager pm;
+        QNetworkAccessManager nam;
+        NetworkStreamer streamer(nullptr, &nam);
+        PlaybackController ctrl(audio, pm, streamer, &nam);
+        FailingProvider provider;
+        ctrl.SetCurrentProvider(&provider);
+
+        Track t1, t2, t3;
+        t1.id = "f1"; t1.source = "SoundCloud"; t1.title = "F1"; t1.artist = "A"; t1.duration = 120;
+        t2.id = "f2"; t2.source = "SoundCloud"; t2.title = "F2"; t2.artist = "A"; t2.duration = 120;
+        t3.id = "f3"; t3.source = "SoundCloud"; t3.title = "F3"; t3.artist = "A"; t3.duration = 120;
+        pm.SetTracks({t1, t2, t3});
+        pm.SetRepeatMode(static_cast<int>(RepeatMode::All));
+        pm.OnTrackRequested = [&](const Track& t) { ctrl.AttemptPlay(t, 2); };
+
+        ctrl.AttemptPlay(t1, 2);
+        QTest::qWait(100);
+
+        // Queue size = 3 -> maxSkips = 3, so it must stop after 3 failed fetches (never infinite loop)
+        QVERIFY(provider.fetchCalls <= 3);
+        QVERIFY(provider.fetchCalls >= 1);
+        QVERIFY(audio.paused);
     }
 };
 

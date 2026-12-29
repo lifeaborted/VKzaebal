@@ -93,12 +93,16 @@ Popup {
                     font.pixelSize: 18
                     font.weight: Font.DemiBold
                     color: root.colTextPrimary
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
                 }
 
                 Text {
                     text: player.isEqualizerEnabled ? "Активен" : "Выключен"
                     font.pixelSize: 12
                     color: player.isEqualizerEnabled ? root.colAccent : root.colTextSubdued
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
                 }
             }
 

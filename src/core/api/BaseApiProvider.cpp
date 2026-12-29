@@ -38,13 +38,16 @@ QNetworkReply* BaseApiProvider::SendJsonRequest(QNetworkRequest request, std::fu
             Logger::Log(LogLevel::ERROR, "API Network Error (" + std::to_string(statusCode) + "): " + err);
 
             QJsonDocument json = QJsonDocument::fromJson(data);
-            if (!json.isNull()) {
-                HandleApiError(json, statusCode);
-            } else if (statusCode == 401) {
+            bool handled = false;
+            if (!json.isNull() || statusCode == 401 || statusCode == 403) {
+                handled = HandleApiError(json, statusCode);
+            }
+            if (!handled && statusCode == 401) {
                 emit TokenExpired();
             }
 
-            if (onFail) onFail(err);
+            std::string failMsg = (statusCode > 0) ? ("HTTP " + std::to_string(statusCode) + ": " + err) : err;
+            if (onFail) onFail(failMsg);
             reply->deleteLater();
             return;
         }

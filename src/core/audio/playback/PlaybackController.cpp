@@ -601,9 +601,8 @@ void PlaybackController::ExecuteAttemptPlay(const Track& track, int attempt, int
             return;
         }
 
-        safeThis->m_skipCount = 0;
-
         if (!freshUrl.empty()) {
+            safeThis->m_skipCount = 0;
             safeThis->m_currentPlayingTrack = track;
             safeThis->m_currentPlayingUrl = freshUrl;
             safeThis->m_streamer.StopDownload();

@@ -76,6 +76,8 @@ Popup {
                     font.pixelSize: 18
                     font.weight: Font.DemiBold
                     color: root.colTextPrimary
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
                 }
 
                 Text {
@@ -84,6 +86,8 @@ Popup {
                           : "Очередь пуста"
                     font.pixelSize: 12
                     color: root.colTextSecondary
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
                 }
             }
 

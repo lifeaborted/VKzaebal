@@ -264,7 +264,7 @@ public slots:
     void setVolume(float v);
     void nextTrack();
     void prevTrack();
-    void search(const QString& query);
+    void search(const QString& query, bool saveToHistory = true);
     Q_INVOKABLE void loadMoreSearchResults();
     void addSearchHistory(const QString& query);
     void clearSearchHistory();

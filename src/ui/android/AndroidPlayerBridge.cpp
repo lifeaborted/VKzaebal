@@ -878,13 +878,15 @@ void AndroidPlayerBridge::removeSearchHistoryItem(int index) {
     }
 }
 
-void AndroidPlayerBridge::search(const QString& query) {
+void AndroidPlayerBridge::search(const QString& query, bool saveToHistory) {
     QString q = query.trimmed();
     if (q.isEmpty()) return;
 
     m_isViewingFavorites = false;
     ++m_currentSearchGen;
-    addSearchHistory(q);
+    if (saveToHistory) {
+        addSearchHistory(q);
+    }
 
     m_isSearching = true;
     emit isSearchingChanged(true);
@@ -1114,6 +1116,9 @@ void AndroidPlayerBridge::playTrackAtIndex(int index) {
     }
 
     const Track& track = currentTracks[index];
+    if (m_activeTabIndex == 1 && !m_activeSearchQuery.empty()) {
+        addSearchHistory(QString::fromStdString(m_activeSearchQuery));
+    }
     Logger::Log(LogLevel::INFO, "AndroidPlayerBridge: Playing track at index " + std::to_string(index) + ": " + track.title);
 
     m_core.GetPlaybackCtrl().SetStartPaused(false);

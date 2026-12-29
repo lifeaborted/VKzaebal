@@ -34,6 +34,6 @@ Item {
         sourceSize: Qt.size(rasterPx, rasterPx)
         fillMode: Image.PreserveAspectFit
         smooth: true
-        mipmap: true
+        mipmap: false
     }
 }

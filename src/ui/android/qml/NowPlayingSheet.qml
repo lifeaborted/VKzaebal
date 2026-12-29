@@ -185,16 +185,17 @@ Popup {
         Item { Layout.fillHeight: true; Layout.minimumHeight: 4 }
 
         // Постоянная квадратная обложка (не заменяется текстом/очередью/EQ)
-        Rectangle {
+        Item {
             id: coverContainer
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredWidth: Math.min(root.width - 48, 336)
             Layout.preferredHeight: Layout.preferredWidth
-            radius: 20
-            color: root.colBgSurfaceElevated
-            border.color: root.colBorderGlass
-            border.width: 1
-            clip: true
+
+            Rectangle {
+                anchors.fill: parent
+                radius: 20
+                color: root.colBgSurfaceElevated
+            }
 
             Image {
                 id: coverImg
@@ -203,15 +204,48 @@ Popup {
                 sourceSize: Qt.size(640, 640)
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
-                visible: player.currentCoverUrl !== "" && status === Image.Ready
+                visible: false
+            }
+
+            Item {
+                id: coverRoundMask
+                anchors.fill: parent
+                visible: false
+                layer.enabled: true
+                layer.smooth: true
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 20
+                    color: "#FFFFFF"
+                }
+            }
+
+            MultiEffect {
+                anchors.fill: parent
+                source: coverImg
+                maskEnabled: true
+                maskSource: coverRoundMask
+                maskThresholdMin: 0.5
+                maskSpreadAtMin: 1.0
+                visible: player.currentCoverUrl !== "" && coverImg.status === Image.Ready
             }
 
             ArgonIcon {
                 anchors.centerIn: parent
-                visible: !coverImg.visible
+                visible: !(player.currentCoverUrl !== "" && coverImg.status === Image.Ready)
                 name: "disc"
                 size: 76
                 color: "#383D4A"
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                radius: 20
+                color: "transparent"
+                border.color: root.colBorderGlass
+                border.width: 1
+                z: 4
             }
 
             SourceBadge {
@@ -220,6 +254,7 @@ Popup {
                 anchors.margins: 12
                 sourceName: player.currentTrackSource
                 badgeSize: 16
+                z: 5
             }
         }
 
@@ -719,6 +754,8 @@ Popup {
                         font.pixelSize: 18
                         font.weight: Font.DemiBold
                         color: root.colTextPrimary
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
                     }
 
                     Text {

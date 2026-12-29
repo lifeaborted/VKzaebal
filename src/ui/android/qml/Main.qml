@@ -1279,7 +1279,7 @@ ApplicationWindow {
                             Timer {
                                 id: searchDebounce
                                 interval: 450
-                                onTriggered: player.search(searchTextInput.text.trim())
+                                onTriggered: player.search(searchTextInput.text.trim(), false)
                             }
                         }
 
@@ -1993,7 +1993,7 @@ ApplicationWindow {
 
                     Rectangle {
                         Layout.fillWidth: true
-                        implicitHeight: servicesListCol.implicitHeight + 8
+                        implicitHeight: servicesListCol.implicitHeight + 28
                         radius: 18
                         color: window.colBgSurfaceElevated
                         border.color: window.colBorderShell
@@ -2038,18 +2038,23 @@ ApplicationWindow {
                                                 font.pixelSize: 14
                                                 font.weight: Font.Medium
                                                 color: window.colTextPrimary
+                                                Layout.fillWidth: true
+                                                elide: Text.ElideRight
                                             }
 
                                             Text {
                                                 text: modelData.authed ? "Подключён" : "Не подключён"
                                                 font.pixelSize: 12
                                                 color: modelData.authed ? window.colAccentActive : window.colTextSubdued
+                                                Layout.fillWidth: true
+                                                elide: Text.ElideRight
                                             }
                                         }
 
                                         Rectangle {
                                             Layout.preferredHeight: 38
-                                            Layout.preferredWidth: modelData.authed ? 84 : 84
+                                            Layout.preferredWidth: 88
+                                            Layout.alignment: Qt.AlignVCenter
                                             radius: 19
                                             color: modelData.authed ? Qt.rgba(0.88, 0.33, 0.33, 0.14) : window.colAccentActiveDim
                                             border.color: modelData.authed ? "#E05D5D" : window.colAccentActive
@@ -2478,8 +2483,8 @@ ApplicationWindow {
                                 ColumnLayout {
                                     Layout.fillWidth: true
                                     spacing: 2
-                                    Text { text: "Кроссфейд"; font.pixelSize: 14; font.weight: Font.Medium; color: window.colTextPrimary }
-                                    Text { text: player.isCrossfade ? ("Плавный переход • " + player.crossfadeDuration + " сек") : "Выключен"; font.pixelSize: 12; color: window.colTextSecondary }
+                                    Text { text: "Кроссфейд"; font.pixelSize: 14; font.weight: Font.Medium; color: window.colTextPrimary; Layout.fillWidth: true; elide: Text.ElideRight }
+                                    Text { text: player.isCrossfade ? ("Плавный переход • " + player.crossfadeDuration + " сек") : "Выключен"; font.pixelSize: 12; color: window.colTextSecondary; Layout.fillWidth: true; elide: Text.ElideRight }
                                 }
 
                                 ArgonSwitch {
@@ -2541,8 +2546,8 @@ ApplicationWindow {
                                 ColumnLayout {
                                     Layout.fillWidth: true
                                     spacing: 2
-                                    Text { text: "Тактильный отклик"; font.pixelSize: 14; font.weight: Font.Medium; color: window.colTextPrimary }
-                                    Text { text: "Лёгкая вибрация при нажатиях"; font.pixelSize: 12; color: window.colTextSecondary }
+                                    Text { text: "Тактильный отклик"; font.pixelSize: 14; font.weight: Font.Medium; color: window.colTextPrimary; Layout.fillWidth: true; elide: Text.ElideRight }
+                                    Text { text: "Лёгкая вибрация при нажатиях"; font.pixelSize: 12; color: window.colTextSecondary; Layout.fillWidth: true; elide: Text.ElideRight }
                                 }
 
                                 ArgonSwitch {
@@ -2606,12 +2611,16 @@ ApplicationWindow {
                                         font.pixelSize: 14
                                         font.weight: Font.Medium
                                         color: window.colTextPrimary
+                                        Layout.fillWidth: true
+                                        elide: Text.ElideRight
                                     }
 
                                     Text {
                                         text: "Свободно " + player.availableDiskSpaceFormatted + " из " + player.totalDiskSpaceFormatted
                                         font.pixelSize: 12
                                         color: window.colTextSecondary
+                                        Layout.fillWidth: true
+                                        elide: Text.ElideRight
                                     }
                                 }
 
@@ -2732,8 +2741,8 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     spacing: 2
 
-                                    Text { text: "Кэш обложек"; font.pixelSize: 14; font.weight: Font.Medium; color: window.colTextPrimary }
-                                    Text { text: "Занято: " + player.coversCacheSizeMb.toFixed(1) + " МБ"; font.pixelSize: 12; color: window.colTextSecondary }
+                                    Text { text: "Кэш обложек"; font.pixelSize: 14; font.weight: Font.Medium; color: window.colTextPrimary; Layout.fillWidth: true; elide: Text.ElideRight }
+                                    Text { text: "Занято: " + player.coversCacheSizeMb.toFixed(1) + " МБ"; font.pixelSize: 12; color: window.colTextSecondary; Layout.fillWidth: true; elide: Text.ElideRight }
                                 }
                             }
 
@@ -2824,8 +2833,8 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     spacing: 2
 
-                                    Text { text: "Кэш треков"; font.pixelSize: 14; font.weight: Font.Medium; color: window.colTextPrimary }
-                                    Text { text: "Занято: " + player.audioCacheSizeMb.toFixed(1) + " МБ"; font.pixelSize: 12; color: window.colTextSecondary }
+                                    Text { text: "Кэш треков"; font.pixelSize: 14; font.weight: Font.Medium; color: window.colTextPrimary; Layout.fillWidth: true; elide: Text.ElideRight }
+                                    Text { text: "Занято: " + player.audioCacheSizeMb.toFixed(1) + " МБ"; font.pixelSize: 12; color: window.colTextSecondary; Layout.fillWidth: true; elide: Text.ElideRight }
                                 }
 
                                 ArgonSwitch {

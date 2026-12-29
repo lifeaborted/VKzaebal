@@ -43,6 +43,7 @@ bool SoundCloudClient::HandleApiError(const QJsonDocument& json, int httpStatusC
 }
 
 void SoundCloudClient::InitializeWithToken() {
+    m_retriedClientIdOn401 = false;
     if (!m_clientId.empty()) {
         FetchMe();
     } else {
@@ -120,7 +121,6 @@ void SoundCloudClient::ExtractClientIdFromJs(const QString& jsUrl) {
             QRegularExpressionMatch match = re.match(js);
             if (match.hasMatch()) {
                 m_clientId = match.captured(1).toStdString();
-                m_retriedClientIdOn401 = false;
                 QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
                 settings.setValue("SoundCloud/ClientId", QString::fromStdString(m_clientId));
                 Logger::Log(LogLevel::INFO, "SoundCloud: Client ID acquired and cached.");
@@ -163,6 +163,7 @@ void SoundCloudClient::FetchMe() {
     SendJsonRequest(request, [this](const QJsonDocument& json) {
         qint64 uid = json.object()["id"].toInteger();
         if (uid > 0) {
+            m_retriedClientIdOn401 = false;
             m_userId = std::to_string(uid);
             Logger::Log(LogLevel::INFO, "SoundCloud: User ID: " + m_userId);
             QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
@@ -375,10 +376,15 @@ void SoundCloudClient::RequestCdnUrl(const std::string& trackId, const QString& 
     m_currentFetchReply = SendJsonRequest(cdnReq, [this, callback](const QJsonDocument& cdnJson) {
         m_currentFetchReply = nullptr;
         callback(cdnJson.object()["url"].toString().toStdString(), false);
-    }, [this, trackId, callback](const std::string&) {
+    }, [this, trackId, callback](const std::string& err) {
         m_currentFetchReply = nullptr;
         m_trackTranscodings.erase(trackId);
-        callback("", true);
+        const bool isPermanentClientErr =
+            (err.find("HTTP 401") != std::string::npos ||
+             err.find("HTTP 403") != std::string::npos ||
+             err.find("HTTP 404") != std::string::npos ||
+             err.find("requires authentication") != std::string::npos);
+        callback("", !isPermanentClientErr);
     });
 }
 
@@ -433,9 +439,14 @@ void SoundCloudClient::FetchTrackUrl(const std::string& trackId, std::function<v
 
         m_trackTranscodings[trackId] = {transUrl, trackAuth};
         RequestCdnUrl(trackId, transUrl, trackAuth, callback);
-    }, [this, callback](const std::string&) {
+    }, [this, callback](const std::string& err) {
         m_currentFetchReply = nullptr;
-        callback("", true);
+        const bool isPermanentClientErr =
+            (err.find("HTTP 401") != std::string::npos ||
+             err.find("HTTP 403") != std::string::npos ||
+             err.find("HTTP 404") != std::string::npos ||
+             err.find("requires authentication") != std::string::npos);
+        callback("", !isPermanentClientErr);
     });
 }
 void SoundCloudClient::FetchRecommendations(std::function<void(const std::vector<Track>&)> callback) {

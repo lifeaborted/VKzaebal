@@ -509,6 +509,7 @@ if(BUILD_TESTING AND NOT ANDROID)
 
     add_executable(VKAudioPlayerTests
         tests/cpp/test_core.cpp
+        src/core/api/IAudioProvider.h
         src/utils/buffer/RingBuffer.cpp
         src/utils/parser/MpegTsDemuxer.cpp
         src/services/database/DatabaseManager.cpp
