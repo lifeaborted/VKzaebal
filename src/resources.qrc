@@ -8,6 +8,8 @@
         <file>ui/android/qml/LogsDialog.qml</file>
         <file>ui/android/qml/ShazamDialog.qml</file>
         <file>ui/android/qml/ArgonIcon.qml</file>
+        <file>ui/android/qml/ArgonSwitch.qml</file>
+        <file>ui/android/qml/ArgonSlider.qml</file>
         <file>ui/android/qml/SourceBadge.qml</file>
         <file>ui/android/qml/TrackDelegate.qml</file>
         <file>ui/android/qml/EqualizerSheet.qml</file>

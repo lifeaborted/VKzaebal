@@ -20,6 +20,7 @@ Popup {
     readonly property color colBorderShell: (typeof window !== "undefined" && window.colBorderShell) ? window.colBorderShell : "#18FFFFFF"
     readonly property color colBorderGlass: (typeof window !== "undefined" && window.colBorderGlass) ? window.colBorderGlass : "#24FFFFFF"
     readonly property color colBorderInner: (typeof window !== "undefined" && window.colBorderInner) ? window.colBorderInner : "#0FFFFFFF"
+    readonly property color colAccent: (typeof window !== "undefined" && window.colAccentActive) ? window.colAccentActive : "#47B881"
     readonly property color colAccentDanger: "#E05353"
     readonly property color colTextPrimary: (typeof window !== "undefined" && window.colTextPrimary) ? window.colTextPrimary : "#F5F6F8"
     readonly property color colTextSecondary: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9EA4B0"
@@ -172,8 +173,8 @@ Popup {
                     Layout.alignment: Qt.AlignHCenter
                     name: "queue"
                     size: 50
-                    color: root.colTextSubdued
-                    opacity: 0.4
+                    color: root.colAccent
+                    opacity: 0.55
                 }
 
                 Text {
@@ -225,7 +226,7 @@ Popup {
                         Text {
                             text: (index + 1)
                             font.pixelSize: 12
-                            color: root.colTextSubdued
+                            color: index === 0 ? root.colAccent : root.colTextSubdued
                             Layout.preferredWidth: 20
                             horizontalAlignment: Text.AlignHCenter
                             font.features: ({ "tnum": 1 })

@@ -102,7 +102,7 @@ Popup {
                     ArgonIcon {
                         name: "sort"
                         size: 16
-                        color: root.colTextSecondary
+                        color: root.colAccentGreen
                     }
 
                     Text {

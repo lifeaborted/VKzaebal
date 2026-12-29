@@ -317,7 +317,7 @@ AndroidPlayerBridge::AndroidPlayerBridge(ApplicationCore& core, TrackListModel& 
     refreshAllSourceAuth();
     checkCurrentSourceAuth();
 
-    m_searchSource = QSettings().value("Search/source", "All").toString();
+    m_searchSource = m_currentSource.startsWith("Custom:") ? QStringLiteral("All") : m_currentSource;
     QTimer::singleShot(900, this, [this]() {
         refreshHomeRecommendations(m_currentSource);
     });
@@ -678,11 +678,6 @@ void AndroidPlayerBridge::setActiveTabIndex(int index) {
     if (m_activeTabIndex != index) {
         m_activeTabIndex = index;
         emit activeTabIndexChanged(index);
-
-        if (index == 0) {
-            // "Мои треки"
-            m_trackModel.SetTracks(m_myTracks);
-        }
     }
 }
 
@@ -1244,6 +1239,11 @@ void AndroidPlayerBridge::switchSource(const QString& sourceName) {
     else if (s.startsWith("Custom:", Qt::CaseInsensitive)) norm = "Custom:" + s.mid(7).trimmed();
     else norm = s;
 
+    if (!norm.startsWith("Custom:") && m_searchSource != norm) {
+        m_searchSource = norm;
+        emit searchSourceChanged(m_searchSource);
+    }
+
     if (m_currentSource != norm) {
         m_currentSource = norm;
         if (m_core.GetConfigService()) {
@@ -1524,11 +1524,9 @@ void AndroidPlayerBridge::setWebViewAuthOpen(bool open) {
 }
 
 void AndroidPlayerBridge::setSearchSource(const QString& src) {
-    if (m_searchSource != src) {
-        m_searchSource = src;
-        QSettings().setValue("Search/source", src);
-        emit searchSourceChanged(src);
-    }
+    QString trimmed = src.trimmed();
+    if (trimmed.isEmpty()) return;
+    switchSource(trimmed);
 }
 
 void AndroidPlayerBridge::startWebViewAuth(const QString& service) {
@@ -2218,40 +2216,46 @@ void AndroidPlayerBridge::triggerHaptic(int type) {
         return;
     }
 #if defined(Q_OS_ANDROID)
-    try {
-        if (QNativeInterface::QAndroidApplication::isActivityContext()) {
-            QJniObject activity(QNativeInterface::QAndroidApplication::context().object());
-            if (activity.isValid()) {
-                QJniObject window = activity.callObjectMethod("getWindow", "()Landroid/view/Window;");
-                if (window.isValid()) {
-                    QJniObject decorView = window.callObjectMethod("getDecorView", "()Landroid/view/View;");
-                    if (decorView.isValid()) {
-                        // 3 = KEYBOARD_TAP (crisp subtle feedback for click/tap)
-                        // 0 = LONG_PRESS
-                        // 1 = VIRTUAL_KEY
-                        int feedbackConstant = 3;
-                        if (type == 1) {
-                            feedbackConstant = 0; // LONG_PRESS
-                        } else if (type == 2) {
-                            feedbackConstant = 1; // VIRTUAL_KEY
-                        } else if (type >= 3) {
-                            feedbackConstant = type;
-                        } else {
-                            feedbackConstant = 3; // Default KEYBOARD_TAP
-                        }
-
-                        // FLAG_IGNORE_VIEW_SETTING = 1 to guarantee tactile feel on Qt views
-                        jboolean ok = decorView.callMethod<jboolean>("performHapticFeedback", "(II)Z", feedbackConstant, 1);
-                        if (!ok) {
-                            decorView.callMethod<jboolean>("performHapticFeedback", "(I)Z", feedbackConstant);
-                        }
-                    }
-                }
-            }
-        }
-    } catch (...) {
-        Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Exception calling performHapticFeedback");
+    // 3 = KEYBOARD_TAP (crisp subtle feedback for click/tap)
+    // 0 = LONG_PRESS
+    // 1 = VIRTUAL_KEY
+    int feedbackConstant = 3;
+    if (type == 1) {
+        feedbackConstant = 0; // LONG_PRESS
+    } else if (type == 2) {
+        feedbackConstant = 1; // VIRTUAL_KEY
+    } else if (type >= 3) {
+        feedbackConstant = type;
+    } else {
+        feedbackConstant = 3; // Default KEYBOARD_TAP
     }
+
+    QNativeInterface::QAndroidApplication::runOnAndroidMainThread([feedbackConstant]() {
+        try {
+            if (!QNativeInterface::QAndroidApplication::isActivityContext()) {
+                return;
+            }
+            QJniObject activity(QNativeInterface::QAndroidApplication::context().object());
+            if (!activity.isValid()) {
+                return;
+            }
+            QJniObject window = activity.callObjectMethod("getWindow", "()Landroid/view/Window;");
+            if (!window.isValid()) {
+                return;
+            }
+            QJniObject decorView = window.callObjectMethod("getDecorView", "()Landroid/view/View;");
+            if (!decorView.isValid()) {
+                return;
+            }
+            // FLAG_IGNORE_VIEW_SETTING = 1 to guarantee tactile feel on Qt views
+            jboolean ok = decorView.callMethod<jboolean>("performHapticFeedback", "(II)Z", feedbackConstant, 1);
+            if (!ok) {
+                decorView.callMethod<jboolean>("performHapticFeedback", "(I)Z", feedbackConstant);
+            }
+        } catch (...) {
+            Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: Exception calling performHapticFeedback");
+        }
+    });
 #else
     Q_UNUSED(type);
 #endif
@@ -2884,6 +2888,7 @@ void AndroidPlayerBridge::openFavoritesForSource(const QString& source) {
     std::string key = norm.toStdString();
     std::vector<Track> tracks;
 
+    const QString prevSource = m_currentSource;
     if (norm == "All" || norm == "Все" || norm == "Все источники") {
         tracks = m_core.GetDbManager().LoadAllSourcesTracks();
         m_currentSource = "All";
@@ -2945,7 +2950,13 @@ void AndroidPlayerBridge::openFavoritesForSource(const QString& source) {
         m_core.SetQueueSource(m_currentSource.toStdString());
         m_core.GetPlaylist().SetTracks(m_myTracks);
     }
-    emit currentSourceChanged(m_currentSource);
+    if (prevSource != m_currentSource) {
+        if (!m_currentSource.startsWith("Custom:") && m_searchSource != m_currentSource) {
+            m_searchSource = m_currentSource;
+            emit searchSourceChanged(m_searchSource);
+        }
+        emit currentSourceChanged(m_currentSource);
+    }
     SetStatus(QString("Избранное (%1): %2 треков").arg(norm).arg(tracks.size()));
 }
 

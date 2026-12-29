@@ -148,8 +148,8 @@ Popup {
                 Text {
                     text: root.sourceLabel(player.currentTrackSource) !== "" ? root.sourceLabel(player.currentTrackSource) : "Сейчас играет"
                     font.pixelSize: 13
-                    font.weight: Font.Medium
-                    color: root.colTextSecondary
+                    font.weight: Font.DemiBold
+                    color: root.accentColor
                     horizontalAlignment: Text.AlignHCenter
                     Layout.fillWidth: true
                     elide: Text.ElideRight
@@ -324,20 +324,31 @@ Popup {
                     color: "#2EFFFFFF"
 
                     Rectangle {
-                        width: seekSlider.visualPosition * parent.width
-                        height: parent.height
-                        color: root.colTextPrimary
+                        anchors.fill: parent
+                        color: root.accentColor
                         radius: 2
+
+                        transform: Scale {
+                            origin.x: 0
+                            xScale: Math.max(0.0, Math.min(1.0, seekSlider.visualPosition))
+                        }
                     }
                 }
 
                 handle: Rectangle {
                     x: seekSlider.leftPadding + seekSlider.visualPosition * (seekSlider.availableWidth - width)
                     y: seekSlider.topPadding + seekSlider.availableHeight / 2 - height / 2
-                    width: seekSlider.pressed ? 16 : 12
-                    height: width
-                    radius: width / 2
+                    width: 16
+                    height: 16
+                    radius: 8
                     color: root.colTextPrimary
+                    border.color: root.accentColor
+                    border.width: 2.5
+                    scale: seekSlider.pressed ? 1.2 : 1.0
+
+                    Behavior on scale {
+                        NumberAnimation { duration: 100; easing.type: Easing.OutCubic }
+                    }
                 }
             }
 
@@ -419,7 +430,7 @@ Popup {
                 }
             }
 
-            // Play / Pause (жемчужно-белая кнопка в стиле Obsidian Glass)
+            // Play / Pause
             Item {
                 Layout.preferredWidth: 74
                 Layout.preferredHeight: 68
@@ -430,7 +441,7 @@ Popup {
                     width: 66
                     height: 66
                     radius: 33
-                    color: root.colTextPrimary
+                    color: root.accentColor
                     scale: playMouse.pressed ? 0.94 : 1.0
 
                     Behavior on scale {
@@ -442,7 +453,7 @@ Popup {
                         anchors.horizontalCenterOffset: player.isPlaying ? 0 : 2
                         name: player.isPlaying ? "pause" : "play"
                         size: 26
-                        color: "#0B0C10"
+                        color: (typeof window !== "undefined" && window.contrastOn) ? window.contrastOn(root.accentColor) : "#0B0C10"
                     }
                 }
 
@@ -511,7 +522,7 @@ Popup {
                             text: "1"
                             font.pixelSize: 9
                             font.bold: true
-                            color: "#0B0C10"
+                            color: (typeof window !== "undefined" && window.contrastOn) ? window.contrastOn(root.accentColor) : "#0B0C10"
                         }
                     }
                 }
@@ -549,7 +560,7 @@ Popup {
                     ArgonIcon {
                         name: "lyrics"
                         size: 16
-                        color: root.colTextPrimary
+                        color: root.accentColor
                     }
 
                     Text {
@@ -589,7 +600,7 @@ Popup {
                     ArgonIcon {
                         name: "queue"
                         size: 16
-                        color: root.colTextPrimary
+                        color: root.accentColor
                     }
 
                     Text {

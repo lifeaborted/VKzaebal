@@ -102,10 +102,10 @@ Popup {
                 }
             }
 
-            Switch {
+            ArgonSwitch {
                 id: eqSwitch
                 checked: player.isEqualizerEnabled
-                onToggled: player.setEqualizerEnabled(checked)
+                onToggled: function(v) { player.setEqualizerEnabled(v) }
             }
 
             Item {
@@ -166,8 +166,8 @@ Popup {
                         height: 34
                         width: chipTxt.implicitWidth + 24
                         radius: 17
-                        color: root.activePreset === modelData.id ? root.colTextPrimary : Qt.rgba(1, 1, 1, 0.07)
-                        border.color: root.activePreset === modelData.id ? root.colTextPrimary : root.colBorderShell
+                        color: root.activePreset === modelData.id ? root.colAccent : Qt.rgba(1, 1, 1, 0.07)
+                        border.color: root.activePreset === modelData.id ? root.colAccent : root.colBorderShell
 
                         Text {
                             id: chipTxt
@@ -175,7 +175,7 @@ Popup {
                             text: modelData.name
                             font.pixelSize: 12
                             font.weight: root.activePreset === modelData.id ? Font.DemiBold : Font.Normal
-                            color: root.activePreset === modelData.id ? "#0B0C10" : root.colTextSecondary
+                            color: root.activePreset === modelData.id ? root.contrastText(root.colAccent) : root.colTextSecondary
                         }
 
                         MouseArea {

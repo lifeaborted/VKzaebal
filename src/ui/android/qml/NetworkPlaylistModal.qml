@@ -18,7 +18,7 @@ Dialog {
     readonly property color colBgSurface: "#16161D"
     readonly property color colBgHighlight: "#1F1F28"
     readonly property color colBorderShell: "#14FFFFFF"
-    readonly property color colAccentGreen: "#47B881"
+    readonly property color colAccentGreen: (typeof window !== "undefined" && window.colAccentActive) ? window.colAccentActive : "#47B881"
     readonly property color colTextPrimary: "#FFFFFF"
     readonly property color colTextSecondary: "#9E9EA8"
     readonly property color colTextSubdued: "#5C5C66"
@@ -129,7 +129,7 @@ Dialog {
                     text: "Импортировать"
                     font.pixelSize: 12
                     font.bold: true
-                    color: "#09090C"
+                    color: (typeof window !== "undefined" && window.contrastOn) ? window.contrastOn(root.colAccentGreen) : "#09090C"
                 }
 
                 MouseArea {

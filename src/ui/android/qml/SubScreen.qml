@@ -61,7 +61,10 @@ Item {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 16
+        anchors.leftMargin: 16
+        anchors.rightMargin: 16
+        anchors.topMargin: 12
+        anchors.bottomMargin: 16
         spacing: 12
 
         // Top Bar
@@ -70,16 +73,16 @@ Item {
             spacing: 12
 
             Rectangle {
-                width: 36
-                height: 36
-                radius: 18
+                width: 42
+                height: 42
+                radius: 14
                 color: root.colBgSurfaceElevated
                 border.color: root.colBorderShell
 
                 ArgonIcon {
                     anchors.centerIn: parent
                     name: "arrow-left"
-                    size: 16
+                    size: 18
                     color: root.colTextPrimary
                 }
 
@@ -125,7 +128,7 @@ Item {
                 height: 38
                 width: shuffleRow.implicitWidth + 26
                 radius: 19
-                color: root.colTextPrimary
+                color: root.colAccentGreen
 
                 RowLayout {
                     id: shuffleRow
@@ -135,14 +138,14 @@ Item {
                     ArgonIcon {
                         name: "shuffle"
                         size: 14
-                        color: "#0B0C10"
+                        color: (typeof window !== "undefined" && window.contrastOn) ? window.contrastOn(root.colAccentGreen) : "#0B0C10"
                     }
 
                     Text {
                         text: "Перемешать"
                         font.pixelSize: 13
                         font.weight: Font.DemiBold
-                        color: "#0B0C10"
+                        color: (typeof window !== "undefined" && window.contrastOn) ? window.contrastOn(root.colAccentGreen) : "#0B0C10"
                     }
                 }
 
@@ -160,7 +163,7 @@ Item {
                 width: sortRow.implicitWidth + 26
                 radius: 19
                 color: root.colBgSurfaceElevated
-                border.color: root.colBorderShell
+                border.color: Qt.rgba(root.colAccentGreen.r, root.colAccentGreen.g, root.colAccentGreen.b, 0.32)
 
                 RowLayout {
                     id: sortRow
@@ -170,7 +173,7 @@ Item {
                     ArgonIcon {
                         name: "sort"
                         size: 14
-                        color: root.colTextSecondary
+                        color: root.colAccentGreen
                     }
 
                     Text {
@@ -220,7 +223,7 @@ Item {
 
             footer: Item {
                 width: trackListView.width
-                height: 156
+                height: (typeof window !== "undefined" ? window.bottomOverlayClearance : 164)
             }
         }
 
@@ -306,7 +309,7 @@ Item {
 
             footer: Item {
                 width: albumsGrid.width
-                height: 156
+                height: (typeof window !== "undefined" ? window.bottomOverlayClearance : 164)
             }
         }
     }
