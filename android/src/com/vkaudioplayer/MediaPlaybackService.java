@@ -8,11 +8,14 @@ import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.util.Log;
 
 import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
 
 public class MediaPlaybackService extends Service {
     private static final String TAG = "VKAudioPlayer_Service";
@@ -21,12 +24,27 @@ public class MediaPlaybackService extends Service {
     public static final String ACTION_PAUSE = "com.vkaudioplayer.SERVICE_PAUSE";
     public static final String ACTION_STOP = "com.vkaudioplayer.SERVICE_STOP";
 
+    private static final long PAUSE_DETACH_DELAY_MS = 5000L;
+
     private static volatile Notification sLatestNotification = null;
     private static volatile MediaPlaybackService sInstance = null;
 
     private PowerManager.WakeLock mWakeLock;
     private WifiManager.WifiLock mWifiLock;
     private volatile boolean mIsForeground = false;
+    private volatile boolean mStopping = false;
+    private final Handler mMainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable mPauseDetachRunnable = () -> {
+        if (!mStopping && mIsForeground) {
+            releaseLocks();
+            stopForegroundCompat(false);
+            Log.i(TAG, "Detached foreground after pause grace period");
+        }
+    };
+
+    private void cancelPendingPauseDetach() {
+        mMainHandler.removeCallbacks(mPauseDetachRunnable);
+    }
 
     public static void setLatestNotification(Notification notification) {
         sLatestNotification = notification;
@@ -34,22 +52,35 @@ public class MediaPlaybackService extends Service {
 
     public static boolean isRunningInForeground() {
         MediaPlaybackService svc = sInstance;
-        return svc != null && svc.mIsForeground;
+        return svc != null && svc.mIsForeground && !svc.mStopping;
     }
 
     public static void updateRunningNotification(Context ctx, Notification notification) {
         sLatestNotification = notification;
         MediaPlaybackService svc = sInstance;
-        if (svc != null) {
+        if (svc != null && !svc.mStopping) {
+            svc.cancelPendingPauseDetach();
             svc.acquireLocks();
+            Log.i(TAG, "Updating running foreground notification");
+            postNotificationSafe(ctx, notification);
+        } else if (ctx != null) {
+            try {
+                Log.i(TAG, "Starting foreground service from updateRunningNotification");
+                Intent serviceIntent = new Intent(ctx, MediaPlaybackService.class)
+                    .setAction(ACTION_START_OR_UPDATE);
+                ContextCompat.startForegroundService(ctx, serviceIntent);
+            } catch (Throwable t) {
+                Log.e(TAG, "Failed to restart MediaPlaybackService, falling back to notify", t);
+                postNotificationSafe(ctx, notification);
+            }
         }
-        postNotificationSafe(ctx, notification);
     }
 
     public static void pauseService(Context ctx) {
         MediaPlaybackService svc = sInstance;
-        if (svc != null && ctx != null) {
+        if (svc != null && !svc.mStopping && ctx != null) {
             try {
+                Log.i(TAG, "Delivering ACTION_PAUSE to MediaPlaybackService");
                 Intent intent = new Intent(ctx, MediaPlaybackService.class).setAction(ACTION_PAUSE);
                 ctx.startService(intent);
                 return;
@@ -64,8 +95,14 @@ public class MediaPlaybackService extends Service {
 
     public static void stopService(Context ctx) {
         MediaPlaybackService svc = sInstance;
+        if (svc != null) {
+            svc.mStopping = true;
+            svc.mIsForeground = false;
+            svc.cancelPendingPauseDetach();
+        }
         if (svc != null && ctx != null) {
             try {
+                Log.i(TAG, "Stopping MediaPlaybackService");
                 ctx.stopService(new Intent(ctx, MediaPlaybackService.class));
             } catch (Throwable t) {
                 Log.w(TAG, "Failed to stop MediaPlaybackService", t);
@@ -184,6 +221,8 @@ public class MediaPlaybackService extends Service {
         String action = intent != null ? intent.getAction() : ACTION_START_OR_UPDATE;
 
         if (ACTION_STOP.equals(action)) {
+            mStopping = true;
+            cancelPendingPauseDetach();
             releaseLocks();
             stopForegroundCompat(true);
             stopSelf();
@@ -196,15 +235,21 @@ public class MediaPlaybackService extends Service {
         }
 
         if (ACTION_PAUSE.equals(action)) {
-            releaseLocks();
-            stopForegroundCompat(false);
             postNotificationSafe(this, notif);
+            if (mIsForeground && !mStopping) {
+                cancelPendingPauseDetach();
+                mMainHandler.postDelayed(mPauseDetachRunnable, PAUSE_DETACH_DELAY_MS);
+                Log.i(TAG, "Scheduled foreground detach after pause grace period");
+            }
             return START_NOT_STICKY;
         }
 
         try {
+            mStopping = false;
+            cancelPendingPauseDetach();
             startForegroundCompat(notif);
             acquireLocks();
+            Log.i(TAG, "Started foreground playback service");
         } catch (Throwable t) {
             Log.e(TAG, "startForeground failed, falling back to regular notification", t);
             mIsForeground = false;
@@ -224,8 +269,10 @@ public class MediaPlaybackService extends Service {
 
     @Override
     public void onDestroy() {
+        cancelPendingPauseDetach();
         releaseLocks();
         mIsForeground = false;
+        mStopping = true;
         if (sInstance == this) {
             sInstance = null;
         }

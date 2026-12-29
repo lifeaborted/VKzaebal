@@ -1136,6 +1136,82 @@ private slots:
         QVERIFY(provider.fetchCalls >= 1);
         QVERIFY(audio.paused);
     }
+
+    void testPlaybackLoadingStateAndPauseCancel() {
+        struct StubAudioEngine : public IAudioEngine {
+            bool playing = false;
+            bool paused = false;
+            bool Init() override { return true; }
+            bool PlayStream(const std::string&, int, bool, const std::string&) override { return false; }
+            void Pause() override { paused = true; playing = false; }
+            void Resume() override { playing = true; paused = false; }
+            void SetVolume(float) override {}
+            void SetPositionSeconds(double) override {}
+            float GetVolume() const override { return 1.0f; }
+            bool IsPlaying() const override { return playing; }
+            double GetPositionSeconds() const override { return 0.0; }
+            double GetLengthSeconds() const override { return 0.0; }
+            std::vector<float> GetSpectrumData() override { return {}; }
+            void ClearBuffers(bool, int) override {}
+        };
+
+        struct StubProvider : public IAudioProvider {
+            int fetchCalls = 0;
+            std::string urlToReturn;
+            void SetAccessToken(const std::string&) override {}
+            void FetchTrackUrl(const std::string&, std::function<void(const std::string&, bool)> callback) override {
+                fetchCalls++;
+                if (callback) callback(urlToReturn, false);
+            }
+            void FetchAllUserAudio(int, int) override {}
+        };
+
+        StubAudioEngine audio;
+        PlaylistManager pm;
+        QNetworkAccessManager nam;
+        NetworkStreamer streamer(nullptr, &nam);
+        PlaybackController ctrl(audio, pm, streamer, &nam);
+        StubProvider provider;
+        ctrl.SetCurrentProvider(&provider);
+
+        Track t1;
+        t1.id = "load1";
+        t1.source = "SoundCloud";
+        t1.title = "LoadTest";
+        t1.artist = "Artist";
+        t1.duration = 120;
+        pm.SetTracks({t1});
+
+        // 1. AttemptPlay sets loading flag during debounce
+        ctrl.AttemptPlay(t1, 1);
+        QVERIFY(ctrl.IsLoadingTrack());
+
+        // 2. PausePendingLoad clears loading flag and cancels pending debounce fetch
+        ctrl.PausePendingLoad();
+        QVERIFY(!ctrl.IsLoadingTrack());
+        QTest::qWait(250);
+        QCOMPARE(provider.fetchCalls, 0);
+
+        // 3. CancelPlaybackAndRetries clears loading flag, pauses audio, and prevents fetch
+        ctrl.AttemptPlay(t1, 1);
+        QVERIFY(ctrl.IsLoadingTrack());
+        ctrl.CancelPlaybackAndRetries();
+        QVERIFY(!ctrl.IsLoadingTrack());
+        QVERIFY(audio.paused);
+        QTest::qWait(250);
+        QCOMPARE(provider.fetchCalls, 0);
+
+        // 4. Successful fetch transitions seamlessly from IsLoadingTrack() to audio.IsPlaying()
+        provider.urlToReturn = "http://127.0.0.1:9/dummy.mp3";
+        ctrl.AttemptPlay(t1, 1);
+        QVERIFY(ctrl.IsLoadingTrack());
+        QVERIFY(audio.IsPlaying() || ctrl.IsLoadingTrack());
+        QTest::qWait(260);
+        QCOMPARE(provider.fetchCalls, 1);
+        QVERIFY(audio.IsPlaying());
+        QVERIFY(!ctrl.IsLoadingTrack());
+        ctrl.CancelPlaybackAndRetries();
+    }
 };
 
 QTEST_GUILESS_MAIN(VKAudioPlayerTests)

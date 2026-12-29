@@ -2974,6 +2974,15 @@ ApplicationWindow {
             visible: !isDismissed
             opacity: isDismissed ? 0.0 : animOpacity
 
+            function restore() {
+                dismissAnim.stop()
+                bounceBackAnim.stop()
+                isDismissed = false
+                dragOffsetY = 0
+                animOpacity = 1.0
+                isDragging = false
+            }
+
             transform: Translate {
                 y: miniPlayerBar.dragOffsetY
             }
@@ -3219,17 +3228,11 @@ ApplicationWindow {
             target: player
             function onIsPlayingChanged() {
                 if (player && player.isPlaying) {
-                    miniPlayerBar.isDismissed = false
-                    miniPlayerBar.dragOffsetY = 0
-                    miniPlayerBar.animOpacity = 1.0
+                    miniPlayerBar.restore()
                 }
             }
-            function onCurrentTitleChanged() {
-                if (player && player.currentTitle !== "") {
-                    miniPlayerBar.isDismissed = false
-                    miniPlayerBar.dragOffsetY = 0
-                    miniPlayerBar.animOpacity = 1.0
-                }
+            function onTrackPlaybackRequested() {
+                miniPlayerBar.restore()
             }
         }
 
@@ -3743,9 +3746,7 @@ ApplicationWindow {
     NowPlayingSheet {
         id: nowPlayingSheet
         onOpened: {
-            miniPlayerBar.isDismissed = false
-            miniPlayerBar.dragOffsetY = 0
-            miniPlayerBar.animOpacity = 1.0
+            miniPlayerBar.restore()
         }
         onOpenEqualizer: {
             equalizerSheet.z = 5000

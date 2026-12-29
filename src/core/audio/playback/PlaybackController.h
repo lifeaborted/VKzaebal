@@ -26,6 +26,8 @@ public:
     void SetCrossfadeEnabled(bool enabled);
     void SetSavedPosition(double pos, const std::string& trackId = "");
     void SetStartPaused(bool paused) { m_startPaused = paused; }
+    bool IsLoadingTrack() const { return m_isLoadingTrack && !m_startPaused; }
+    void PausePendingLoad();
     void SetDownloader(class TrackDownloader* dl, class ConfigurationService* cfg) {
         m_downloader = dl;
         m_configService = cfg;
@@ -90,6 +92,7 @@ private:
     bool m_hasReceivedAudioData = false;
 
     bool m_startPaused = false;
+    bool m_isLoadingTrack = false;
 
     QTimer* m_debounceTimer = nullptr;
     Track m_pendingTrack;

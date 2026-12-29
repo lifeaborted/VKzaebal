@@ -245,6 +245,7 @@ public:
     void SetStatus(const QString& msg);
     void OnAudioFetched(const std::vector<Track>& tracks);
     void OnFinishedFetching();
+    void handleNotificationDismiss();
 
 public slots:
     void setActiveTabIndex(int index);
@@ -404,6 +405,7 @@ public slots:
 
 signals:
     void isPlayingChanged(bool isPlaying);
+    void trackPlaybackRequested();
     void positionChanged(qint64 positionMs);
     void durationChanged(qint64 durationMs);
     void volumeChanged(float volume);
@@ -480,6 +482,9 @@ private:
     QTimer* m_pollTimer{nullptr};
     bool m_isAppActive{true};
     bool m_uiDirtyWhileBackground{false};
+    bool m_logsDirtyWhileBackground{false};
+    bool m_restoreMiniPlayerWhileBackground{false};
+    bool m_needsReloadOnPlay{false};
     bool m_statusDirtyWhileBackground{false};
 
     bool m_isPlaying{false};
@@ -566,6 +571,7 @@ private:
     void initMediaNotification();
     void updateMediaNotification();
     void dismissMediaNotification();
+    bool isEffectivelyPlaying() const;
     int m_currentSearchGen{0};
     int m_loadTracksGen{0};
     uint64_t m_modelOrderRevision{0};

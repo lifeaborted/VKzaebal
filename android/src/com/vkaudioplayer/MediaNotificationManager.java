@@ -11,6 +11,9 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.SystemClock;
@@ -42,11 +45,94 @@ public class MediaNotificationManager {
     public static native void onNativeMediaPause();
     public static native void onNativeMediaNext();
     public static native void onNativeMediaPrev();
+    public static native void onNativeMediaDismiss();
 
     private static MediaNotificationManager sInstance;
 
     private final Context mContext;
     private MediaSessionCompat mMediaSession;
+    private AudioManager mAudioManager;
+    private Object mAudioFocusRequest;
+    private volatile boolean mHasAudioFocus = false;
+    private volatile boolean mPausedByTransientFocusLoss = false;
+
+    private final AudioManager.OnAudioFocusChangeListener mAudioFocusListener = new AudioManager.OnAudioFocusChangeListener() {
+        @Override
+        public void onAudioFocusChange(int focusChange) {
+            if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                Log.i(TAG, "Audio focus lost transiently, pausing playback");
+                mPausedByTransientFocusLoss = true;
+                try { onNativeMediaPause(); } catch (Throwable t) { Log.e(TAG, "Error pausing on transient focus loss", t); }
+            } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
+                Log.i(TAG, "Audio focus lost permanently, pausing playback");
+                mPausedByTransientFocusLoss = false;
+                mHasAudioFocus = false;
+                try { onNativeMediaPause(); } catch (Throwable t) { Log.e(TAG, "Error pausing on focus loss", t); }
+            } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
+                mHasAudioFocus = true;
+                if (mPausedByTransientFocusLoss) {
+                    Log.i(TAG, "Audio focus regained after transient loss, resuming playback");
+                    mPausedByTransientFocusLoss = false;
+                    try { onNativeMediaPlay(); } catch (Throwable t) { Log.e(TAG, "Error resuming on focus gain", t); }
+                }
+            } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                // Keep playing smoothly over short notification dings
+            }
+        }
+    };
+
+    @SuppressWarnings("deprecation")
+    private void requestAudioFocus() {
+        try {
+            if (mAudioManager == null && mContext != null) {
+                mAudioManager = (AudioManager) mContext.getSystemService(Context.AUDIO_SERVICE);
+            }
+            if (mAudioManager == null || mHasAudioFocus) return;
+            int res;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                AudioAttributes attrs = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build();
+                AudioFocusRequest req = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(attrs)
+                    .setAcceptsDelayedFocusGain(false)
+                    .setWillPauseWhenDucked(false)
+                    .setOnAudioFocusChangeListener(mAudioFocusListener)
+                    .build();
+                mAudioFocusRequest = req;
+                res = mAudioManager.requestAudioFocus(req);
+            } else {
+                res = mAudioManager.requestAudioFocus(
+                    mAudioFocusListener,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN
+                );
+            }
+            mHasAudioFocus = (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED);
+            Log.i(TAG, "requestAudioFocus result=" + res + " granted=" + mHasAudioFocus);
+        } catch (Throwable t) {
+            Log.w(TAG, "requestAudioFocus failed", t);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void abandonAudioFocus() {
+        try {
+            if (mAudioManager == null) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (mAudioFocusRequest instanceof AudioFocusRequest) {
+                    mAudioManager.abandonAudioFocusRequest((AudioFocusRequest) mAudioFocusRequest);
+                }
+                mAudioFocusRequest = null;
+            } else {
+                mAudioManager.abandonAudioFocus(mAudioFocusListener);
+            }
+            mHasAudioFocus = false;
+        } catch (Throwable t) {
+            Log.w(TAG, "abandonAudioFocus failed", t);
+        }
+    }
 
     // Cache of last state
     private String mLastCoverPath = "";
@@ -111,9 +197,9 @@ public class MediaNotificationManager {
                     break;
                 case ACTION_DISMISS:
                     try {
-                        onNativeMediaPause();
+                        onNativeMediaDismiss();
                     } catch (Throwable t) {
-                        Log.e(TAG, "Error in onNativeMediaPause on dismiss", t);
+                        Log.e(TAG, "Error in onNativeMediaDismiss on dismiss", t);
                     }
                     dismiss(context);
                     break;
@@ -255,6 +341,12 @@ public class MediaNotificationManager {
 
         initMediaSession();
         updateNoisyReceiver(isPlaying);
+        if (isPlaying) {
+            mPausedByTransientFocusLoss = false;
+            requestAudioFocus();
+        } else if (!mPausedByTransientFocusLoss) {
+            abandonAudioFocus();
+        }
 
         // 1. Update MediaSession state
         long actions = PlaybackStateCompat.ACTION_PLAY
@@ -409,6 +501,7 @@ public class MediaNotificationManager {
                 MediaPlaybackService.updateRunningNotification(mContext, notif);
             } else {
                 try {
+                    Log.i(TAG, "Starting MediaPlaybackService for playback");
                     Intent serviceIntent = new Intent(mContext, MediaPlaybackService.class)
                         .setAction(MediaPlaybackService.ACTION_START_OR_UPDATE);
                     ContextCompat.startForegroundService(mContext, serviceIntent);
@@ -423,7 +516,9 @@ public class MediaNotificationManager {
     }
 
     public synchronized void dismissInternal() {
-        Log.d(TAG, "Dismissing media notification");
+        Log.i(TAG, "Dismissing media notification");
+        mPausedByTransientFocusLoss = false;
+        abandonAudioFocus();
         updateNoisyReceiver(false);
         try {
             if (mMediaSession != null) {
@@ -442,6 +537,8 @@ public class MediaNotificationManager {
     }
 
     public synchronized void releaseInternal() {
+        mPausedByTransientFocusLoss = false;
+        abandonAudioFocus();
         dismissInternal();
         if (mMediaSession != null) {
             try {

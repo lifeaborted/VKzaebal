@@ -72,6 +72,7 @@ PlaybackController::PlaybackController(IAudioEngine& audio, PlaylistManager& pla
         if (m_streamErrorCount <= 1 && !m_hasReceivedAudioData && !m_currentPlayingTrack.artist.empty() && provider) {
             std::string query = m_currentPlayingTrack.artist + " " + m_currentPlayingTrack.title;
             Logger::Log(LogLevel::INFO, "PlaybackController: Stream failed with HTTP error, attempting fallback search: " + query);
+            m_isLoadingTrack = !m_startPaused;
             QPointer<PlaybackController> safeThis(this);
             provider->SearchAudio(query, 5, 0, [safeThis, expectedGen = m_playbackGeneration.load()](const std::vector<Track>& results, const std::string&) {
                 if (!safeThis || expectedGen != safeThis->m_playbackGeneration.load()) return;
@@ -85,6 +86,7 @@ PlaybackController::PlaybackController(IAudioEngine& audio, PlaylistManager& pla
                         safeThis->m_streamer.SetTrackDuration(safeThis->m_currentPlayingTrack.duration);
                         safeThis->m_streamer.StartDownload(candidate.url);
                         safeThis->m_audio.Resume();
+                        safeThis->m_isLoadingTrack = false;
                         return;
                     }
                 }
@@ -139,6 +141,8 @@ void PlaybackController::ClearState() {
     m_playbackGeneration.fetch_add(1, std::memory_order_relaxed);
     CancelProviderFetch();
     CancelPreload();
+    m_isLoadingTrack = false;
+    m_startPaused = false;
     m_streamer.StopDownload();
     m_audio.ClearBuffers(false, 0);
     m_audio.Pause();
@@ -159,6 +163,8 @@ void PlaybackController::CancelPlaybackAndRetries() {
     m_playbackGeneration.fetch_add(1, std::memory_order_relaxed);
     CancelProviderFetch();
     CancelPreload();
+    m_isLoadingTrack = false;
+    m_startPaused = false;
     m_streamer.StopDownload();
     m_audio.Pause();
     m_audio.ClearBuffers(false, 0);
@@ -166,6 +172,16 @@ void PlaybackController::CancelPlaybackAndRetries() {
     m_currentStreamComplete = false;
     m_currentStreamTruncatedOrSeeked = false;
     Logger::Log(LogLevel::INFO, "PlaybackController: Playback and retries cancelled.");
+}
+
+void PlaybackController::PausePendingLoad() {
+    if (m_debounceTimer) {
+        m_debounceTimer->stop();
+    }
+    m_playbackGeneration.fetch_add(1, std::memory_order_relaxed);
+    CancelProviderFetch();
+    m_isLoadingTrack = false;
+    m_startPaused = false;
 }
 
 void PlaybackController::ClearPreloadedNext() {
@@ -180,6 +196,7 @@ void PlaybackController::ScheduleSkipToNext(int expectedGen) {
     const size_t qSize = m_playlist.GetQueueSize();
     if (qSize == 0) {
         m_skipCount = 0;
+        m_isLoadingTrack = false;
         m_audio.Pause();
         return;
     }
@@ -188,9 +205,11 @@ void PlaybackController::ScheduleSkipToNext(int expectedGen) {
     if (m_skipCount >= maxSkips) {
         Logger::Log(LogLevel::ERROR, "PlaybackController: Reached consecutive skip limit (" + std::to_string(m_skipCount) + "). Stopping.");
         m_skipCount = 0;
+        m_isLoadingTrack = false;
         m_audio.Pause();
         return;
     }
+    m_isLoadingTrack = !m_startPaused;
     QPointer<PlaybackController> safeThis(this);
     QTimer::singleShot(0, this, [safeThis, expectedGen]() {
         if (!safeThis || expectedGen != safeThis->m_playbackGeneration.load()) return;
@@ -426,6 +445,7 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
     if (attempt == 1 && !m_prevTrack.id.empty() && track.id == m_prevTrack.id && !m_prevTrackData.isEmpty()) {
         CancelProviderFetch();
         CancelPreload();
+        m_isLoadingTrack = false;
         m_skipCount = 0;
         m_currentPlayingTrack = track;
         m_currentStreamTrack = Track();
@@ -462,6 +482,7 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
     if (isDownloaded) {
         CancelProviderFetch();
         CancelPreload();
+        m_isLoadingTrack = false;
         m_streamer.StopDownload();
         ApplyTrackNormalization(track);
         bool shouldCrossfade = m_crossfadeEnabled && m_audio.IsPlaying();
@@ -507,6 +528,7 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
     // 2. Предзагруженный сетевой URL / чанк - играть немедленно без дебаунса
     if (attempt == 1 && (!m_cachedNextUrl.empty() || !m_preloadUrl.empty()) && m_preloadedTrack.id == track.id) {
         CancelProviderFetch();
+        m_isLoadingTrack = false;
         std::string urlToPlay = !m_cachedNextUrl.empty() ? m_cachedNextUrl : m_preloadUrl;
         m_cachedNextUrl.clear();
         m_preloadUrl.clear();
@@ -571,10 +593,12 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
 
     if (attempt == 1) {
         Logger::Log(LogLevel::INFO, "[Загрузка] " + track.artist + " - " + track.title + "...");
+        m_isLoadingTrack = !m_startPaused;
         m_pendingTrack = track;
         m_pendingGen = currentGen;
         m_debounceTimer->start(180); // 180ms debounce
     } else {
+        m_isLoadingTrack = !m_startPaused;
         ExecuteAttemptPlay(track, attempt, currentGen);
     }
 }
@@ -612,6 +636,7 @@ void PlaybackController::ExecuteAttemptPlay(const Track& track, int attempt, int
             safeThis->m_streamer.SetTrackDuration(track.duration);
             safeThis->m_streamer.StartDownload(freshUrl);
             safeThis->m_audio.Resume();
+            safeThis->m_isLoadingTrack = false;
             safeThis->MaybeCacheTrack(track, freshUrl);
 
             if (safeThis->m_savedPosition > 0.0 && safeThis->m_savedPositionTrackId == track.id) {
