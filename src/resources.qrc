@@ -25,5 +25,47 @@
         <file>ui/android/assets/icons/services/youtube.svg</file>
         <file>ui/android/assets/icons/services/offline.svg</file>
         <file>ui/android/assets/icons/services/all.svg</file>
+        <file>ui/android/assets/icons/ui/alert-triangle.svg</file>
+        <file>ui/android/assets/icons/ui/arrow-left.svg</file>
+        <file>ui/android/assets/icons/ui/arrow-up-right.svg</file>
+        <file>ui/android/assets/icons/ui/check.svg</file>
+        <file>ui/android/assets/icons/ui/chevron-down.svg</file>
+        <file>ui/android/assets/icons/ui/chevron-right.svg</file>
+        <file>ui/android/assets/icons/ui/close.svg</file>
+        <file>ui/android/assets/icons/ui/disc.svg</file>
+        <file>ui/android/assets/icons/ui/download.svg</file>
+        <file>ui/android/assets/icons/ui/eye-off.svg</file>
+        <file>ui/android/assets/icons/ui/eye.svg</file>
+        <file>ui/android/assets/icons/ui/globe.svg</file>
+        <file>ui/android/assets/icons/ui/hard-drive.svg</file>
+        <file>ui/android/assets/icons/ui/heart-fill.svg</file>
+        <file>ui/android/assets/icons/ui/heart.svg</file>
+        <file>ui/android/assets/icons/ui/home.svg</file>
+        <file>ui/android/assets/icons/ui/image.svg</file>
+        <file>ui/android/assets/icons/ui/key.svg</file>
+        <file>ui/android/assets/icons/ui/library.svg</file>
+        <file>ui/android/assets/icons/ui/link.svg</file>
+        <file>ui/android/assets/icons/ui/lock.svg</file>
+        <file>ui/android/assets/icons/ui/log-out.svg</file>
+        <file>ui/android/assets/icons/ui/more.svg</file>
+        <file>ui/android/assets/icons/ui/music.svg</file>
+        <file>ui/android/assets/icons/ui/next.svg</file>
+        <file>ui/android/assets/icons/ui/pause.svg</file>
+        <file>ui/android/assets/icons/ui/play.svg</file>
+        <file>ui/android/assets/icons/ui/plus.svg</file>
+        <file>ui/android/assets/icons/ui/prev.svg</file>
+        <file>ui/android/assets/icons/ui/queue.svg</file>
+        <file>ui/android/assets/icons/ui/radar.svg</file>
+        <file>ui/android/assets/icons/ui/refresh.svg</file>
+        <file>ui/android/assets/icons/ui/repeat.svg</file>
+        <file>ui/android/assets/icons/ui/search.svg</file>
+        <file>ui/android/assets/icons/ui/settings.svg</file>
+        <file>ui/android/assets/icons/ui/shield.svg</file>
+        <file>ui/android/assets/icons/ui/shuffle.svg</file>
+        <file>ui/android/assets/icons/ui/sliders.svg</file>
+        <file>ui/android/assets/icons/ui/sort.svg</file>
+        <file>ui/android/assets/icons/ui/terminal.svg</file>
+        <file>ui/android/assets/icons/ui/trash.svg</file>
+        <file>ui/android/assets/icons/ui/user.svg</file>
     </qresource>
 </RCC>

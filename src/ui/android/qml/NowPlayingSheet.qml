@@ -760,6 +760,9 @@ Popup {
                 contentHeight: lyricsText.implicitHeight + 48
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
+                synchronousDrag: true
+                maximumFlickVelocity: 8500
+                flickDeceleration: 2100
 
                 Text {
                     id: lyricsText

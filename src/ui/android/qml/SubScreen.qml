@@ -201,6 +201,11 @@ Item {
             clip: true
             spacing: 2
             boundsBehavior: Flickable.StopAtBounds
+            synchronousDrag: true
+            maximumFlickVelocity: 8500
+            flickDeceleration: 2100
+            cacheBuffer: 960
+            pressDelay: 45
             model: trackModel
 
             ScrollBar.vertical: ScrollBar { active: true }
@@ -229,6 +234,10 @@ Item {
             cellWidth: width / 2
             cellHeight: cellWidth + 40
             boundsBehavior: Flickable.StopAtBounds
+            synchronousDrag: true
+            maximumFlickVelocity: 8500
+            flickDeceleration: 2100
+            cacheBuffer: 960
             model: root.albumsList
 
             ScrollBar.vertical: ScrollBar { active: true }

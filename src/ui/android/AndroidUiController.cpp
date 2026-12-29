@@ -7,6 +7,8 @@
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QCoreApplication>
+#include <QGuiApplication>
+#include <QStyleHints>
 
 #if defined(Q_OS_ANDROID)
 #include <QJniObject>
@@ -30,6 +32,12 @@ AndroidUiController::~AndroidUiController() = default;
 void AndroidUiController::Start() {
     if (m_started) return;
     m_started = true;
+
+    if (auto* guiApp = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
+        if (guiApp->styleHints()) {
+            guiApp->styleHints()->setStartDragDistance(6);
+        }
+    }
 
     Logger::Log(LogLevel::INFO, "AndroidUiController: Initializing QML interface...");
 

@@ -48,6 +48,8 @@
 #include <QUrl>
 #include <QPointer>
 #include <QImage>
+#include <QImageReader>
+#include <QDateTime>
 #include <QPermissions>
 
 #if defined(Q_OS_ANDROID)
@@ -639,12 +641,13 @@ void AndroidPlayerBridge::playCustomPlaylist(const QString& name) {
 }
 
 void AndroidPlayerBridge::removeTrackFromQueue(int index) {
-    m_core.GetPlaylist().RemoveTrack(index);
-    m_myTracks = m_core.GetPlaylist().GetAllTracks();
-    for (auto& t : m_myTracks) t.isLibrary = true;
-    m_trackModel.SetTracks(m_myTracks);
-    SetStatus("Трек удален из текущей очереди");
-    emit upNextChanged();
+    const Track* tPtr = m_trackModel.GetTrackAt(index);
+    if (!tPtr || tPtr->id.empty()) return;
+    if (m_core.GetPlaylist().RemoveUpcomingTrackById(tPtr->id)) {
+        m_core.GetPlaybackCtrl().ClearPreloadedNext();
+        SetStatus("Трек удален из очереди");
+        emit upNextChanged();
+    }
 }
 
 void AndroidPlayerBridge::exportPlaylistTxt() {
@@ -2619,6 +2622,38 @@ QString AndroidPlayerBridge::customDefaultCoverUrl() const {
 
 void AndroidPlayerBridge::pickCustomDefaultCover() {
     Logger::Log(LogLevel::INFO, "AndroidPlayerBridge: Opening custom default cover picker.");
+#if defined(Q_OS_ANDROID)
+    try {
+        QJniEnvironment env;
+        if (env.isValid()) {
+            QJniObject context(QNativeInterface::QAndroidApplication::context().object());
+            jclass pickerClass = env.findClass("com/vkaudioplayer/CoverPickerActivity");
+            if (context.isValid() && pickerClass != nullptr) {
+                QJniObject intent(
+                    "android/content/Intent",
+                    "(Landroid/content/Context;Ljava/lang/Class;)V",
+                    context.object(),
+                    pickerClass
+                );
+                if (intent.isValid()) {
+                    if (!QNativeInterface::QAndroidApplication::isActivityContext()) {
+                        intent.callObjectMethod("addFlags", "(I)Landroid/content/Intent;", static_cast<jint>(0x10000000));
+                    }
+                    context.callMethod<void>("startActivity", "(Landroid/content/Intent;)V", intent.object());
+                    if (!env->ExceptionCheck()) {
+                        return;
+                    }
+                    env->ExceptionClear();
+                    Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: CoverPickerActivity launch raised JNI exception, falling back to Qt FileDialog.");
+                }
+            } else if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+            }
+        }
+    } catch (...) {
+        Logger::Log(LogLevel::WARNING, "AndroidPlayerBridge: CoverPickerActivity launch failed, falling back to Qt FileDialog.");
+    }
+#endif
     emit openCustomCoverPickerRequested();
 }
 
@@ -2631,14 +2666,18 @@ void AndroidPlayerBridge::setCustomDefaultCoverUrlFromQml(const QString& fileUrl
     if (fileUrl.startsWith("content://")) {
         QFile file(fileUrl);
         if (file.open(QIODevice::ReadOnly)) {
-            img.loadFromData(file.readAll());
+            QImageReader reader(&file);
+            reader.setAutoTransform(true);
+            img = reader.read();
         }
     } else {
         QString localPath = fileUrl;
         if (localPath.startsWith("file://")) {
             localPath = QUrl(localPath).toLocalFile();
         }
-        img.load(localPath);
+        QImageReader reader(localPath);
+        reader.setAutoTransform(true);
+        img = reader.read();
     }
 
     if (img.isNull()) {
@@ -2650,7 +2689,19 @@ void AndroidPlayerBridge::setCustomDefaultCoverUrlFromQml(const QString& fileUrl
     QImage scaled = img.scaled(512, 512, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     QString destDir = PathManager::GetCacheDir();
     QDir().mkpath(destDir);
-    QString destPath = destDir + "/default_cover.png";
+
+    QString oldPath;
+    if (m_core.GetConfigService()) {
+        oldPath = m_core.GetConfigService()->GetCustomDefaultCoverPath();
+    } else {
+        ConfigurationService config;
+        oldPath = config.GetCustomDefaultCoverPath();
+    }
+    if (!oldPath.isEmpty() && QFile::exists(oldPath)) {
+        QFile::remove(oldPath);
+    }
+
+    QString destPath = destDir + QString("/default_cover_%1.png").arg(QDateTime::currentMSecsSinceEpoch());
 
     if (scaled.save(destPath, "PNG")) {
         if (m_core.GetConfigService()) {
@@ -2916,12 +2967,8 @@ void AndroidPlayerBridge::addTrackToQueue(int index) {
 
 bool AndroidPlayerBridge::isTrackInQueue(int index) const {
     const Track* tPtr = m_trackModel.GetTrackAt(index);
-    if (!tPtr) return false;
-    auto queue = m_core.GetPlaylist().GetQueueTracks();
-    for (const auto& t : queue) {
-        if (t.id == tPtr->id) return true;
-    }
-    return false;
+    if (!tPtr || tPtr->id.empty()) return false;
+    return m_core.GetPlaylist().HasUpcomingTrackById(tPtr->id);
 }
 
 QVariantList AndroidPlayerBridge::upNextTracks() const {
@@ -2966,6 +3013,11 @@ void AndroidPlayerBridge::removeQueueTrack(int queueIndex) {
 
 void AndroidPlayerBridge::clearUpNextQueue() {
     m_core.GetPlaylist().TruncateQueueAfterCurrent();
+    m_core.GetPlaybackCtrl().ClearPreloadedNext();
+    if (m_isWaveActive) {
+        m_isWaveActive = false;
+        emit waveStateChanged();
+    }
     emit upNextChanged();
     SetStatus("Очередь воспроизведения очищена");
 }
@@ -3698,6 +3750,24 @@ JNIEXPORT void JNICALL Java_com_vkaudioplayer_MediaNotificationManager_onNativeM
     if (s_activeMediaBridge) {
         QPointer<AndroidPlayerBridge> safeThis(s_activeMediaBridge);
         QMetaObject::invokeMethod(safeThis, &AndroidPlayerBridge::prevTrack, Qt::QueuedConnection);
+    }
+}
+
+JNIEXPORT void JNICALL Java_com_vkaudioplayer_CoverPickerActivity_onNativeCoverPicked(JNIEnv* env, jclass /*clazz*/, jstring jPath) {
+    if (!env || !jPath) return;
+    const char* chars = env->GetStringUTFChars(jPath, nullptr);
+    QString pickedPath = chars ? QString::fromUtf8(chars) : QString();
+    if (chars) env->ReleaseStringUTFChars(jPath, chars);
+    if (pickedPath.isEmpty()) return;
+
+    std::lock_guard<std::mutex> lock(s_mediaSessionBridgeMutex);
+    if (s_activeMediaBridge) {
+        QPointer<AndroidPlayerBridge> safeThis(s_activeMediaBridge);
+        QMetaObject::invokeMethod(safeThis, [safeThis, pickedPath]() {
+            if (safeThis) {
+                safeThis->setCustomDefaultCoverUrlFromQml(pickedPath);
+            }
+        }, Qt::QueuedConnection);
     }
 }
 

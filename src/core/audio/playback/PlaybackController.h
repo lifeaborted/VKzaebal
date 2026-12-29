@@ -39,11 +39,13 @@ public:
     void HandleTrackNearEnd();
     void ClearState();
     void CancelPlaybackAndRetries();
+    void ClearPreloadedNext();
 
     const QByteArray& GetPreloadedAudioChunk() const { return m_preloadedAudioChunk; }
 
 private:
     void ExecuteAttemptPlay(const Track& track, int attempt, int expectedGen);
+    void ScheduleSkipToNext(int expectedGen);
     void CancelProviderFetch();
     void StartPreload(const Track& track, const std::string& url);
     void CancelPreload();

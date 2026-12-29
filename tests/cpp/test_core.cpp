@@ -17,6 +17,8 @@
 #include <thread>
 #include <vector>
 
+#include "core/audio/IAudioEngine.h"
+#include "core/audio/playback/PlaybackController.h"
 #include "core/playlist/PlaylistManager.h"
 #include "models/Track.h"
 #include "services/database/DatabaseManager.h"
@@ -985,6 +987,100 @@ private slots:
         requestedId.clear();
         pm.Next();
         QVERIFY(requestedId.empty());
+    }
+
+    void testClearUpNextQueueAndFailingLocalTrackNoStackOverflow() {
+        // 1. TruncateQueueAfterCurrent under RepeatMode::All & Shuffle stops after current track
+        PlaylistManager pm;
+        Track t1, t2, t3;
+        t1.id = "t1"; t1.source = "VK"; t1.title = "One"; t1.artist = "A";
+        t2.id = "t2"; t2.source = "VK"; t2.title = "Two"; t2.artist = "B";
+        t3.id = "t3"; t3.source = "VK"; t3.title = "Three"; t3.artist = "C";
+
+        pm.SetTracks({t1, t2, t3});
+        pm.SetRepeatMode(static_cast<int>(RepeatMode::All));
+        pm.SetShuffle(true);
+        QVERIFY(pm.HasUpcomingTrackById(pm.PeekNextTrack().id));
+
+        const std::string curId = pm.GetCurrentTrack().id;
+        pm.TruncateQueueAfterCurrent();
+        QCOMPARE(pm.GetQueueSize(), size_t(1));
+        QCOMPARE(pm.GetCurrentTrack().id, curId);
+        QVERIFY(pm.PeekNextTrack().id.empty());
+
+        std::vector<std::string> requested;
+        pm.OnTrackRequested = [&](const Track& t) { requested.push_back(t.id); };
+        pm.Next();
+        QVERIFY(requested.empty());
+
+        // Adding a new track clears stop-after-current and resumes Next()
+        Track t4;
+        t4.id = "t4"; t4.source = "VK"; t4.title = "Four"; t4.artist = "D";
+        pm.AddTrack(t4);
+        QVERIFY(pm.HasUpcomingTrackById("t4"));
+        QVERIFY(pm.RemoveUpcomingTrackById("t4"));
+        QVERIFY(!pm.HasUpcomingTrackById("t4"));
+        pm.AddTrack(t4);
+        pm.Next();
+        QCOMPARE(requested.size(), size_t(1));
+        QCOMPARE(requested[0], std::string("t4"));
+
+        // 2. Failing local file in 1-track RepeatMode::All playlist must NOT stack overflow
+        struct StubAudioEngine : public IAudioEngine {
+            int playStreamCalls = 0;
+            bool playing = false;
+            bool paused = false;
+            bool Init() override { return true; }
+            bool PlayStream(const std::string&, int, bool, const std::string&) override {
+                playStreamCalls++;
+                return false;
+            }
+            void Pause() override { paused = true; playing = false; }
+            void Resume() override { playing = true; paused = false; }
+            void SetVolume(float) override {}
+            void SetPositionSeconds(double) override {}
+            float GetVolume() const override { return 1.0f; }
+            bool IsPlaying() const override { return playing; }
+            double GetPositionSeconds() const override { return 0.0; }
+            double GetLengthSeconds() const override { return 0.0; }
+            std::vector<float> GetSpectrumData() override { return {}; }
+            void ClearBuffers(bool, int) override {}
+        };
+
+        QTemporaryDir tmpDir;
+        QVERIFY(tmpDir.isValid());
+        const QString oldCwd = QDir::currentPath();
+        QVERIFY(QDir::setCurrent(tmpDir.path()));
+
+        PathManager::Init();
+        Track bad;
+        bad.id = "bad_local_1"; bad.source = "VK"; bad.title = "Bad"; bad.artist = "X"; bad.duration = 100;
+        const QString dlPath = PathManager::GetDownloadFilePath(bad.GetSafeFilename(), "mp3");
+        QVERIFY(QDir().mkpath(QFileInfo(dlPath).absolutePath()));
+        {
+            QFile f(dlPath);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("bad"); // <= 64 bytes -> triggers ScheduleSkipToNext
+        }
+
+        StubAudioEngine audio;
+        PlaylistManager pm2;
+        QNetworkAccessManager nam;
+        NetworkStreamer streamer(nullptr, &nam);
+        PlaybackController ctrl(audio, pm2, streamer, &nam);
+
+        pm2.SetTracks({bad});
+        pm2.SetRepeatMode(static_cast<int>(RepeatMode::All));
+        pm2.OnTrackRequested = [&](const Track& t) { ctrl.AttemptPlay(t, 1); };
+
+        ctrl.AttemptPlay(bad, 1);
+        QCoreApplication::processEvents();
+
+        QCOMPARE(audio.playStreamCalls, 1);
+        QVERIFY(audio.paused);
+
+        QFile::remove(dlPath);
+        QDir::setCurrent(oldCwd);
     }
 };
 

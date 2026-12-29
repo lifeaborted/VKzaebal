@@ -201,6 +201,11 @@ Popup {
                 visible: player.upNextTracks && player.upNextTracks.length > 0
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
+                synchronousDrag: true
+                maximumFlickVelocity: 8500
+                flickDeceleration: 2100
+                cacheBuffer: 960
+                pressDelay: 45
                 spacing: 2
                 model: player.upNextTracks
 

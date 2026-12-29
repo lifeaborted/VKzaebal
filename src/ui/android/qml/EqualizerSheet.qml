@@ -142,6 +142,9 @@ Popup {
             contentWidth: presetRow.implicitWidth + 8
             contentHeight: height
             boundsBehavior: Flickable.StopAtBounds
+            synchronousDrag: true
+            maximumFlickVelocity: 8500
+            flickDeceleration: 2100
             clip: true
 
             RowLayout {

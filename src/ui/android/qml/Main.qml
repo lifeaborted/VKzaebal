@@ -107,9 +107,6 @@ ApplicationWindow {
         if (initialText !== undefined && initialText !== null && initialText !== "") {
             searchTextInput.text = initialText
             player.search(initialText)
-        } else {
-            searchTextInput.forceActiveFocus()
-            Qt.inputMethod.show()
         }
     }
 
@@ -129,10 +126,6 @@ ApplicationWindow {
     onCurrentTabChanged: {
         if (player) player.setActiveTabIndex(currentTab)
         if (subScreen.isOpen) subScreen.isOpen = false
-        if (currentTab === 1 && searchTextInput.text.trim() === "") {
-            searchTextInput.forceActiveFocus()
-            Qt.inputMethod.show()
-        }
         if (currentTab === 4 && player) {
             player.refreshStorageInfo()
         }
@@ -517,6 +510,10 @@ ApplicationWindow {
                 contentWidth: width
                 contentHeight: homeColumn.implicitHeight + window.bottomOverlayClearance + 20
                 boundsBehavior: Flickable.StopAtBounds
+                synchronousDrag: true
+                maximumFlickVelocity: 8500
+                flickDeceleration: 2100
+                pressDelay: 45
                 clip: true
 
                 ColumnLayout {
@@ -527,11 +524,11 @@ ApplicationWindow {
 
                     Item { height: 2 }
 
-                    // 1. Компактная плитка «Избранное» (или запрос авторизации)
+                    // 1. Увеличенная карточка «Избранное» (~2x) или запрос авторизации
                     Rectangle {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: window.isCurrentSourceFilterAuthorized ? 76 : 92
-                        radius: 18
+                        Layout.preferredHeight: window.isCurrentSourceFilterAuthorized ? 152 : 120
+                        radius: 22
                         color: favTileMa.pressed ? Qt.rgba(1, 1, 1, 0.08) : window.colBgSurfaceElevated
                         border.color: !window.isCurrentSourceFilterAuthorized ? window.colAccentActive : window.colBorderShell
                         border.width: 1
@@ -599,7 +596,7 @@ ApplicationWindow {
                             }
                         }
 
-                        // Вариант Б: авторизован — компактная плитка коллекции
+                        // Вариант Б: авторизован — большая карточка коллекции
                         Item {
                             anchors.fill: parent
                             visible: window.isCurrentSourceFilterAuthorized
@@ -607,7 +604,6 @@ ApplicationWindow {
                             MouseArea {
                                 id: favTileMa
                                 anchors.fill: parent
-                                anchors.rightMargin: 64
                                 onClicked: {
                                     player.openFavoritesForSource(window.activeSourceFilter)
                                     subScreen.previousViewMode = ""
@@ -619,84 +615,105 @@ ApplicationWindow {
                                 }
                             }
 
-                            RowLayout {
+                            ColumnLayout {
                                 anchors.fill: parent
-                                anchors.leftMargin: 14
-                                anchors.rightMargin: 12
-                                spacing: 12
+                                anchors.margins: 18
+                                spacing: 10
 
-                                Rectangle {
-                                    Layout.preferredWidth: 44
-                                    Layout.preferredHeight: 44
-                                    radius: 12
-                                    color: Qt.rgba(1, 1, 1, 0.08)
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 10
 
-                                    ArgonIcon {
-                                        anchors.centerIn: parent
-                                        name: "heart-fill"
-                                        size: 18
-                                        color: window.colTextPrimary
-                                        visible: window.activeSourceFilter === "All"
+                                    Rectangle {
+                                        Layout.preferredHeight: 30
+                                        Layout.preferredWidth: favBadgeRow.implicitWidth + 22
+                                        radius: 15
+                                        color: Qt.rgba(1, 1, 1, 0.08)
+                                        border.color: window.colBorderShell
+                                        border.width: 1
+
+                                        RowLayout {
+                                            id: favBadgeRow
+                                            anchors.centerIn: parent
+                                            spacing: 7
+
+                                            ArgonIcon {
+                                                name: "heart-fill"
+                                                size: 13
+                                                color: window.colAccentActive
+                                                visible: window.activeSourceFilter === "All"
+                                            }
+
+                                            SourceBadge {
+                                                sourceName: window.activeSourceFilter
+                                                badgeSize: 13
+                                                visible: window.activeSourceFilter !== "All"
+                                            }
+
+                                            Text {
+                                                text: window.getSourceName(window.activeSourceFilter)
+                                                font.pixelSize: 12
+                                                font.weight: Font.Medium
+                                                color: window.colTextPrimary
+                                            }
+                                        }
                                     }
 
-                                    SourceBadge {
-                                        anchors.centerIn: parent
-                                        sourceName: window.activeSourceFilter
-                                        badgeSize: 20
-                                        visible: window.activeSourceFilter !== "All"
+                                    Item { Layout.fillWidth: true }
+
+                                    Rectangle {
+                                        Layout.preferredWidth: 50
+                                        Layout.preferredHeight: 50
+                                        radius: 25
+                                        color: window.colAccentActive
+                                        z: 3
+
+                                        ArgonIcon {
+                                            anchors.centerIn: parent
+                                            anchors.horizontalCenterOffset: 1.5
+                                            name: "play"
+                                            size: 20
+                                            color: window.contrastOn(window.colAccentActive)
+                                        }
+
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            onClicked: {
+                                                player.triggerHaptic()
+                                                player.openFavoritesForSource(window.activeSourceFilter)
+                                                player.playTrackAtIndex(0)
+                                            }
+                                        }
                                     }
                                 }
 
-                                ColumnLayout {
+                                Item { Layout.fillHeight: true }
+
+                                Text {
+                                    text: window.activeSourceFilter === "Offline" ? "Скачанные треки" : "Избранное"
+                                    font.pixelSize: 22
+                                    font.weight: Font.DemiBold
+                                    color: window.colTextPrimary
+                                    elide: Text.ElideRight
                                     Layout.fillWidth: true
-                                    spacing: 2
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 4
 
                                     Text {
-                                        text: window.activeSourceFilter === "Offline" ? "Скачанные треки" : "Избранное"
-                                        font.pixelSize: 15
-                                        font.weight: Font.DemiBold
-                                        color: window.colTextPrimary
-                                        elide: Text.ElideRight
-                                        Layout.fillWidth: true
-                                    }
-
-                                    Text {
-                                        text: window.getSourceName(window.activeSourceFilter)
-                                        font.pixelSize: 12
+                                        text: "Открыть сохранённую коллекцию"
+                                        font.pixelSize: 13
                                         color: window.colTextSecondary
                                         elide: Text.ElideRight
                                         Layout.fillWidth: true
                                     }
-                                }
 
-                                Item {
-                                    Layout.preferredWidth: 48
-                                    Layout.preferredHeight: 48
-
-                                    Rectangle {
-                                        anchors.centerIn: parent
-                                        width: 38
-                                        height: 38
-                                        radius: 19
-                                        color: window.colAccentActiveHl
-                                        border.color: window.colBorderGlass
-
-                                        ArgonIcon {
-                                            anchors.centerIn: parent
-                                            anchors.horizontalCenterOffset: 1
-                                            name: "play"
-                                            size: 15
-                                            color: window.colTextPrimary
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        onClicked: {
-                                            player.triggerHaptic()
-                                            player.openFavoritesForSource(window.activeSourceFilter)
-                                            player.playTrackAtIndex(0)
-                                        }
+                                    ArgonIcon {
+                                        name: "chevron-right"
+                                        size: 16
+                                        color: window.colTextSubdued
                                     }
                                 }
                             }
@@ -836,6 +853,9 @@ ApplicationWindow {
                                 contentHeight: 34
                                 boundsBehavior: Flickable.StopAtBounds
                                 flickableDirection: Flickable.HorizontalFlick
+                                synchronousDrag: true
+                                maximumFlickVelocity: 8500
+                                flickDeceleration: 2100
                                 clip: true
 
                                 RowLayout {
@@ -929,103 +949,125 @@ ApplicationWindow {
 
                     Flickable {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 180
+                        Layout.preferredHeight: 86
                         visible: player && player.recommendedMixes && player.recommendedMixes.length > 0
                         contentWidth: albumsRow.implicitWidth + 4
-                        contentHeight: 180
+                        contentHeight: 86
                         boundsBehavior: Flickable.StopAtBounds
                         flickableDirection: Flickable.HorizontalFlick
+                        synchronousDrag: true
+                        maximumFlickVelocity: 8500
+                        flickDeceleration: 2100
                         clip: true
 
                         Row {
                             id: albumsRow
-                            spacing: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 10
 
                             Repeater {
                                 model: player ? player.recommendedMixes : []
 
-                                delegate: ColumnLayout {
-                                    width: 132
-                                    spacing: 5
+                                delegate: Rectangle {
+                                    width: 204
+                                    height: 76
+                                    radius: 16
+                                    color: mixCardMa.pressed ? Qt.rgba(1, 1, 1, 0.08) : (modelData.color || window.colBgSurfaceElevated)
+                                    border.color: window.colBorderShell
+                                    border.width: 1
 
-                                    Rectangle {
-                                        width: 132
-                                        height: 132
-                                        radius: 14
-                                        color: modelData.color || window.colBgSurfaceElevated
-                                        border.color: window.colBorderShell
-                                        clip: true
-
-                                        Image {
-                                            id: mixCoverImg
-                                            anchors.fill: parent
-                                            source: modelData.coverUrl || ""
-                                            sourceSize: Qt.size(264, 264)
-                                            fillMode: Image.PreserveAspectCrop
-                                            asynchronous: true
-                                            visible: source !== "" && status === Image.Ready
-                                        }
-
-                                        ArgonIcon {
-                                            anchors.centerIn: parent
-                                            name: modelData.isWave ? "radar" : "disc"
-                                            size: 38
-                                            color: modelData.isWave ? window.colAccentActive : "#3E4350"
-                                            visible: !mixCoverImg.visible
-                                        }
-
-                                        Rectangle {
-                                            anchors.bottom: parent.bottom
-                                            anchors.left: parent.left
-                                            anchors.margins: 7
-                                            width: 22
-                                            height: 22
-                                            radius: 7
-                                            color: Qt.rgba(0.04, 0.05, 0.07, 0.78)
-                                            border.color: window.colBorderShell
-                                            border.width: 1
-
-                                            SourceBadge {
-                                                anchors.centerIn: parent
-                                                sourceName: modelData.source || "VK"
-                                                badgeSize: 13
+                                    MouseArea {
+                                        id: mixCardMa
+                                        anchors.fill: parent
+                                        onClicked: {
+                                            player.triggerHaptic()
+                                            if (modelData.isWave) {
+                                                player.openRecommendedMix(index)
+                                            } else {
+                                                subScreen.previousViewMode = ""
+                                                subScreen.customTracksList = []
+                                                player.openRecommendedMix(index)
+                                                subScreen.title = modelData.title || "Подборка"
+                                                subScreen.subtitle = (modelData.subtitle ? (modelData.subtitle + " • ") : "") + window.getSourceName(modelData.source)
+                                                subScreen.viewMode = "tracks"
+                                                subScreen.isOpen = true
                                             }
                                         }
+                                    }
 
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            onClicked: {
-                                                player.triggerHaptic()
-                                                if (modelData.isWave) {
-                                                    player.openRecommendedMix(index)
-                                                } else {
-                                                    subScreen.previousViewMode = ""
-                                                    subScreen.customTracksList = []
-                                                    player.openRecommendedMix(index)
-                                                    subScreen.title = modelData.title || "Подборка"
-                                                    subScreen.subtitle = (modelData.subtitle ? (modelData.subtitle + " • ") : "") + window.getSourceName(modelData.source)
-                                                    subScreen.viewMode = "tracks"
-                                                    subScreen.isOpen = true
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.margins: 10
+                                        spacing: 10
+
+                                        Rectangle {
+                                            Layout.preferredWidth: 56
+                                            Layout.preferredHeight: 56
+                                            radius: 11
+                                            color: Qt.rgba(0, 0, 0, 0.25)
+                                            border.color: window.colBorderShell
+                                            clip: true
+
+                                            Image {
+                                                id: mixCoverImg
+                                                anchors.fill: parent
+                                                source: modelData.coverUrl || ""
+                                                sourceSize: Qt.size(128, 128)
+                                                fillMode: Image.PreserveAspectCrop
+                                                asynchronous: true
+                                                visible: source !== "" && status === Image.Ready
+                                            }
+
+                                            ArgonIcon {
+                                                anchors.centerIn: parent
+                                                name: modelData.isWave ? "radar" : "disc"
+                                                size: 24
+                                                color: modelData.isWave ? window.colAccentActive : "#565C6E"
+                                                visible: !mixCoverImg.visible
+                                            }
+
+                                            Rectangle {
+                                                anchors.bottom: parent.bottom
+                                                anchors.left: parent.left
+                                                anchors.margins: 3
+                                                width: 18
+                                                height: 18
+                                                radius: 6
+                                                color: Qt.rgba(0.04, 0.05, 0.07, 0.80)
+                                                border.color: window.colBorderShell
+                                                border.width: 1
+
+                                                SourceBadge {
+                                                    anchors.centerIn: parent
+                                                    sourceName: modelData.source || "VK"
+                                                    badgeSize: 10
                                                 }
                                             }
                                         }
-                                    }
 
-                                    Text {
-                                        text: modelData.title || "Подборка"
-                                        font.pixelSize: 13
-                                        font.weight: Font.Medium
-                                        color: window.colTextPrimary
-                                        elide: Text.ElideRight
-                                        Layout.fillWidth: true
-                                    }
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 2
 
-                                    Text {
-                                        text: modelData.subtitle || modelData.artist || window.getSourceName(modelData.source)
-                                        font.pixelSize: 11
-                                        color: window.colTextSecondary
-                                        elide: Text.ElideRight
-                                        Layout.fillWidth: true
+                                            Text {
+                                                text: modelData.title || "Подборка"
+                                                font.pixelSize: 13
+                                                font.weight: Font.DemiBold
+                                                color: window.colTextPrimary
+                                                wrapMode: Text.WordWrap
+                                                maximumLineCount: 2
+                                                elide: Text.ElideRight
+                                                Layout.fillWidth: true
+                                            }
+
+                                            Text {
+                                                text: modelData.subtitle || modelData.artist || window.getSourceName(modelData.source)
+                                                font.pixelSize: 11
+                                                color: window.colTextSecondary
+                                                elide: Text.ElideRight
+                                                Layout.fillWidth: true
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -1319,6 +1361,9 @@ ApplicationWindow {
                         clip: true
                         spacing: 0
                         boundsBehavior: Flickable.StopAtBounds
+                        synchronousDrag: true
+                        maximumFlickVelocity: 8500
+                        flickDeceleration: 2100
                         visible: player && player.searchHistory && player.searchHistory.length > 0
                         model: player ? player.searchHistory : []
 
@@ -1465,6 +1510,11 @@ ApplicationWindow {
                         clip: true
                         spacing: 0
                         boundsBehavior: Flickable.StopAtBounds
+                        synchronousDrag: true
+                        maximumFlickVelocity: 8500
+                        flickDeceleration: 2100
+                        cacheBuffer: 960
+                        pressDelay: 45
 
                         onContentYChanged: {
                             if (moving && contentY + height >= contentHeight - 400) {
@@ -1780,6 +1830,10 @@ ApplicationWindow {
                     clip: true
                     spacing: 8
                     boundsBehavior: Flickable.StopAtBounds
+                    synchronousDrag: true
+                    maximumFlickVelocity: 8500
+                    flickDeceleration: 2100
+                    cacheBuffer: 960
                     visible: playlistListView.count > 0
 
                     model: window.libraryFilter === "saved" ? [] : player.customPlaylists
@@ -1927,6 +1981,10 @@ ApplicationWindow {
                 contentWidth: width
                 contentHeight: settingsCol.implicitHeight + window.bottomOverlayClearance + 24
                 boundsBehavior: Flickable.StopAtBounds
+                synchronousDrag: true
+                maximumFlickVelocity: 8500
+                flickDeceleration: 2100
+                pressDelay: 45
                 clip: true
 
                 onVisibleChanged: {
@@ -3198,57 +3256,138 @@ ApplicationWindow {
             spacing: 10
             z: 25
 
-            // Основная капсула (Главная, Поиск, Shazam, Медиатека)
+            // Основная капсула (Главная, Поиск, Shazam, Медиатека) с жидким ползунком
             Rectangle {
+                id: navCapsule
                 Layout.fillWidth: true
                 Layout.preferredHeight: 56
                 radius: 28
                 color: window.colGlass
                 border.color: window.colBorderGlass
                 border.width: 1
+                clip: true
 
-                RowLayout {
+                Item {
+                    id: navTrack
                     anchors.fill: parent
                     anchors.margins: 4
-                    spacing: 0
 
-                    Repeater {
-                        model: [
-                            { tab: 0, icon: "home" },
-                            { tab: 1, icon: "search" },
-                            { tab: 2, icon: "radar" },
-                            { tab: 3, icon: "library" }
-                        ]
+                    readonly property real slotW: width / 4
+                    readonly property real targetSlot: window.currentTab < 4 ? window.currentTab : 3.35
+                    property real headX: targetSlot * slotW
+                    property real tailX: targetSlot * slotW
+                    readonly property real spread: Math.abs(headX - tailX)
 
-                        delegate: Item {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
+                    Behavior on headX {
+                        NumberAnimation { duration: 250; easing.type: Easing.OutBack; easing.overshoot: 0.85 }
+                    }
+                    Behavior on tailX {
+                        NumberAnimation { duration: 360; easing.type: Easing.InOutCubic }
+                    }
 
-                            readonly property bool isActive: window.currentTab === modelData.tab
+                    // Единый слой жидкого (gooey) индикатора — только GPU Translate/Scale/opacity
+                    Item {
+                        id: liquidIndicator
+                        anchors.fill: parent
+                        opacity: window.currentTab < 4 ? 0.18 : 0.0
+                        visible: opacity > 0.005
+                        layer.enabled: navTrack.spread > 0.5
 
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: 24
-                                color: isActive ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
+                        Behavior on opacity {
+                            NumberAnimation { duration: 180; easing.type: Easing.OutCubic }
+                        }
 
-                                Behavior on color {
-                                    ColorAnimation { duration: 150 }
+                        // Головная капля
+                        Rectangle {
+                            width: navTrack.slotW
+                            height: navTrack.height
+                            radius: height / 2
+                            color: "#FFFFFF"
+                            transform: [
+                                Scale {
+                                    origin.x: navTrack.slotW / 2
+                                    origin.y: navTrack.height / 2
+                                    xScale: 1.0 + Math.min(0.18, (navTrack.spread / Math.max(1, navTrack.slotW)) * 0.16)
+                                    yScale: 1.0 - Math.min(0.12, (navTrack.spread / Math.max(1, navTrack.slotW)) * 0.10)
+                                },
+                                Translate { x: navTrack.headX }
+                            ]
+                        }
+
+                        // Вязкая перемычка (сужается по высоте при растяжении)
+                        Rectangle {
+                            width: navTrack.slotW
+                            height: navTrack.height
+                            radius: height / 2
+                            color: "#FFFFFF"
+                            visible: navTrack.spread > 0.5
+                            transform: [
+                                Scale {
+                                    origin.x: navTrack.slotW / 2
+                                    origin.y: navTrack.height / 2
+                                    xScale: 1.0 + (navTrack.spread / Math.max(1, navTrack.slotW)) * 0.88
+                                    yScale: Math.max(0.64, 1.0 - (navTrack.spread / Math.max(1, navTrack.slotW * 2.0)) * 0.36)
+                                },
+                                Translate { x: (navTrack.headX + navTrack.tailX) * 0.5 }
+                            ]
+                        }
+
+                        // Отстающий хвост
+                        Rectangle {
+                            width: navTrack.slotW
+                            height: navTrack.height
+                            radius: height / 2
+                            color: "#FFFFFF"
+                            visible: navTrack.spread > 0.5
+                            transform: [
+                                Scale {
+                                    origin.x: navTrack.slotW / 2
+                                    origin.y: navTrack.height / 2
+                                    xScale: 1.0 + Math.min(0.14, (navTrack.spread / Math.max(1, navTrack.slotW)) * 0.12)
+                                    yScale: Math.max(0.78, 1.0 - (navTrack.spread / Math.max(1, navTrack.slotW * 2.2)) * 0.22)
+                                },
+                                Translate { x: navTrack.tailX }
+                            ]
+                        }
+                    }
+
+                    RowLayout {
+                        anchors.fill: parent
+                        spacing: 0
+
+                        Repeater {
+                            model: [
+                                { tab: 0, icon: "home" },
+                                { tab: 1, icon: "search" },
+                                { tab: 2, icon: "radar" },
+                                { tab: 3, icon: "library" }
+                            ]
+
+                            delegate: Item {
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+
+                                readonly property bool isActive: window.currentTab === modelData.tab
+
+                                ArgonIcon {
+                                    anchors.centerIn: parent
+                                    name: modelData.icon
+                                    size: modelData.icon === "radar" ? 22 : 21
+                                    color: isActive ? window.colTextPrimary : window.colTextSecondary
+                                    scale: isActive ? 1.08 : 1.0
+
+                                    Behavior on scale {
+                                        NumberAnimation { duration: 150; easing.type: Easing.OutCubic }
+                                    }
                                 }
-                            }
 
-                            ArgonIcon {
-                                anchors.centerIn: parent
-                                name: modelData.icon
-                                size: modelData.icon === "radar" ? 22 : 21
-                                color: isActive ? window.colTextPrimary : window.colTextSecondary
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                onClicked: {
-                                    player.triggerHaptic()
-                                    if (modelData.tab === 1) window.activateSearchTab()
-                                    else window.currentTab = modelData.tab
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: {
+                                        player.triggerHaptic()
+                                        if (modelData.tab === 1) window.activateSearchTab()
+                                        else window.currentTab = modelData.tab
+                                    }
                                 }
                             }
                         }
@@ -3585,6 +3724,10 @@ ApplicationWindow {
                 Layout.preferredHeight: Math.min(220, count * 48)
                 model: player.customPlaylists
                 clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                synchronousDrag: true
+                maximumFlickVelocity: 8500
+                flickDeceleration: 2100
 
                 delegate: Rectangle {
                     width: parent.width

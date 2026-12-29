@@ -36,6 +36,8 @@ public:
 
     void RemoveTrack(int index);
     int FindTrackIndexById(const std::string& trackId) const;
+    bool HasUpcomingTrackById(const std::string& trackId) const;
+    bool RemoveUpcomingTrackById(const std::string& trackId);
     void MoveTrack(int fromIndex, int toIndex);
 
     void ToggleShuffle();
@@ -70,6 +72,7 @@ private:
 
     bool m_isShuffle = false;
     bool m_isLibraryQueue = true;
+    bool m_stopAfterCurrent = false;
     RepeatMode m_repeatMode = RepeatMode::All;
 
     mutable std::mutex m_mutex;

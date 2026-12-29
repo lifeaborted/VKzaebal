@@ -89,15 +89,13 @@ PlaybackController::PlaybackController(IAudioEngine& audio, PlaylistManager& pla
                     }
                 }
                 Logger::Log(LogLevel::WARNING, "PlaybackController: No alternative URL found via search. Advancing to next track.");
-                safeThis->m_streamErrorCount = 0;
-                safeThis->m_playlist.Next();
+                safeThis->ScheduleSkipToNext(expectedGen);
             });
             return;
         }
 
         Logger::Log(LogLevel::WARNING, "PlaybackController: Skipping track due to stream errors.");
-        m_streamErrorCount = 0;
-        m_playlist.Next();
+        ScheduleSkipToNext(m_playbackGeneration.load());
     });
 }
 
@@ -168,6 +166,36 @@ void PlaybackController::CancelPlaybackAndRetries() {
     m_currentStreamComplete = false;
     m_currentStreamTruncatedOrSeeked = false;
     Logger::Log(LogLevel::INFO, "PlaybackController: Playback and retries cancelled.");
+}
+
+void PlaybackController::ClearPreloadedNext() {
+    CancelPreload();
+    m_cachedNextUrl.clear();
+    m_preloadedTrack = Track();
+}
+
+void PlaybackController::ScheduleSkipToNext(int expectedGen) {
+    if (expectedGen != m_playbackGeneration.load()) return;
+    m_streamErrorCount = 0;
+    const size_t qSize = m_playlist.GetQueueSize();
+    if (qSize == 0) {
+        m_skipCount = 0;
+        m_audio.Pause();
+        return;
+    }
+    m_skipCount++;
+    const int maxSkips = static_cast<int>(std::min<size_t>(5, std::max<size_t>(1, qSize)));
+    if (m_skipCount >= maxSkips) {
+        Logger::Log(LogLevel::ERROR, "PlaybackController: Reached consecutive skip limit (" + std::to_string(m_skipCount) + "). Stopping.");
+        m_skipCount = 0;
+        m_audio.Pause();
+        return;
+    }
+    QPointer<PlaybackController> safeThis(this);
+    QTimer::singleShot(0, this, [safeThis, expectedGen]() {
+        if (!safeThis || expectedGen != safeThis->m_playbackGeneration.load()) return;
+        safeThis->m_playlist.Next();
+    });
 }
 
 void PlaybackController::HandleTrackFinished() {
@@ -434,11 +462,12 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
     if (isDownloaded) {
         CancelProviderFetch();
         CancelPreload();
-        m_skipCount = 0;
         m_streamer.StopDownload();
         ApplyTrackNormalization(track);
         bool shouldCrossfade = m_crossfadeEnabled && m_audio.IsPlaying();
         if (m_audio.PlayStream("", track.duration, shouldCrossfade, track.GetSafeFilename())) {
+            m_skipCount = 0;
+            m_currentPlayingTrack = track;
             if (isFromAudioCache) {
                 PathManager::TouchFile(localPath);
             }
@@ -450,7 +479,27 @@ void PlaybackController::AttemptPlay(const Track& track, int attempt) {
 
             if (m_startPaused) { m_audio.Pause(); m_startPaused = false; }
         } else {
-            m_playlist.Next();
+            QFile localFile(localPath);
+            if (localFile.open(QIODevice::ReadOnly) && localFile.size() > 64 && localFile.size() <= 64 * 1024 * 1024) {
+                QByteArray rawBytes = localFile.readAll();
+                if (!rawBytes.isEmpty()) {
+                    m_skipCount = 0;
+                    m_currentPlayingTrack = track;
+                    if (isFromAudioCache) {
+                        PathManager::TouchFile(localPath);
+                    }
+                    m_audio.ClearBuffers(shouldCrossfade, track.duration);
+                    m_audio.PushNetworkData(reinterpret_cast<const uint8_t*>(rawBytes.constData()), rawBytes.size());
+                    m_audio.SetNetworkStreamFinished();
+                    m_audio.Resume();
+                    if (m_startPaused) { m_audio.Pause(); m_startPaused = false; }
+                    return;
+                }
+            }
+            if (isFromAudioCache) {
+                QFile::remove(localPath);
+            }
+            ScheduleSkipToNext(currentGen);
         }
         return;
     }
@@ -537,9 +586,7 @@ void PlaybackController::ExecuteAttemptPlay(const Track& track, int attempt, int
 
     IAudioProvider* provider = (m_providerResolver && !track.source.empty()) ? m_providerResolver(track.source) : m_currentProvider;
     if (!provider) {
-        if (expectedGen == m_playbackGeneration.load()) {
-            m_playlist.Next();
-        }
+        ScheduleSkipToNext(expectedGen);
         return;
     }
 
@@ -549,15 +596,8 @@ void PlaybackController::ExecuteAttemptPlay(const Track& track, int attempt, int
         if (expectedGen != safeThis->m_playbackGeneration.load()) return;
 
         if (!isNetworkError && freshUrl.empty()) {
-            safeThis->m_skipCount++;
-            if (safeThis->m_skipCount >= 5) {
-                Logger::Log(LogLevel::ERROR, "Слишком много ошибок подряд. Остановка.");
-                safeThis->m_skipCount = 0;
-                return;
-            }
-
             Logger::Log(LogLevel::WARNING, "Track is restricted or token invalid. Skipping...");
-            safeThis->m_playlist.Next();
+            safeThis->ScheduleSkipToNext(expectedGen);
             return;
         }
 
@@ -598,7 +638,7 @@ void PlaybackController::ExecuteAttemptPlay(const Track& track, int attempt, int
                 }
             });
         } else {
-            safeThis->m_playlist.Next();
+            safeThis->ScheduleSkipToNext(expectedGen);
         }
     };
 

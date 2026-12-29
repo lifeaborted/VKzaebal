@@ -5,6 +5,7 @@
 
 void PlaylistManager::AddTrack(const Track& track) {
     std::lock_guard<std::mutex> lock(m_mutex);
+    m_stopAfterCurrent = false;
     m_tracks.push_back(track);
     m_playQueue.push_back(static_cast<int>(m_tracks.size()) - 1);
 }
@@ -12,6 +13,7 @@ void PlaylistManager::AddTrack(const Track& track) {
 void PlaylistManager::AppendTracks(const std::vector<Track>& tracks) {
     if (tracks.empty()) return;
     std::lock_guard<std::mutex> lock(m_mutex);
+    m_stopAfterCurrent = false;
     int startIdx = static_cast<int>(m_tracks.size());
     m_tracks.insert(m_tracks.end(), tracks.begin(), tracks.end());
 
@@ -30,12 +32,14 @@ void PlaylistManager::AppendTracks(const std::vector<Track>& tracks) {
 
 void PlaylistManager::SetTracks(const std::vector<Track>& tracks) {
     std::lock_guard<std::mutex> lock(m_mutex);
+    m_stopAfterCurrent = false;
     m_tracks = tracks;
     RebuildQueue(false);
 }
 
 void PlaylistManager::PlayTrackNow(const Track& track) {
     std::lock_guard<std::mutex> lock(m_mutex);
+    m_stopAfterCurrent = false;
     m_activeTrack = track;
     int foundIdx = -1;
     for (size_t i = 0; i < m_tracks.size(); ++i) {
@@ -102,6 +106,7 @@ Track PlaylistManager::PeekNextTrack() const {
     if (m_tracks.empty() || m_playQueue.empty()) return Track();
 
     if (m_repeatMode == RepeatMode::One) return m_tracks[m_playQueue[m_queueIndex]];
+    if (m_stopAfterCurrent) return Track();
 
     int previewIndex = m_queueIndex + 1;
 
@@ -166,6 +171,10 @@ void PlaylistManager::Next() {
         if (m_repeatMode == RepeatMode::One) {
             // Остаемся на том же треке
         } else {
+            if (m_stopAfterCurrent) {
+                Logger::Log(LogLevel::INFO, "Playlist stopped after current track (queue cleared).");
+                return;
+            }
             bool activeIsExternal = false;
             if (!m_activeTrack.id.empty()) {
                 activeIsExternal = true;
@@ -250,6 +259,7 @@ void PlaylistManager::JumpTo(int index) {
 
         auto it = std::find(m_playQueue.begin(), m_playQueue.end(), index);
         if (it != m_playQueue.end()) {
+            m_stopAfterCurrent = false;
             m_queueIndex = std::distance(m_playQueue.begin(), it);
             targetTrack = m_tracks[m_playQueue[m_queueIndex]];
             m_activeTrack = targetTrack;
@@ -272,6 +282,7 @@ void PlaylistManager::JumpToQueueIndex(int index) {
             return;
         }
 
+        m_stopAfterCurrent = false;
         m_queueIndex = index;
         targetTrack = m_tracks[m_playQueue[m_queueIndex]];
         m_activeTrack = targetTrack;
@@ -394,6 +405,7 @@ std::vector<Track> PlaylistManager::GetAllTracks() const {
 
 void PlaylistManager::InsertTrack(int position, const Track& track) {
     std::lock_guard<std::mutex> lock(m_mutex);
+    m_stopAfterCurrent = false;
     
     bool wasEmpty = m_playQueue.empty();
 
@@ -426,6 +438,7 @@ void PlaylistManager::Clear() {
     m_queueIndex = 0;
     m_activeTrack = Track();
     m_isLibraryQueue = true;
+    m_stopAfterCurrent = false;
 }
 
 void PlaylistManager::ClearKeepActive() {
@@ -440,11 +453,24 @@ void PlaylistManager::ClearKeepActive() {
 
 void PlaylistManager::TruncateQueueAfterCurrent() {
     std::lock_guard<std::mutex> lock(m_mutex);
-    if (m_queueIndex >= 0 && m_queueIndex < static_cast<int>(m_playQueue.size())) {
-        m_playQueue.erase(m_playQueue.begin() + m_queueIndex + 1, m_playQueue.end());
+    Track cur = m_activeTrack;
+    if (cur.id.empty() && !m_tracks.empty() && m_queueIndex >= 0 && m_queueIndex < static_cast<int>(m_playQueue.size())) {
+        int idx = m_playQueue[m_queueIndex];
+        if (idx >= 0 && idx < static_cast<int>(m_tracks.size())) {
+            cur = m_tracks[idx];
+        }
+    }
+    m_tracks.clear();
+    m_playQueue.clear();
+    m_queueIndex = 0;
+    if (!cur.id.empty()) {
+        m_tracks.push_back(cur);
+        m_playQueue.push_back(0);
+        m_activeTrack = cur;
+        m_stopAfterCurrent = true;
     } else {
-        m_playQueue.clear();
-        m_queueIndex = 0;
+        m_activeTrack = Track();
+        m_stopAfterCurrent = false;
     }
 }
 
@@ -492,6 +518,51 @@ int PlaylistManager::FindTrackIndexById(const std::string& trackId) const {
         }
     }
     return -1;
+}
+
+bool PlaylistManager::HasUpcomingTrackById(const std::string& trackId) const {
+    if (trackId.empty()) return false;
+    std::lock_guard<std::mutex> lock(m_mutex);
+    const int start = std::max(0, m_queueIndex + 1);
+    for (int i = start; i < static_cast<int>(m_playQueue.size()); ++i) {
+        int trackIdx = m_playQueue[i];
+        if (trackIdx >= 0 && trackIdx < static_cast<int>(m_tracks.size()) && m_tracks[trackIdx].id == trackId) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool PlaylistManager::RemoveUpcomingTrackById(const std::string& trackId) {
+    if (trackId.empty()) return false;
+    std::lock_guard<std::mutex> lock(m_mutex);
+    bool removedAny = false;
+    const int minIdx = std::max(0, m_queueIndex + 1);
+    for (int i = static_cast<int>(m_playQueue.size()) - 1; i >= minIdx; --i) {
+        int trackIdx = m_playQueue[i];
+        if (trackIdx < 0 || trackIdx >= static_cast<int>(m_tracks.size()) || m_tracks[trackIdx].id != trackId) {
+            continue;
+        }
+        m_playQueue.erase(m_playQueue.begin() + i);
+        removedAny = true;
+
+        bool stillInQueue = false;
+        for (int idx : m_playQueue) {
+            if (idx == trackIdx) {
+                stillInQueue = true;
+                break;
+            }
+        }
+        if (!stillInQueue) {
+            m_tracks.erase(m_tracks.begin() + trackIdx);
+            for (int& idx : m_playQueue) {
+                if (idx > trackIdx) {
+                    idx--;
+                }
+            }
+        }
+    }
+    return removedAny;
 }
 
 void PlaylistManager::MoveTrack(int fromIndex, int toIndex) {

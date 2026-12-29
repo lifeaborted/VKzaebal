@@ -516,6 +516,9 @@ if(BUILD_TESTING AND NOT ANDROID)
         src/services/database/repositories/PlaylistRepository.cpp
         src/services/database/repositories/SessionRepository.cpp
         src/core/playlist/PlaylistManager.cpp
+        src/core/audio/playback/PlaybackController.cpp
+        src/services/config/ConfigurationService.cpp
+        src/services/downloader/TrackDownloader.cpp
         src/services/network/NetworkStreamer.cpp
         src/core/api/vk/VkDeviceManager.cpp
         src/utils/logger/Logger.cpp

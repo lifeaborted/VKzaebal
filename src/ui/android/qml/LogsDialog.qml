@@ -154,6 +154,9 @@ Popup {
                 contentWidth: width
                 contentHeight: logTextArea.implicitHeight
                 boundsBehavior: Flickable.StopAtBounds
+                synchronousDrag: true
+                maximumFlickVelocity: 8500
+                flickDeceleration: 2100
 
                 TextArea.flickable: TextArea {
                     id: logTextArea

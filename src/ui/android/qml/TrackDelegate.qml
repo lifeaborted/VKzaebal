@@ -21,10 +21,6 @@ Rectangle {
            ? root.colActiveBg
            : (itemMouse.pressed ? Qt.rgba(1, 1, 1, 0.05) : "transparent")
 
-    Behavior on color {
-        ColorAnimation { duration: 120 }
-    }
-
     signal trackClicked()
     signal likeClicked()
     signal moreClicked()
