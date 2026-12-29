@@ -43,15 +43,15 @@ Item {
     signal moreClicked(int index, string title, string artist, bool isLibrary)
     signal albumSelected(string albumTitle, string albumArtist, string albumSource, int albumIndex)
 
-    readonly property color colBgBase: (typeof window !== "undefined" && window.colBgBase) ? window.colBgBase : "#09090C"
-    readonly property color colBgSurfaceElevated: (typeof window !== "undefined" && window.colBgSurfaceElevated) ? window.colBgSurfaceElevated : "#16161D"
-    readonly property color colBgHighlight: (typeof window !== "undefined" && window.colBgHighlight) ? window.colBgHighlight : "#1F1F28"
-    readonly property color colBorderShell: (typeof window !== "undefined" && window.colBorderShell) ? window.colBorderShell : "#14FFFFFF"
-    readonly property color colBorderInner: (typeof window !== "undefined" && window.colBorderInner) ? window.colBorderInner : "#0DFFFFFF"
+    readonly property color colBgBase: (typeof window !== "undefined" && window.colBgBase) ? window.colBgBase : "#0B0C10"
+    readonly property color colBgSurfaceElevated: (typeof window !== "undefined" && window.colBgSurfaceElevated) ? window.colBgSurfaceElevated : "#15171E"
+    readonly property color colBgHighlight: (typeof window !== "undefined" && window.colBgHighlight) ? window.colBgHighlight : "#222530"
+    readonly property color colBorderShell: (typeof window !== "undefined" && window.colBorderShell) ? window.colBorderShell : "#18FFFFFF"
+    readonly property color colBorderInner: (typeof window !== "undefined" && window.colBorderInner) ? window.colBorderInner : "#0FFFFFFF"
     readonly property color colAccentGreen: (typeof window !== "undefined" && window.colAccentActive) ? window.colAccentActive : "#47B881"
-    readonly property color colTextPrimary: (typeof window !== "undefined" && window.colTextPrimary) ? window.colTextPrimary : "#FFFFFF"
-    readonly property color colTextSecondary: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9E9EA8"
-    readonly property color colTextSubdued: (typeof window !== "undefined" && window.colTextSubdued) ? window.colTextSubdued : "#8A8A96"
+    readonly property color colTextPrimary: (typeof window !== "undefined" && window.colTextPrimary) ? window.colTextPrimary : "#F5F6F8"
+    readonly property color colTextSecondary: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9EA4B0"
+    readonly property color colTextSubdued: (typeof window !== "undefined" && window.colTextSubdued) ? window.colTextSubdued : "#7C8290"
 
     Rectangle {
         anchors.fill: parent
@@ -122,10 +122,10 @@ Item {
 
             // Кнопка: Перемешать (Primary)
             Rectangle {
-                height: 34
-                width: shuffleRow.implicitWidth + 24
-                radius: 17
-                color: "#FFFFFF"
+                height: 38
+                width: shuffleRow.implicitWidth + 26
+                radius: 19
+                color: root.colTextPrimary
 
                 RowLayout {
                     id: shuffleRow
@@ -135,28 +135,30 @@ Item {
                     ArgonIcon {
                         name: "shuffle"
                         size: 14
-                        color: "#000000"
+                        color: "#0B0C10"
                     }
 
                     Text {
                         text: "Перемешать"
-                        font.pixelSize: 12
-                        font.bold: true
-                        color: "#000000"
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                        color: "#0B0C10"
                     }
                 }
 
                 MouseArea {
                     anchors.fill: parent
+                    anchors.topMargin: -5
+                    anchors.bottomMargin: -5
                     onClicked: root.shuffleClicked()
                 }
             }
 
             // Кнопка: Сортировка
             Rectangle {
-                height: 34
-                width: sortRow.implicitWidth + 24
-                radius: 17
+                height: 38
+                width: sortRow.implicitWidth + 26
+                radius: 19
                 color: root.colBgSurfaceElevated
                 border.color: root.colBorderShell
 
@@ -174,13 +176,15 @@ Item {
                     Text {
                         text: root.sortLabel
                         font.pixelSize: 12
-                        font.bold: true
+                        font.weight: Font.Medium
                         color: root.colTextPrimary
                     }
                 }
 
                 MouseArea {
                     anchors.fill: parent
+                    anchors.topMargin: -5
+                    anchors.bottomMargin: -5
                     onClicked: root.sortClicked()
                 }
             }
@@ -207,6 +211,11 @@ Item {
                 onTrackClicked: root.trackClicked(model.index)
                 onLikeClicked: root.likeClicked(model.index, model.isLibrary)
                 onMoreClicked: root.moreClicked(model.index, model.title || "Трек", model.artist || "", model.isLibrary)
+            }
+
+            footer: Item {
+                width: trackListView.width
+                height: 156
             }
         }
 
@@ -284,6 +293,11 @@ Item {
                     elide: Text.ElideRight
                     Layout.fillWidth: true
                 }
+            }
+
+            footer: Item {
+                width: albumsGrid.width
+                height: 156
             }
         }
     }

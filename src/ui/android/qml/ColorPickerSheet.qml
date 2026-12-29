@@ -97,8 +97,8 @@ Item {
         height: implicitHeight
         anchors.centerIn: parent
         radius: 14
-        color: "#16161D"
-        border.color: "#2A2A36"
+        color: "#15171E"
+        border.color: "#24FFFFFF"
         border.width: 1
 
         MouseArea {
@@ -160,8 +160,8 @@ Item {
                 Layout.fillWidth: true
                 height: 54
                 radius: 10
-                color: "#111116"
-                border.color: "#22222E"
+                color: "#0B0C10"
+                border.color: "#18FFFFFF"
 
                 RowLayout {
                     anchors.fill: parent

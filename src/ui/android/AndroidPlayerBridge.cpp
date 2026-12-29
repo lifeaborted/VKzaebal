@@ -437,9 +437,9 @@ void AndroidPlayerBridge::toggleRepeat() {
     int mode = repeatMode();
     m_repeatModeCached = mode;
     emit repeatModeChanged(mode);
-    if (mode == 1) SetStatus("Режим повтора: Все треки (All)");
-    else if (mode == 2) SetStatus("Режим повтора: Один трек (One)");
-    else SetStatus("Режим повтора: Выключен (Off)");
+    if (mode == 1) SetStatus("Режим повтора: один трек");
+    else if (mode == 2) SetStatus("Режим повтора: все треки");
+    else SetStatus("Режим повтора: выключен");
 }
 
 void AndroidPlayerBridge::setRepeatMode(int mode) {
@@ -1962,7 +1962,7 @@ QString AndroidPlayerBridge::themeBaseColor() const {
     if (m_core.GetConfigService()) {
         return m_core.GetConfigService()->GetThemeBaseColor();
     }
-    return "#09090C";
+    return "#0B0C10";
 }
 
 void AndroidPlayerBridge::setThemeBaseColor(const QString& color) {
@@ -1976,12 +1976,26 @@ QString AndroidPlayerBridge::themeSurfaceColor() const {
     if (m_core.GetConfigService()) {
         return m_core.GetConfigService()->GetThemeSurfaceColor();
     }
-    return "#16161D";
+    return "#15171E";
 }
 
 void AndroidPlayerBridge::setThemeSurfaceColor(const QString& color) {
     if (m_core.GetConfigService()) {
         m_core.GetConfigService()->SetThemeSurfaceColor(color);
+        emit themeChanged();
+    }
+}
+
+QString AndroidPlayerBridge::themeGlassColor() const {
+    if (m_core.GetConfigService()) {
+        return m_core.GetConfigService()->GetThemeGlassColor();
+    }
+    return "#181A22";
+}
+
+void AndroidPlayerBridge::setThemeGlassColor(const QString& color) {
+    if (m_core.GetConfigService()) {
+        m_core.GetConfigService()->SetThemeGlassColor(color);
         emit themeChanged();
     }
 }
@@ -2011,6 +2025,33 @@ void AndroidPlayerBridge::setSourceReactiveAccent(bool enabled) {
     if (m_core.GetConfigService()) {
         m_core.GetConfigService()->SetSourceReactiveAccentEnabled(enabled);
         emit sourceReactiveAccentChanged(enabled);
+        emit themeChanged();
+    }
+}
+
+bool AndroidPlayerBridge::isAmbientGlowEnabled() const {
+    if (m_core.GetConfigService()) {
+        return m_core.GetConfigService()->GetAmbientGlowEnabled();
+    }
+    return true;
+}
+
+void AndroidPlayerBridge::setAmbientGlowEnabled(bool enabled) {
+    if (m_core.GetConfigService()) {
+        m_core.GetConfigService()->SetAmbientGlowEnabled(enabled);
+        emit themeChanged();
+    }
+}
+
+void AndroidPlayerBridge::resetObsidianThemeDefaults() {
+    if (m_core.GetConfigService()) {
+        m_core.GetConfigService()->SetThemeBaseColor("#0B0C10");
+        m_core.GetConfigService()->SetThemeSurfaceColor("#15171E");
+        m_core.GetConfigService()->SetThemeGlassColor("#181A22");
+        m_core.GetConfigService()->SetThemeAccentColor("#47B881");
+        m_core.GetConfigService()->SetSourceReactiveAccentEnabled(false);
+        m_core.GetConfigService()->SetAmbientGlowEnabled(true);
+        emit sourceReactiveAccentChanged(false);
         emit themeChanged();
     }
 }

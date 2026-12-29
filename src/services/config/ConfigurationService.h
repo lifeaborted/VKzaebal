@@ -73,8 +73,14 @@ public:
     QString GetThemeSurfaceColor() const;
     void SetThemeSurfaceColor(const QString& color);
 
+    QString GetThemeGlassColor() const;
+    void SetThemeGlassColor(const QString& color);
+
     QString GetThemeAccentColor() const;
     void SetThemeAccentColor(const QString& color);
+
+    bool GetAmbientGlowEnabled() const;
+    void SetAmbientGlowEnabled(bool enabled);
 
     bool GetHapticFeedbackEnabled() const;
     void SetHapticFeedbackEnabled(bool enabled);

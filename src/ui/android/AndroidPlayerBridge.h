@@ -112,8 +112,10 @@ class AndroidPlayerBridge : public QObject {
     // Theme properties
     Q_PROPERTY(QString themeBaseColor READ themeBaseColor WRITE setThemeBaseColor NOTIFY themeChanged)
     Q_PROPERTY(QString themeSurfaceColor READ themeSurfaceColor WRITE setThemeSurfaceColor NOTIFY themeChanged)
+    Q_PROPERTY(QString themeGlassColor READ themeGlassColor WRITE setThemeGlassColor NOTIFY themeChanged)
     Q_PROPERTY(QString themeAccentColor READ themeAccentColor WRITE setThemeAccentColor NOTIFY themeChanged)
     Q_PROPERTY(bool isSourceReactiveAccent READ isSourceReactiveAccent WRITE setSourceReactiveAccent NOTIFY sourceReactiveAccentChanged)
+    Q_PROPERTY(bool isAmbientGlowEnabled READ isAmbientGlowEnabled WRITE setAmbientGlowEnabled NOTIFY themeChanged)
 
     // Per-Source Auth properties
     Q_PROPERTY(bool isVkAuthorized READ isVkAuthorized NOTIFY sourceAuthChanged)
@@ -136,10 +138,15 @@ public:
     Q_INVOKABLE void setThemeBaseColor(const QString& color);
     Q_INVOKABLE QString themeSurfaceColor() const;
     Q_INVOKABLE void setThemeSurfaceColor(const QString& color);
+    Q_INVOKABLE QString themeGlassColor() const;
+    Q_INVOKABLE void setThemeGlassColor(const QString& color);
     Q_INVOKABLE QString themeAccentColor() const;
     Q_INVOKABLE void setThemeAccentColor(const QString& color);
     Q_INVOKABLE bool isSourceReactiveAccent() const;
     Q_INVOKABLE void setSourceReactiveAccent(bool enabled);
+    Q_INVOKABLE bool isAmbientGlowEnabled() const;
+    Q_INVOKABLE void setAmbientGlowEnabled(bool enabled);
+    Q_INVOKABLE void resetObsidianThemeDefaults();
     Q_INVOKABLE QString getSourceColor(const QString& source) const;
 
     // Onboarding

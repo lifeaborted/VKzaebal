@@ -5,21 +5,30 @@ import QtQuick.Layouts
 Popup {
     id: root
     x: 0
-    y: parent.height - height
-    width: parent.width
-    height: Math.min(parent.height * 0.76, 530)
+    y: parent ? (parent.height - height) : 0
+    width: parent ? parent.width : 360
+    height: parent ? Math.min(parent.height * 0.78, 540) : 520
     padding: 0
-    z: 1000
+    z: 5000
     modal: true
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
-    readonly property color colBgSurface: (typeof window !== "undefined" && window.colBgSurface) ? window.colBgSurface : "#121218"
-    readonly property color colBorderShell: (typeof window !== "undefined" && window.colBorderShell) ? window.colBorderShell : "#14FFFFFF"
-    readonly property color colAccentGreen: (typeof window !== "undefined" && window.colAccentActive) ? window.colAccentActive : "#47B881"
-    readonly property color colTextPrimary: (typeof window !== "undefined" && window.colTextPrimary) ? window.colTextPrimary : "#FFFFFF"
-    readonly property color colTextSecondary: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9E9EA8"
-    readonly property color colTextSubdued: (typeof window !== "undefined" && window.colTextSubdued) ? window.colTextSubdued : "#8A8A96"
+    readonly property color colBgSurface: (typeof window !== "undefined" && window.colBgSurfaceElevated) ? window.colBgSurfaceElevated : "#15171E"
+    readonly property color colBgHighlight: (typeof window !== "undefined" && window.colBgHighlight) ? window.colBgHighlight : "#222530"
+    readonly property color colBorderShell: (typeof window !== "undefined" && window.colBorderShell) ? window.colBorderShell : "#18FFFFFF"
+    readonly property color colBorderGlass: (typeof window !== "undefined" && window.colBorderGlass) ? window.colBorderGlass : "#24FFFFFF"
+    readonly property color colAccent: (typeof window !== "undefined" && window.colAccentActive) ? window.colAccentActive : "#47B881"
+    readonly property color colTextPrimary: (typeof window !== "undefined" && window.colTextPrimary) ? window.colTextPrimary : "#F5F6F8"
+    readonly property color colTextSecondary: (typeof window !== "undefined" && window.colTextSecondary) ? window.colTextSecondary : "#9EA4B0"
+    readonly property color colTextSubdued: (typeof window !== "undefined" && window.colTextSubdued) ? window.colTextSubdued : "#7C8290"
+
+    function contrastText(c) {
+        if (typeof window !== "undefined" && window.contrastOn) return window.contrastOn(c)
+        var col = Qt.color(c)
+        var lin = function(v) { return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+        return (0.2126 * lin(col.r) + 0.7152 * lin(col.g) + 0.0722 * lin(col.b)) > 0.1855 ? "#0B0C10" : "#F5F6F8"
+    }
 
     property var bandFrequencies: ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"]
     property var bandGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
@@ -38,7 +47,8 @@ Popup {
     background: Rectangle {
         color: root.colBgSurface
         radius: 24
-        border.color: root.colBorderShell
+        border.color: root.colBorderGlass
+        border.width: 1
     }
 
     enter: Transition {
@@ -58,40 +68,37 @@ Popup {
         anchors.fill: parent
         anchors.leftMargin: 16
         anchors.rightMargin: 16
-        anchors.topMargin: 16
-        anchors.bottomMargin: 28
-        spacing: 10
+        anchors.topMargin: 14
+        anchors.bottomMargin: 24
+        spacing: 12
 
-        // Handle
         Rectangle {
             Layout.alignment: Qt.AlignHCenter
-            width: 36
+            width: 38
             height: 4
             radius: 2
-            color: "#26FFFFFF"
+            color: "#33FFFFFF"
         }
 
-        // Header
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
 
             ColumnLayout {
                 Layout.fillWidth: true
-                spacing: 1
+                spacing: 2
 
                 Text {
-                    text: "10-полосный эквалайзер"
-                    font.pixelSize: 17
-                    font.bold: true
+                    text: "Эквалайзер"
+                    font.pixelSize: 18
+                    font.weight: Font.DemiBold
                     color: root.colTextPrimary
                 }
 
                 Text {
-                    text: "DSP Biquad фильтры 32-bit Float"
-                    font.pixelSize: 11
-                    font.family: "JetBrains Mono"
-                    color: player.isEqualizerEnabled ? root.colAccentGreen : root.colTextSubdued
+                    text: player.isEqualizerEnabled ? "Активен" : "Выключен"
+                    font.pixelSize: 12
+                    color: player.isEqualizerEnabled ? root.colAccent : root.colTextSubdued
                 }
             }
 
@@ -101,17 +108,24 @@ Popup {
                 onToggled: player.setEqualizerEnabled(checked)
             }
 
-            Rectangle {
-                width: 32
-                height: 32
-                radius: 16
-                color: "#14FFFFFF"
+            Item {
+                Layout.preferredWidth: 48
+                Layout.preferredHeight: 48
 
-                ArgonIcon {
+                Rectangle {
                     anchors.centerIn: parent
-                    name: "close"
-                    size: 14
-                    color: root.colTextSecondary
+                    width: 36
+                    height: 36
+                    radius: 18
+                    color: Qt.rgba(1, 1, 1, 0.08)
+                    border.color: root.colBorderShell
+
+                    ArgonIcon {
+                        anchors.centerIn: parent
+                        name: "close"
+                        size: 14
+                        color: root.colTextSecondary
+                    }
                 }
 
                 MouseArea {
@@ -121,10 +135,10 @@ Popup {
             }
         }
 
-        // Preset Chips
+        // Пресеты
         Flickable {
             Layout.fillWidth: true
-            Layout.preferredHeight: 32
+            Layout.preferredHeight: 38
             contentWidth: presetRow.implicitWidth + 8
             contentHeight: height
             boundsBehavior: Flickable.StopAtBounds
@@ -137,8 +151,8 @@ Popup {
 
                 Repeater {
                     model: [
-                        { id: "Flat", name: "Прямой (Flat)" },
-                        { id: "Bass Boost", name: "Усиление баса" },
+                        { id: "Flat", name: "Прямой" },
+                        { id: "Bass Boost", name: "Бас" },
                         { id: "Rock", name: "Рок" },
                         { id: "Vocal Boost", name: "Вокал" },
                         { id: "Electronic", name: "Электроника" },
@@ -146,24 +160,27 @@ Popup {
                     ]
 
                     delegate: Rectangle {
-                        height: 28
-                        width: chipTxt.implicitWidth + 20
-                        radius: 14
-                        color: root.activePreset === modelData.id ? "#FFFFFF" : "#14FFFFFF"
-                        border.color: root.activePreset === modelData.id ? "#FFFFFF" : root.colBorderShell
+                        height: 34
+                        width: chipTxt.implicitWidth + 24
+                        radius: 17
+                        color: root.activePreset === modelData.id ? root.colTextPrimary : Qt.rgba(1, 1, 1, 0.07)
+                        border.color: root.activePreset === modelData.id ? root.colTextPrimary : root.colBorderShell
 
                         Text {
                             id: chipTxt
                             anchors.centerIn: parent
                             text: modelData.name
-                            font.pixelSize: 11
-                            font.bold: root.activePreset === modelData.id
-                            color: root.activePreset === modelData.id ? "#09090C" : root.colTextSecondary
+                            font.pixelSize: 12
+                            font.weight: root.activePreset === modelData.id ? Font.DemiBold : Font.Normal
+                            color: root.activePreset === modelData.id ? "#0B0C10" : root.colTextSecondary
                         }
 
                         MouseArea {
                             anchors.fill: parent
+                            anchors.topMargin: -7
+                            anchors.bottomMargin: -7
                             onClicked: {
+                                player.triggerHaptic()
                                 root.activePreset = modelData.id
                                 player.applyPreset(modelData.id)
                                 root.refreshGains()
@@ -174,113 +191,121 @@ Popup {
             }
         }
 
-        // Sliders Row (10 Vertical Sliders)
-        RowLayout {
+        // 10 полос
+        Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: 2
+            radius: 16
+            color: Qt.rgba(1, 1, 1, 0.04)
+            border.color: root.colBorderShell
 
-            Repeater {
-                model: 10
+            RowLayout {
+                anchors.fill: parent
+                anchors.margins: 10
+                spacing: 2
 
-                delegate: ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    spacing: 4
+                Repeater {
+                    model: 10
 
-                    Text {
-                        text: (Math.round(root.bandGains[modelData]) > 0 ? "+" : "") + Math.round(root.bandGains[modelData]) + "dB"
-                        font.pixelSize: 9
-                        font.family: "JetBrains Mono"
-                        color: Math.abs(root.bandGains[modelData]) > 0.1 ? root.colAccentGreen : root.colTextSubdued
-                        Layout.alignment: Qt.AlignHCenter
-                    }
-
-                    // Vertical Slider
-                    Slider {
-                        id: bandSlider
+                    delegate: ColumnLayout {
+                        Layout.fillWidth: true
                         Layout.fillHeight: true
-                        Layout.alignment: Qt.AlignHCenter
-                        orientation: Qt.Vertical
-                        from: -12.0
-                        to: 12.0
-                        stepSize: 0.5
-                        value: root.bandGains[modelData] !== undefined ? root.bandGains[modelData] : 0.0
+                        spacing: 4
 
-                        background: Rectangle {
-                            x: bandSlider.leftPadding + bandSlider.availableWidth / 2 - width / 2
-                            y: bandSlider.topPadding
-                            implicitWidth: 4
-                            implicitHeight: 180
-                            width: implicitWidth
-                            height: bandSlider.availableHeight
-                            radius: 2
-                            color: "#1E1E28"
+                        Text {
+                            text: (Math.round(root.bandGains[modelData]) > 0 ? "+" : "") + Math.round(root.bandGains[modelData])
+                            font.pixelSize: 10
+                            color: Math.abs(root.bandGains[modelData]) > 0.1 ? root.colAccent : root.colTextSubdued
+                            Layout.alignment: Qt.AlignHCenter
+                            font.features: ({ "tnum": 1 })
+                        }
 
-                            Rectangle {
-                                width: parent.width
-                                height: Math.abs(bandSlider.visualPosition - 0.5) * parent.height
-                                y: Math.min(bandSlider.visualPosition, 0.5) * parent.height
-                                color: root.colAccentGreen
+                        Slider {
+                            id: bandSlider
+                            Layout.fillHeight: true
+                            Layout.alignment: Qt.AlignHCenter
+                            orientation: Qt.Vertical
+                            from: -12.0
+                            to: 12.0
+                            stepSize: 0.5
+                            value: root.bandGains[modelData] !== undefined ? root.bandGains[modelData] : 0.0
+
+                            background: Rectangle {
+                                x: bandSlider.leftPadding + bandSlider.availableWidth / 2 - width / 2
+                                y: bandSlider.topPadding
+                                implicitWidth: 4
+                                implicitHeight: 160
+                                width: implicitWidth
+                                height: bandSlider.availableHeight
                                 radius: 2
+                                color: "#22FFFFFF"
+
+                                Rectangle {
+                                    width: parent.width
+                                    height: Math.abs(bandSlider.visualPosition - 0.5) * parent.height
+                                    y: Math.min(bandSlider.visualPosition, 0.5) * parent.height
+                                    color: root.colAccent
+                                    radius: 2
+                                }
+                            }
+
+                            handle: Rectangle {
+                                x: bandSlider.leftPadding + bandSlider.availableWidth / 2 - width / 2
+                                y: bandSlider.topPadding + bandSlider.visualPosition * (bandSlider.availableHeight - height)
+                                implicitWidth: 16
+                                implicitHeight: 16
+                                radius: 8
+                                color: root.colTextPrimary
+                                border.color: root.colAccent
+                                border.width: 2
+                            }
+
+                            onMoved: {
+                                var g = Math.round(value * 2) / 2
+                                player.setEqualizerBand(modelData, g)
+                                var copy = root.bandGains.slice()
+                                copy[modelData] = g
+                                root.bandGains = copy
+                                root.activePreset = "Custom"
                             }
                         }
 
-                        handle: Rectangle {
-                            x: bandSlider.leftPadding + bandSlider.availableWidth / 2 - width / 2
-                            y: bandSlider.topPadding + bandSlider.visualPosition * (bandSlider.availableHeight - height)
-                            implicitWidth: 14
-                            implicitHeight: 14
-                            radius: 7
-                            color: "#FFFFFF"
-                            border.color: root.colAccentGreen
-                            border.width: 2
+                        Text {
+                            text: root.bandFrequencies[modelData]
+                            font.pixelSize: 10
+                            color: root.colTextSecondary
+                            Layout.alignment: Qt.AlignHCenter
+                            font.features: ({ "tnum": 1 })
                         }
-
-                        onMoved: {
-                            var g = Math.round(value * 2) / 2
-                            player.setEqualizerBand(modelData, g)
-                            var copy = root.bandGains.slice()
-                            copy[modelData] = g
-                            root.bandGains = copy
-                            root.activePreset = "Custom"
-                        }
-                    }
-
-                    Text {
-                        text: root.bandFrequencies[modelData]
-                        font.pixelSize: 10
-                        font.family: "JetBrains Mono"
-                        color: root.colTextSecondary
-                        Layout.alignment: Qt.AlignHCenter
                     }
                 }
             }
         }
 
-        // Bottom Action Buttons
+        // Кнопки действий
         RowLayout {
             Layout.fillWidth: true
-            Layout.topMargin: 4
-            spacing: 12
+            spacing: 10
 
             Rectangle {
                 Layout.fillWidth: true
-                height: 38
-                radius: 10
-                color: "#1AFFFFFF"
+                Layout.preferredHeight: 48
+                radius: 14
+                color: Qt.rgba(1, 1, 1, 0.08)
+                border.color: root.colBorderShell
 
                 Text {
                     anchors.centerIn: parent
-                    text: "Сброс в 0 dB"
-                    font.pixelSize: 12
-                    font.bold: true
-                    color: root.colTextSecondary
+                    text: "Сбросить"
+                    font.pixelSize: 13
+                    font.weight: Font.Medium
+                    color: root.colTextPrimary
                 }
 
                 MouseArea {
                     anchors.fill: parent
                     onClicked: {
+                        player.triggerHaptic()
                         player.resetEqualizer()
                         root.refreshGains()
                     }
@@ -289,21 +314,24 @@ Popup {
 
             Rectangle {
                 Layout.fillWidth: true
-                height: 38
-                radius: 10
-                color: root.colAccentGreen
+                Layout.preferredHeight: 48
+                radius: 14
+                color: root.colAccent
 
                 Text {
                     anchors.centerIn: parent
-                    text: "Применить"
-                    font.pixelSize: 12
-                    font.bold: true
-                    color: "#09090C"
+                    text: "Готово"
+                    font.pixelSize: 13
+                    font.weight: Font.DemiBold
+                    color: root.contrastText(root.colAccent)
                 }
 
                 MouseArea {
                     anchors.fill: parent
-                    onClicked: root.close()
+                    onClicked: {
+                        player.triggerHaptic()
+                        root.close()
+                    }
                 }
             }
         }

@@ -332,7 +332,7 @@ void ConfigurationService::SetJumpToSourceTrack(bool enabled) {
 
 QString ConfigurationService::GetThemeBaseColor() const {
     QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
-    return settings.value("Ui/ThemeBaseColor", "#09090C").toString();
+    return settings.value("Ui/ThemeBaseColor", "#0B0C10").toString();
 }
 
 void ConfigurationService::SetThemeBaseColor(const QString& color) {
@@ -343,12 +343,23 @@ void ConfigurationService::SetThemeBaseColor(const QString& color) {
 
 QString ConfigurationService::GetThemeSurfaceColor() const {
     QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
-    return settings.value("Ui/ThemeSurfaceColor", "#16161D").toString();
+    return settings.value("Ui/ThemeSurfaceColor", "#15171E").toString();
 }
 
 void ConfigurationService::SetThemeSurfaceColor(const QString& color) {
     QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
     settings.setValue("Ui/ThemeSurfaceColor", color);
+    settings.sync();
+}
+
+QString ConfigurationService::GetThemeGlassColor() const {
+    QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
+    return settings.value("Ui/ThemeGlassColor", "#181A22").toString();
+}
+
+void ConfigurationService::SetThemeGlassColor(const QString& color) {
+    QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
+    settings.setValue("Ui/ThemeGlassColor", color);
     settings.sync();
 }
 
@@ -360,6 +371,17 @@ QString ConfigurationService::GetThemeAccentColor() const {
 void ConfigurationService::SetThemeAccentColor(const QString& color) {
     QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
     settings.setValue("Ui/ThemeAccentColor", color);
+    settings.sync();
+}
+
+bool ConfigurationService::GetAmbientGlowEnabled() const {
+    QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
+    return settings.value("Ui/AmbientGlowEnabled", true).toBool();
+}
+
+void ConfigurationService::SetAmbientGlowEnabled(bool enabled) {
+    QSettings settings(PathManager::GetConfigPath(), QSettings::IniFormat);
+    settings.setValue("Ui/AmbientGlowEnabled", enabled);
     settings.sync();
 }
 

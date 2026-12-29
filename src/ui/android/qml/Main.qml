@@ -2,12 +2,13 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
+import QtQuick.Effects
 
 ApplicationWindow {
     id: window
     visible: true
     width: 420
-    height: 750
+    height: 820
     title: "VKAudioPlayer"
     color: window.colBgBase
 
@@ -84,11 +85,21 @@ ApplicationWindow {
     }
 
     // -------------------------------------------------------------------------
-    // Состояние приложения и дизайн-токены (Argon Studio Emerald)
+    // Состояние и семантические токены Obsidian Glass
     // -------------------------------------------------------------------------
     property int currentTab: 0 // 0: Главная, 1: Поиск, 2: Распознавание, 3: Медиатека, 4: Настройки
     property string activeSourceFilter: (player && player.currentSource && player.currentSource !== "") ? player.currentSource : "All"
-    property string libraryFilter: "all" // all, custom, saved
+    property string libraryFilter: "all"
+    property bool showAllHomeRecommendations: false
+
+    readonly property int bottomOverlayClearance: (miniPlayerBar.visible && !miniPlayerBar.isDismissed) ? 164 : 96
+
+    function contrastOn(c) {
+        var col = Qt.color(c)
+        var lin = function(v) { return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+        var lum = 0.2126 * lin(col.r) + 0.7152 * lin(col.g) + 0.0722 * lin(col.b)
+        return lum > 0.1855 ? "#0B0C10" : "#F5F6F8"
+    }
 
     function activateSearchTab(initialText) {
         window.currentTab = 1
@@ -103,6 +114,7 @@ ApplicationWindow {
     }
 
     onActiveSourceFilterChanged: {
+        window.showAllHomeRecommendations = false
         if (player && activeSourceFilter && player.currentSource !== activeSourceFilter) {
             player.switchSource(activeSourceFilter)
         }
@@ -146,34 +158,54 @@ ApplicationWindow {
         return src
     }
 
+    function getSourceShortName(src) {
+        if (!src) return "Все"
+        var s = src.toUpperCase()
+        if (s === "ALL") return "Все"
+        if (s === "VK") return "VK"
+        if (s === "SOUNDCLOUD") return "SoundCloud"
+        if (s === "YANDEX") return "Яндекс"
+        if (s === "YOUTUBE") return "YouTube"
+        if (s === "SPOTIFY") return "Spotify"
+        if (s === "OFFLINE") return "Оффлайн"
+        if (src.indexOf("Custom:") === 0) return src.substring(7)
+        return src
+    }
+
     function showToast(msg) {
         toastItem.show(msg)
     }
 
     readonly property bool isCurrentSourceFilterAuthorized: {
-        var _vk = player ? player.isVkAuthorized : false;
-        var _sc = player ? player.isSoundCloudAuthorized : false;
-        var _ya = player ? player.isYandexAuthorized : false;
-        var _yt = player ? player.isYouTubeAuthorized : false;
-        return player ? player.isSourceAuthorized(window.activeSourceFilter) : true;
+        var _vk = player ? player.isVkAuthorized : false
+        var _sc = player ? player.isSoundCloudAuthorized : false
+        var _ya = player ? player.isYandexAuthorized : false
+        var _yt = player ? player.isYouTubeAuthorized : false
+        return player ? player.isSourceAuthorized(window.activeSourceFilter) : true
     }
 
-    property color colBgBase: (player && player.themeBaseColor) ? Qt.color(player.themeBaseColor) : "#09090C"
-    property color colBgSurfaceElevated: (player && player.themeSurfaceColor) ? Qt.color(player.themeSurfaceColor) : "#16161D"
-    property color colAccentGreen: (player && player.themeAccentColor) ? Qt.color(player.themeAccentColor) : "#47B881"
-    property color colAccentActive: (player && player.isSourceReactiveAccent) ? Qt.color(player.getSourceColor(player.currentTrackSource || player.searchSource)) : colAccentGreen
-    readonly property color colBgSurface: Qt.darker(colBgBase, 0.85)
-    readonly property color colBgHighlight: Qt.lighter(colBgSurfaceElevated, 1.25)
-    readonly property color colBorderShell: "#14FFFFFF"
-    readonly property color colBorderInner: "#0DFFFFFF"
-    readonly property color colAccentGreenDim: Qt.rgba(colAccentActive.r, colAccentActive.g, colAccentActive.b, 0.15)
-    readonly property color colAccentGreenHl: Qt.rgba(colAccentActive.r, colAccentActive.g, colAccentActive.b, 0.08)
-    readonly property color colAccentActiveDim: Qt.rgba(colAccentActive.r, colAccentActive.g, colAccentActive.b, 0.15)
-    readonly property color colAccentActiveHl: Qt.rgba(colAccentActive.r, colAccentActive.g, colAccentActive.b, 0.08)
-    readonly property color colTextPrimary: "#FFFFFF"
-    readonly property color colTextSecondary: "#9E9EA8"
-    readonly property color colTextSubdued: "#8A8A96"
+    // Пользовательские роли цвета Obsidian Glass
+    readonly property color colBgBase: (player && player.themeBaseColor) ? Qt.color(player.themeBaseColor) : "#0B0C10"
+    readonly property color colBgSurfaceElevated: (player && player.themeSurfaceColor) ? Qt.color(player.themeSurfaceColor) : "#15171E"
+    readonly property color colGlassBase: (player && player.themeGlassColor) ? Qt.color(player.themeGlassColor) : "#181A22"
+    readonly property color colGlass: Qt.rgba(colGlassBase.r, colGlassBase.g, colGlassBase.b, 0.94)
+    readonly property color colGlassStrong: Qt.rgba(colGlassBase.r, colGlassBase.g, colGlassBase.b, 0.98)
+    readonly property color colAccentGreen: (player && player.themeAccentColor) ? Qt.color(player.themeAccentColor) : "#47B881"
+    readonly property color colAccentActive: (player && player.isSourceReactiveAccent) ? Qt.color(player.getSourceColor(player.currentTrackSource || player.searchSource)) : colAccentGreen
+    readonly property bool isAmbientGlowEnabled: (player !== null && typeof player.isAmbientGlowEnabled !== "undefined") ? player.isAmbientGlowEnabled : true
 
+    readonly property color colBgSurface: Qt.darker(colBgBase, 0.92)
+    readonly property color colBgHighlight: Qt.lighter(colBgSurfaceElevated, 1.32)
+    readonly property color colBorderShell: "#18FFFFFF"
+    readonly property color colBorderGlass: "#24FFFFFF"
+    readonly property color colBorderInner: "#0FFFFFFF"
+    readonly property color colAccentGreenDim: Qt.rgba(colAccentActive.r, colAccentActive.g, colAccentActive.b, 0.16)
+    readonly property color colAccentGreenHl: Qt.rgba(colAccentActive.r, colAccentActive.g, colAccentActive.b, 0.10)
+    readonly property color colAccentActiveDim: Qt.rgba(colAccentActive.r, colAccentActive.g, colAccentActive.b, 0.16)
+    readonly property color colAccentActiveHl: Qt.rgba(colAccentActive.r, colAccentActive.g, colAccentActive.b, 0.10)
+    readonly property color colTextPrimary: "#F5F6F8"
+    readonly property color colTextSecondary: "#9EA4B0"
+    readonly property color colTextSubdued: "#7C8290"
 
     // -------------------------------------------------------------------------
     // ОСНОВНОЙ КОНТЕЙНЕР
@@ -194,32 +226,72 @@ ApplicationWindow {
             }
         }
 
-        // Общая фоновая подложка приложения (меняется пользователем в настройках)
+        // Общий фон
         Rectangle {
             anchors.fill: parent
             color: window.colBgBase
+            z: -2
+        }
+
+        // Мягкое фоновое свечение от текущей обложки вверху экрана
+        Item {
+            id: ambientWash
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            height: 300
+            visible: window.isAmbientGlowEnabled && window.currentTab !== 4 && ambientSrcImg.status === Image.Ready
+            clip: true
             z: -1
+
+            Image {
+                id: ambientSrcImg
+                anchors.fill: parent
+                source: player ? player.currentCoverUrl : ""
+                sourceSize: Qt.size(96, 96)
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                visible: false
+            }
+
+            MultiEffect {
+                anchors.fill: parent
+                anchors.margins: -36
+                source: ambientSrcImg
+                blurEnabled: true
+                blur: 1.0
+                blurMax: 64
+                saturation: 0.35
+                opacity: 0.34
+            }
+
+            Rectangle {
+                anchors.fill: parent
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.rgba(window.colBgBase.r, window.colBgBase.g, window.colBgBase.b, 0.18) }
+                    GradientStop { position: 0.92; color: window.colBgBase }
+                    GradientStop { position: 1.0; color: window.colBgBase }
+                }
+            }
         }
 
         // ---------------------------------------------------------------------
-        // ВЕРХНЯЯ ШАПКА (Динамическая для активной вкладки)
+        // ВЕРХНЯЯ ШАПКА (с выпадающим списком источника справа)
         // ---------------------------------------------------------------------
-        Rectangle {
+        Item {
             id: headerBar
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            height: 56
-            color: window.colBgBase
-            z: 10
+            height: 60
+            z: 15
 
             RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 20
                 anchors.rightMargin: 16
-                spacing: 8
+                spacing: 10
 
-                // Заголовок вкладки
                 Text {
                     id: headerTitleText
                     text: {
@@ -232,157 +304,172 @@ ApplicationWindow {
                             default: return "VKAudioPlayer"
                         }
                     }
-                    font.pixelSize: 22
-                    font.bold: true
+                    font.pixelSize: 26
+                    font.weight: Font.DemiBold
                     color: window.colTextPrimary
                     Layout.fillWidth: true
                 }
 
-                // Правые кнопки в шапке (для вкладки Медиатека: Ссылка + Создать плейлист)
+                // Кнопки вкладки Медиатека (Импорт по ссылке + Новый плейлист)
                 RowLayout {
                     visible: window.currentTab === 3
                     spacing: 8
 
-                    Rectangle {
-                        width: 34
-                        height: 34
-                        radius: 17
-                        color: window.colBgSurfaceElevated
-                        border.color: window.colBorderShell
+                    Item {
+                        Layout.preferredWidth: 48
+                        Layout.preferredHeight: 48
 
-                        ArgonIcon {
+                        Rectangle {
                             anchors.centerIn: parent
-                            name: "link"
-                            size: 16
-                            color: window.colTextPrimary
+                            width: 38
+                            height: 38
+                            radius: 19
+                            color: libLinkMa.pressed ? Qt.rgba(1, 1, 1, 0.14) : window.colGlass
+                            border.color: window.colBorderGlass
+                            border.width: 1
+
+                            ArgonIcon {
+                                anchors.centerIn: parent
+                                name: "link"
+                                size: 17
+                                color: window.colTextPrimary
+                            }
                         }
 
                         MouseArea {
+                            id: libLinkMa
                             anchors.fill: parent
                             onClicked: networkPlaylistModal.open()
                         }
                     }
 
-                    Rectangle {
-                        width: 34
-                        height: 34
-                        radius: 17
-                        color: window.colBgSurfaceElevated
-                        border.color: window.colBorderShell
+                    Item {
+                        Layout.preferredWidth: 48
+                        Layout.preferredHeight: 48
 
-                        ArgonIcon {
+                        Rectangle {
                             anchors.centerIn: parent
-                            name: "plus"
-                            size: 16
-                            color: window.colTextPrimary
+                            width: 38
+                            height: 38
+                            radius: 19
+                            color: libAddMa.pressed ? Qt.rgba(1, 1, 1, 0.14) : window.colGlass
+                            border.color: window.colBorderGlass
+                            border.width: 1
+
+                            ArgonIcon {
+                                anchors.centerIn: parent
+                                name: "plus"
+                                size: 18
+                                color: window.colTextPrimary
+                            }
                         }
 
                         MouseArea {
+                            id: libAddMa
                             anchors.fill: parent
                             onClicked: createPlaylistDialog.open()
                         }
                     }
                 }
 
-                // Кнопка выбора источника (ТОЛЬКО ИКОНКА СЕРВИСА + микро-стрелочка)
-                // Отображается на вкладках Главная и Поиск
-                Rectangle {
-                    id: sourceFilterBtn
+                // Стеклянная пилюля выбора источника (Главная и Поиск)
+                Item {
+                    id: sourceFilterWrapper
                     visible: window.currentTab === 0 || window.currentTab === 1
-                    width: 44
-                    height: 32
-                    radius: 16
-                    color: window.colBgSurfaceElevated
-                    border.color: window.colBorderShell
+                    Layout.preferredWidth: Math.max(82, sourceFilterRow.implicitWidth + 24)
+                    Layout.preferredHeight: 48
 
-                    RowLayout {
+                    readonly property string currentFilterId: window.currentTab === 0 ? window.activeSourceFilter : (player ? player.searchSource : "All")
+
+                    Rectangle {
                         anchors.centerIn: parent
-                        spacing: 4
+                        width: parent.width
+                        height: 36
+                        radius: 18
+                        color: srcPillMa.pressed ? Qt.rgba(1, 1, 1, 0.14) : window.colGlass
+                        border.color: window.colBorderGlass
+                        border.width: 1
 
-                        // Иконка активного источника
-                        Item {
-                            width: 16
-                            height: 16
+                        RowLayout {
+                            id: sourceFilterRow
+                            anchors.centerIn: parent
+                            spacing: 7
 
-                            // Если Все источники -> Globe
+                            Item {
+                                width: 15
+                                height: 15
+
+                                ArgonIcon {
+                                    anchors.centerIn: parent
+                                    name: "globe"
+                                    size: 14
+                                    color: window.colTextSecondary
+                                    visible: sourceFilterWrapper.currentFilterId === "All"
+                                }
+
+                                SourceBadge {
+                                    anchors.centerIn: parent
+                                    sourceName: sourceFilterWrapper.currentFilterId
+                                    badgeSize: 13
+                                    visible: sourceFilterWrapper.currentFilterId !== "All"
+                                }
+                            }
+
+                            Text {
+                                text: window.getSourceShortName(sourceFilterWrapper.currentFilterId)
+                                font.pixelSize: 12
+                                font.weight: Font.Medium
+                                color: window.colTextPrimary
+                            }
+
                             ArgonIcon {
-                                anchors.centerIn: parent
-                                name: "globe"
-                                size: 14
+                                name: "chevron-down"
+                                size: 12
                                 color: window.colTextSecondary
-                                visible: (window.currentTab === 0 ? window.activeSourceFilter : player.searchSource) === "All"
                             }
-
-                            // Если конкретный сервис -> SourceBadge
-                            SourceBadge {
-                                anchors.centerIn: parent
-                                sourceName: window.currentTab === 0 ? window.activeSourceFilter : player.searchSource
-                                badgeSize: 11
-                                visible: (window.currentTab === 0 ? window.activeSourceFilter : player.searchSource) !== "All"
-                            }
-                        }
-
-                        ArgonIcon {
-                            name: "chevron-down"
-                            size: 10
-                            color: window.colTextSubdued
                         }
                     }
 
                     MouseArea {
+                        id: srcPillMa
                         anchors.fill: parent
-                        onClicked: sourceDropdownMenu.open()
+                        onClicked: {
+                            if (player) player.triggerHaptic()
+                            sourceDropdownMenu.open()
+                        }
                     }
                 }
-            }
-
-            Rectangle {
-                anchors.bottom: parent.bottom
-                anchors.left: parent.left
-                anchors.right: parent.right
-                height: 1
-                color: window.colBorderInner
             }
         }
 
         // ---------------------------------------------------------------------
-        // ОБЛАСТЬ КОНТЕНТА (5 ЭКРАНОВ)
+        // ОСНОВНАЯ ОБЛАСТЬ ЭКРАНОВ (прокручивается под плавающим стеклом)
         // ---------------------------------------------------------------------
         Item {
             anchors.top: headerBar.bottom
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.bottom: (miniPlayerBar.visible && !miniPlayerBar.isDismissed) ? miniPlayerBar.top : bottomNavBar.top
-            anchors.bottomMargin: 8
+            anchors.bottom: parent.bottom
             clip: true
 
-            // -----------------------------------------------------------------
-            // ДОЧЕРНИЙ ЭКРАН (Подробный просмотр сервиса, альбома, плейлиста)
-            // -----------------------------------------------------------------
+            // Дочерний экран (Коллекция, Микс, Альбом, Плейлист)
             SubScreen {
                 id: subScreen
                 z: 50
                 albumsList: player ? player.recommendedMixes : []
 
-                onBackClicked: {
-                    subScreen.goBack()
-                }
+                onBackClicked: subScreen.goBack()
                 onShuffleClicked: {
                     player.shuffleTracks()
-                    window.showToast("Список перемешан и запущен")
+                    window.showToast("Список перемешан")
                 }
-                onSortClicked: {
-                    sortSheet.open()
-                }
+                onSortClicked: sortSheet.open()
                 onTrackClicked: function(index) {
                     player.playTrackAtIndex(index)
                 }
                 onLikeClicked: function(index, isLibrary) {
-                    if (isLibrary) {
-                        player.removeTrackFromFavorites(index)
-                    } else {
-                        player.addTrackToFavorites(index)
-                    }
+                    if (isLibrary) player.removeTrackFromFavorites(index)
+                    else player.addTrackToFavorites(index)
                 }
                 onMoreClicked: function(index, title, artist, isLibrary) {
                     trackActionSheet.trackIndex = index
@@ -421,14 +508,14 @@ ApplicationWindow {
             }
 
             // =================================================================
-            // ВКЛАДКА 0: ГЛАВНАЯ (Избранное по сервисам + Рекомендации)
+            // ВКЛАДКА 0: ГЛАВНАЯ
             // =================================================================
             Flickable {
                 id: homeFlickable
                 visible: window.currentTab === 0
                 anchors.fill: parent
                 contentWidth: width
-                contentHeight: homeColumn.implicitHeight + 30
+                contentHeight: homeColumn.implicitHeight + window.bottomOverlayClearance + 20
                 boundsBehavior: Flickable.StopAtBounds
                 clip: true
 
@@ -438,224 +525,232 @@ ApplicationWindow {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 16
 
-                    Item { height: 4 } // Отступ сверху
+                    Item { height: 2 }
 
-                    // 1. БОЛЬШОЙ БЛОК ВЫБРАННОГО ИСТОЧНИКА / ПЛАШКА АВТОРИЗАЦИИ (ВЫСОТА ~2X: 180, РАДИУС: 10)
+                    // 1. Компактная плитка «Избранное» (или запрос авторизации)
                     Rectangle {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: window.isCurrentSourceFilterAuthorized ? 180 : 120
-                        implicitHeight: Layout.preferredHeight
-                        height: Layout.preferredHeight
-                        radius: 10
-                        color: window.colBgSurfaceElevated
-                        border.color: !window.isCurrentSourceFilterAuthorized ? Qt.rgba(window.colAccentGreen.r, window.colAccentGreen.g, window.colAccentGreen.b, 0.4) : window.colBorderShell
-                        border.width: !window.isCurrentSourceFilterAuthorized ? 1.5 : 1
+                        Layout.preferredHeight: window.isCurrentSourceFilterAuthorized ? 76 : 92
+                        radius: 18
+                        color: favTileMa.pressed ? Qt.rgba(1, 1, 1, 0.08) : window.colBgSurfaceElevated
+                        border.color: !window.isCurrentSourceFilterAuthorized ? window.colAccentActive : window.colBorderShell
+                        border.width: 1
 
-                        // --- ВАРИАНТ А: ТРЕБУЕТСЯ АВТОРИЗАЦИЯ ---
-                        Item {
+                        // Вариант А: нужна авторизация
+                        RowLayout {
                             anchors.fill: parent
-                            anchors.margins: 16
+                            anchors.leftMargin: 14
+                            anchors.rightMargin: 14
+                            spacing: 12
                             visible: !window.isCurrentSourceFilterAuthorized
 
-                            RowLayout {
-                                anchors.fill: parent
-                                spacing: 14
+                            SourceBadge {
+                                sourceName: window.activeSourceFilter
+                                badgeSize: 28
+                            }
 
-                                SourceBadge {
-                                    sourceName: window.activeSourceFilter
-                                    badgeSize: 32
-                                }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
 
-                                ColumnLayout {
+                                Text {
+                                    text: "Войдите в " + window.getSourceName(window.activeSourceFilter)
+                                    font.pixelSize: 15
+                                    font.weight: Font.DemiBold
+                                    color: window.colTextPrimary
+                                    elide: Text.ElideRight
                                     Layout.fillWidth: true
-                                    spacing: 4
-
-                                    Text {
-                                        text: "Требуется авторизация"
-                                        font.pixelSize: 16
-                                        font.bold: true
-                                        color: window.colTextPrimary
-                                    }
-
-                                    Text {
-                                        text: "Войдите в " + window.getSourceName(window.activeSourceFilter) + " для доступа к медиатеке"
-                                        font.pixelSize: 12
-                                        color: window.colTextSecondary
-                                        wrapMode: Text.WordWrap
-                                        Layout.fillWidth: true
-                                    }
                                 }
 
-                                Rectangle {
-                                    width: 90
-                                    height: 40
-                                    radius: 20
-                                    color: window.colAccentActive
+                                Text {
+                                    text: "Чтобы открыть избранную медиатеку"
+                                    font.pixelSize: 12
+                                    color: window.colTextSecondary
+                                    elide: Text.ElideRight
+                                    Layout.fillWidth: true
+                                }
+                            }
 
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: "ВОЙТИ"
-                                        font.pixelSize: 12
-                                        font.bold: true
-                                        color: "#09090C"
-                                    }
+                            Rectangle {
+                                Layout.preferredHeight: 40
+                                Layout.preferredWidth: 82
+                                radius: 20
+                                color: window.colAccentActive
 
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        onClicked: {
-                                            if (window.activeSourceFilter === "VK") {
-                                                authDialog.open()
-                                            } else {
-                                                player.startWebViewAuth(window.activeSourceFilter)
-                                            }
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "Войти"
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                    color: window.contrastOn(window.colAccentActive)
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    anchors.margins: -4
+                                    onClicked: {
+                                        if (window.activeSourceFilter === "VK") {
+                                            authDialog.open()
+                                        } else {
+                                            player.startWebViewAuth(window.activeSourceFilter)
                                         }
                                     }
                                 }
                             }
                         }
 
-                        // --- ВАРИАНТ Б: АВТОРИЗОВАН (БОЛЬШОЙ ГЛАВНЫЙ БЛОК - 180px, РАДИУС 10) ---
+                        // Вариант Б: авторизован — компактная плитка коллекции
                         Item {
                             anchors.fill: parent
-                            anchors.margins: 18
                             visible: window.isCurrentSourceFilterAuthorized
 
-                            ColumnLayout {
-                                anchors.fill: parent
-                                spacing: 10
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 10
-
-                                    Rectangle {
-                                        height: 28
-                                        radius: 14
-                                        color: window.colAccentActiveDim
-                                        border.color: Qt.rgba(window.colAccentActive.r, window.colAccentActive.g, window.colAccentActive.b, 0.3)
-                                        Layout.preferredWidth: heroBadgeRow.implicitWidth + 20
-
-                                        RowLayout {
-                                            id: heroBadgeRow
-                                            anchors.centerIn: parent
-                                            spacing: 6
-
-                                            SourceBadge {
-                                                sourceName: window.activeSourceFilter
-                                                badgeSize: 14
-                                            }
-
-                                            Text {
-                                                text: "ИЗБРАННАЯ КОЛЛЕКЦИЯ"
-                                                font.pixelSize: 10
-                                                font.bold: true
-                                                color: window.colAccentActive
-                                            }
-                                        }
-                                    }
-
-                                    Item { Layout.fillWidth: true }
-
-                                    // Большая круглая кнопка воспроизведения
-                                    Rectangle {
-                                        width: 48
-                                        height: 48
-                                        radius: 24
-                                        color: window.colAccentActive
-                                        z: 5
-
-                                        ArgonIcon {
-                                            anchors.centerIn: parent
-                                            anchors.horizontalCenterOffset: 1.5
-                                            name: "play"
-                                            size: 20
-                                            color: "#09090C"
-                                        }
-
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            onClicked: {
-                                                player.triggerHaptic()
-                                                player.openFavoritesForSource(window.activeSourceFilter)
-                                                player.playTrackAtIndex(0)
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Text {
-                                    text: window.getSourceName(window.activeSourceFilter)
-                                    font.pixelSize: 22
-                                    font.bold: true
-                                    color: window.colTextPrimary
-                                    Layout.fillWidth: true
-                                    elide: Text.ElideRight
-                                }
-
-                                Text {
-                                    text: window.activeSourceFilter === "Offline" ? "Скачанные треки, сохраненные локально на этом устройстве" :
-                                          (window.activeSourceFilter === "All" ? "Все сохраненные аудиозаписи из всех подключенных источников" : "Медиатека и любимые сохраненные треки")
-                                    font.pixelSize: 13
-                                    color: window.colTextSecondary
-                                    Layout.fillWidth: true
-                                    wrapMode: Text.WordWrap
-                                    maximumLineCount: 2
-                                    elide: Text.ElideRight
-                                }
-
-                                Item { Layout.fillHeight: true }
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 6
-
-                                    Text {
-                                        text: "Открыть коллекцию"
-                                        font.pixelSize: 12
-                                        font.bold: true
-                                        color: window.colAccentActive
-                                    }
-
-                                    Text {
-                                        text: "→"
-                                        font.pixelSize: 14
-                                        font.bold: true
-                                        color: window.colAccentActive
-                                    }
-                                }
-                            }
-
                             MouseArea {
+                                id: favTileMa
                                 anchors.fill: parent
-                                z: 1
+                                anchors.rightMargin: 64
                                 onClicked: {
                                     player.openFavoritesForSource(window.activeSourceFilter)
                                     subScreen.previousViewMode = ""
                                     subScreen.customTracksList = []
                                     subScreen.title = window.getSourceName(window.activeSourceFilter)
-                                    subScreen.subtitle = (window.activeSourceFilter === "Offline" ? "Скачанные треки" : (window.activeSourceFilter === "All" ? "Все источники" : "Избранное " + window.getSourceName(window.activeSourceFilter)))
+                                    subScreen.subtitle = (window.activeSourceFilter === "Offline" ? "Скачанные треки" : (window.activeSourceFilter === "All" ? "Все источники" : "Избранное"))
                                     subScreen.viewMode = "tracks"
                                     subScreen.isOpen = true
+                                }
+                            }
+
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 14
+                                anchors.rightMargin: 12
+                                spacing: 12
+
+                                Rectangle {
+                                    Layout.preferredWidth: 44
+                                    Layout.preferredHeight: 44
+                                    radius: 12
+                                    color: Qt.rgba(1, 1, 1, 0.08)
+
+                                    ArgonIcon {
+                                        anchors.centerIn: parent
+                                        name: "heart-fill"
+                                        size: 18
+                                        color: window.colTextPrimary
+                                        visible: window.activeSourceFilter === "All"
+                                    }
+
+                                    SourceBadge {
+                                        anchors.centerIn: parent
+                                        sourceName: window.activeSourceFilter
+                                        badgeSize: 20
+                                        visible: window.activeSourceFilter !== "All"
+                                    }
+                                }
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+
+                                    Text {
+                                        text: window.activeSourceFilter === "Offline" ? "Скачанные треки" : "Избранное"
+                                        font.pixelSize: 15
+                                        font.weight: Font.DemiBold
+                                        color: window.colTextPrimary
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+
+                                    Text {
+                                        text: window.getSourceName(window.activeSourceFilter)
+                                        font.pixelSize: 12
+                                        color: window.colTextSecondary
+                                        elide: Text.ElideRight
+                                        Layout.fillWidth: true
+                                    }
+                                }
+
+                                Item {
+                                    Layout.preferredWidth: 48
+                                    Layout.preferredHeight: 48
+
+                                    Rectangle {
+                                        anchors.centerIn: parent
+                                        width: 38
+                                        height: 38
+                                        radius: 19
+                                        color: window.colAccentActiveHl
+                                        border.color: window.colBorderGlass
+
+                                        ArgonIcon {
+                                            anchors.centerIn: parent
+                                            anchors.horizontalCenterOffset: 1
+                                            name: "play"
+                                            size: 15
+                                            color: window.colTextPrimary
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        anchors.fill: parent
+                                        onClicked: {
+                                            player.triggerHaptic()
+                                            player.openFavoritesForSource(window.activeSourceFilter)
+                                            player.playTrackAtIndex(0)
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
 
-                    // 2. БЛОК «МОЯ ВОЛНА» (Бесконечный поток + фильтр настроения)
+                    // 2. Кинематографичная карточка «Моя волна»
                     Rectangle {
+                        id: waveHeroCard
                         Layout.fillWidth: true
-                        Layout.preferredHeight: waveCardCol.implicitHeight + 32
-                        implicitHeight: waveCardCol.implicitHeight + 32
-                        radius: 12
+                        Layout.preferredHeight: waveCardCol.implicitHeight + 36
+                        radius: 22
                         color: window.colBgSurfaceElevated
-                        border.color: (player && player.isWaveActive) ? Qt.rgba(window.colAccentActive.r, window.colAccentActive.g, window.colAccentActive.b, 0.45) : window.colBorderShell
+                        border.color: (player && player.isWaveActive) ? window.colAccentActive : window.colBorderGlass
                         border.width: 1
+                        clip: true
+
+                        // Размытая подложка текущей обложки внутри карточки волны
+                        Item {
+                            anchors.fill: parent
+                            visible: window.isAmbientGlowEnabled && waveBgImg.status === Image.Ready
+
+                            Image {
+                                id: waveBgImg
+                                anchors.fill: parent
+                                source: player ? player.currentCoverUrl : ""
+                                sourceSize: Qt.size(96, 96)
+                                fillMode: Image.PreserveAspectCrop
+                                asynchronous: true
+                                visible: false
+                            }
+
+                            MultiEffect {
+                                anchors.fill: parent
+                                anchors.margins: -24
+                                source: waveBgImg
+                                blurEnabled: true
+                                blur: 0.9
+                                blurMax: 48
+                                saturation: 0.3
+                                opacity: 0.42
+                            }
+                        }
+
+                        Rectangle {
+                            anchors.fill: parent
+                            color: Qt.rgba(window.colBgBase.r, window.colBgBase.g, window.colBgBase.b, 0.56)
+                        }
 
                         ColumnLayout {
                             id: waveCardCol
                             anchors.fill: parent
-                            anchors.margins: 16
-                            spacing: 12
+                            anchors.margins: 18
+                            spacing: 16
 
                             RowLayout {
                                 Layout.fillWidth: true
@@ -666,23 +761,26 @@ ApplicationWindow {
                                     spacing: 4
 
                                     RowLayout {
-                                        spacing: 8
+                                        spacing: 6
+
                                         Rectangle {
-                                            width: 8
-                                            height: 8
-                                            radius: 4
+                                            width: 7
+                                            height: 7
+                                            radius: 3.5
                                             color: (player && player.isWaveActive && player.isPlaying) ? window.colAccentActive : window.colTextSubdued
                                         }
+
                                         Text {
-                                            text: (player && player.isWaveActive) ? "В эфире • " + window.getSourceName(window.activeSourceFilter) : "Бесконечный поток"
+                                            text: (player && player.isWaveActive) ? ("В эфире • " + window.getSourceShortName(window.activeSourceFilter)) : "Бесконечный поток"
                                             font.pixelSize: 12
+                                            font.weight: Font.Medium
                                             color: (player && player.isWaveActive) ? window.colAccentActive : window.colTextSecondary
                                         }
                                     }
 
                                     Text {
                                         text: "Моя волна"
-                                        font.pixelSize: 22
+                                        font.pixelSize: 24
                                         font.weight: Font.DemiBold
                                         color: window.colTextPrimary
                                         Layout.fillWidth: true
@@ -691,7 +789,7 @@ ApplicationWindow {
                                     Text {
                                         text: (player && player.isWaveActive && player.currentTitle !== "" && player.currentTitle !== "Не играет")
                                               ? (player.currentArtist + " — " + player.currentTitle)
-                                              : "Персональный радиопоток с автоподгрузкой треков"
+                                              : "Персональное радио"
                                         font.pixelSize: 13
                                         color: window.colTextSecondary
                                         elide: Text.ElideRight
@@ -699,21 +797,28 @@ ApplicationWindow {
                                     }
                                 }
 
+                                // Жемчужно-белая кнопка Play/Pause
                                 Rectangle {
-                                    width: 48
-                                    height: 48
-                                    radius: 24
-                                    color: window.colAccentActive
+                                    Layout.preferredWidth: 52
+                                    Layout.preferredHeight: 52
+                                    radius: 26
+                                    color: window.colTextPrimary
+                                    scale: wavePlayMa.pressed ? 0.94 : 1.0
+
+                                    Behavior on scale {
+                                        NumberAnimation { duration: 100; easing.type: Easing.OutCubic }
+                                    }
 
                                     ArgonIcon {
                                         anchors.centerIn: parent
                                         anchors.horizontalCenterOffset: (player && player.isWaveActive && player.isPlaying) ? 0 : 1.5
                                         name: (player && player.isWaveActive && player.isPlaying) ? "pause" : "play"
                                         size: 20
-                                        color: "#09090C"
+                                        color: "#0B0C10"
                                     }
 
                                     MouseArea {
+                                        id: wavePlayMa
                                         anchors.fill: parent
                                         onClicked: {
                                             player.triggerHaptic()
@@ -723,13 +828,12 @@ ApplicationWindow {
                                 }
                             }
 
-                            // Настройка потока (4 чипа настроения)
+                            // Чипы настроения
                             Flickable {
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: 36
-                                implicitHeight: 36
+                                Layout.preferredHeight: 34
                                 contentWidth: moodChipsRow.implicitWidth
-                                contentHeight: 36
+                                contentHeight: 34
                                 boundsBehavior: Flickable.StopAtBounds
                                 flickableDirection: Flickable.HorizontalFlick
                                 clip: true
@@ -737,7 +841,7 @@ ApplicationWindow {
                                 RowLayout {
                                     id: moodChipsRow
                                     height: parent.height
-                                    spacing: 8
+                                    spacing: 6
 
                                     Repeater {
                                         model: [
@@ -750,18 +854,18 @@ ApplicationWindow {
                                         delegate: Rectangle {
                                             readonly property bool isMoodSelected: (player ? player.waveMood : "default") === modelData.id
                                             height: 32
-                                            width: moodChipText.implicitWidth + 24
-                                            radius: 8
-                                            color: isMoodSelected ? window.colAccentActiveDim : window.colBgHighlight
-                                            border.color: isMoodSelected ? window.colAccentActive : window.colBorderInner
+                                            width: moodChipText.implicitWidth + 18
+                                            radius: 16
+                                            color: isMoodSelected ? window.colTextPrimary : Qt.rgba(0.04, 0.05, 0.07, 0.56)
+                                            border.color: isMoodSelected ? window.colTextPrimary : window.colBorderGlass
 
                                             Text {
                                                 id: moodChipText
                                                 anchors.centerIn: parent
                                                 text: modelData.label
-                                                font.pixelSize: 12
-                                                font.weight: isMoodSelected ? Font.Medium : Font.Normal
-                                                color: isMoodSelected ? window.colAccentActive : window.colTextSecondary
+                                                font.pixelSize: 11
+                                                font.weight: isMoodSelected ? Font.DemiBold : Font.Medium
+                                                color: isMoodSelected ? "#0B0C10" : window.colTextPrimary
                                             }
 
                                             MouseArea {
@@ -780,9 +884,10 @@ ApplicationWindow {
                         }
                     }
 
-                    // 3. СЕКЦИЯ ПОДБОРОК И МИКСОВ
+                    // 3. Подборки и миксы
                     RowLayout {
                         Layout.fillWidth: true
+                        Layout.topMargin: 2
                         visible: player && player.recommendedMixes && player.recommendedMixes.length > 0
 
                         Text {
@@ -794,17 +899,19 @@ ApplicationWindow {
                         }
 
                         Item {
-                            width: mixesAllText.implicitWidth + 8
-                            height: 48
+                            Layout.preferredWidth: mixesAllText.implicitWidth + 16
+                            Layout.preferredHeight: 48
+
                             Text {
                                 id: mixesAllText
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "Все →"
+                                text: "Все"
                                 font.pixelSize: 13
                                 font.weight: Font.Medium
-                                color: window.colAccentActive
+                                color: window.colTextSecondary
                             }
+
                             MouseArea {
                                 anchors.fill: parent
                                 onClicked: {
@@ -820,35 +927,32 @@ ApplicationWindow {
                         }
                     }
 
-                    // Карусель подборок и миксов
                     Flickable {
                         Layout.fillWidth: true
-                        Layout.preferredHeight: 164
-                        implicitHeight: 164
+                        Layout.preferredHeight: 180
                         visible: player && player.recommendedMixes && player.recommendedMixes.length > 0
-                        contentWidth: albumsRow.implicitWidth + 8
-                        contentHeight: 164
+                        contentWidth: albumsRow.implicitWidth + 4
+                        contentHeight: 180
                         boundsBehavior: Flickable.StopAtBounds
                         flickableDirection: Flickable.HorizontalFlick
                         clip: true
 
                         Row {
                             id: albumsRow
-                            y: 0
                             spacing: 12
 
                             Repeater {
                                 model: player ? player.recommendedMixes : []
 
                                 delegate: ColumnLayout {
-                                    width: 124
-                                    spacing: 4
+                                    width: 132
+                                    spacing: 5
 
                                     Rectangle {
-                                        width: 124
-                                        height: 112
-                                        radius: 12
-                                        color: modelData.color || "#181B24"
+                                        width: 132
+                                        height: 132
+                                        radius: 14
+                                        color: modelData.color || window.colBgSurfaceElevated
                                         border.color: window.colBorderShell
                                         clip: true
 
@@ -856,7 +960,7 @@ ApplicationWindow {
                                             id: mixCoverImg
                                             anchors.fill: parent
                                             source: modelData.coverUrl || ""
-                                            sourceSize: Qt.size(240, 240)
+                                            sourceSize: Qt.size(264, 264)
                                             fillMode: Image.PreserveAspectCrop
                                             asynchronous: true
                                             visible: source !== "" && status === Image.Ready
@@ -865,17 +969,27 @@ ApplicationWindow {
                                         ArgonIcon {
                                             anchors.centerIn: parent
                                             name: modelData.isWave ? "radar" : "disc"
-                                            size: 36
-                                            color: modelData.isWave ? window.colAccentActive : "#3A3A48"
+                                            size: 38
+                                            color: modelData.isWave ? window.colAccentActive : "#3E4350"
                                             visible: !mixCoverImg.visible
                                         }
 
-                                        SourceBadge {
+                                        Rectangle {
                                             anchors.bottom: parent.bottom
-                                            anchors.right: parent.right
-                                            anchors.margins: 6
-                                            sourceName: modelData.source || "VK"
-                                            badgeSize: 13
+                                            anchors.left: parent.left
+                                            anchors.margins: 7
+                                            width: 22
+                                            height: 22
+                                            radius: 7
+                                            color: Qt.rgba(0.04, 0.05, 0.07, 0.78)
+                                            border.color: window.colBorderShell
+                                            border.width: 1
+
+                                            SourceBadge {
+                                                anchors.centerIn: parent
+                                                sourceName: modelData.source || "VK"
+                                                badgeSize: 13
+                                            }
                                         }
 
                                         MouseArea {
@@ -918,10 +1032,10 @@ ApplicationWindow {
                         }
                     }
 
-                    // 4. СЕКЦИЯ ПЕРСОНАЛЬНЫХ РЕКОМЕНДАЦИЙ
+                    // 4. Рекомендации (первичный рендер ограничен 10 элементами)
                     RowLayout {
                         Layout.fillWidth: true
-                        Layout.topMargin: 4
+                        Layout.topMargin: 2
                         spacing: 8
 
                         Text {
@@ -933,10 +1047,10 @@ ApplicationWindow {
                         }
 
                         Rectangle {
-                            width: recRefreshRow.implicitWidth + 20
-                            height: 32
-                            radius: 8
-                            color: recRefreshMa.pressed ? window.colBgHighlight : window.colBgSurfaceElevated
+                            Layout.preferredWidth: recRefreshRow.implicitWidth + 24
+                            Layout.preferredHeight: 34
+                            radius: 17
+                            color: recRefreshMa.pressed ? Qt.rgba(1, 1, 1, 0.12) : window.colBgSurfaceElevated
                             border.color: window.colBorderShell
 
                             RowLayout {
@@ -953,6 +1067,7 @@ ApplicationWindow {
                                 Text {
                                     text: (player && player.isLoadingRecommendations) ? "Загрузка" : "Обновить"
                                     font.pixelSize: 12
+                                    font.weight: Font.Medium
                                     color: window.colTextSecondary
                                 }
                             }
@@ -960,21 +1075,22 @@ ApplicationWindow {
                             MouseArea {
                                 id: recRefreshMa
                                 anchors.fill: parent
-                                anchors.topMargin: -8
-                                anchors.bottomMargin: -8
+                                anchors.topMargin: -7
+                                anchors.bottomMargin: -7
                                 onClicked: {
                                     player.triggerHaptic()
+                                    window.showAllHomeRecommendations = false
                                     player.refreshHomeRecommendations(window.activeSourceFilter)
                                 }
                             }
                         }
                     }
 
-                    // Состояние загрузки / пустого списка рекомендаций
+                    // Заглушка загрузки / пустого списка
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 88
-                        radius: 12
+                        height: 84
+                        radius: 16
                         color: window.colBgSurfaceElevated
                         border.color: window.colBorderShell
                         visible: !player || !player.recommendedTracks || player.recommendedTracks.length === 0
@@ -992,7 +1108,7 @@ ApplicationWindow {
 
                             Text {
                                 text: (player && player.isLoadingRecommendations)
-                                      ? "Подбираем треки из " + window.getSourceName(window.activeSourceFilter)
+                                      ? "Подбираем треки..."
                                       : "Нажмите «Обновить» для загрузки рекомендаций"
                                 font.pixelSize: 13
                                 color: window.colTextSecondary
@@ -1000,14 +1116,19 @@ ApplicationWindow {
                         }
                     }
 
-                    // Список рекомендованных треков
+                    // Список рекомендаций (сначала 10, далее по кнопке «Показать все»)
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 4
+                        spacing: 0
                         visible: player && player.recommendedTracks && player.recommendedTracks.length > 0
 
+                        readonly property int totalCount: (player && player.recommendedTracks) ? player.recommendedTracks.length : 0
+                        readonly property var visibleList: window.showAllHomeRecommendations
+                                                           ? ((player && player.recommendedTracks) ? player.recommendedTracks : [])
+                                                           : ((player && player.recommendedTracks) ? player.recommendedTracks.slice(0, 10) : [])
+
                         Repeater {
-                            model: player ? player.recommendedTracks : []
+                            model: parent.visibleList
 
                             delegate: TrackDelegate {
                                 Layout.fillWidth: true
@@ -1030,12 +1151,40 @@ ApplicationWindow {
                                 }
                             }
                         }
+
+                        // Кнопка раскрытия остальных рекомендаций
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.topMargin: 10
+                            Layout.preferredHeight: 48
+                            radius: 14
+                            visible: parent.totalCount > 10 && !window.showAllHomeRecommendations
+                            color: showAllRecMa.pressed ? Qt.rgba(1, 1, 1, 0.12) : window.colBgSurfaceElevated
+                            border.color: window.colBorderShell
+
+                            Text {
+                                anchors.centerIn: parent
+                                text: "Показать все (" + parent.parent.totalCount + ")"
+                                font.pixelSize: 13
+                                font.weight: Font.Medium
+                                color: window.colTextPrimary
+                            }
+
+                            MouseArea {
+                                id: showAllRecMa
+                                anchors.fill: parent
+                                onClicked: {
+                                    player.triggerHaptic()
+                                    window.showAllHomeRecommendations = true
+                                }
+                            }
+                        }
                     }
                 }
             }
 
             // =================================================================
-            // ВКЛАДКА 1: ПОИСК (Search)
+            // ВКЛАДКА 1: ПОИСК
             // =================================================================
             ColumnLayout {
                 id: searchTabContainer
@@ -1048,20 +1197,21 @@ ApplicationWindow {
                 // Поле ввода поиска
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 44
-                    radius: 10
+                    Layout.preferredHeight: 48
+                    radius: 14
                     color: window.colBgSurfaceElevated
-                    border.color: searchTextInput.activeFocus ? window.colAccentActive : window.colBorderShell
+                    border.color: searchTextInput.activeFocus ? window.colBorderGlass : window.colBorderShell
+                    border.width: 1
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 12
-                        anchors.rightMargin: 10
-                        spacing: 8
+                        anchors.leftMargin: 14
+                        anchors.rightMargin: 4
+                        spacing: 10
 
                         ArgonIcon {
                             name: "search"
-                            size: 16
+                            size: 17
                             color: window.colTextSubdued
                         }
 
@@ -1081,7 +1231,7 @@ ApplicationWindow {
                             Text {
                                 anchors.left: parent.left
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: "Треки, артисты, альбомы..."
+                                text: "Треки, артисты, альбомы"
                                 font.pixelSize: 14
                                 color: window.colTextSubdued
                                 visible: !searchTextInput.text && !searchTextInput.inputMethodComposing
@@ -1101,62 +1251,14 @@ ApplicationWindow {
                             Timer {
                                 id: searchDebounce
                                 interval: 450
-                                onTriggered: {
-                                    player.search(searchTextInput.text.trim())
-                                }
+                                onTriggered: player.search(searchTextInput.text.trim())
                             }
                         }
 
-                        Rectangle {
-                            width: 24
-                            height: 24
-                            radius: 12
-                            color: "transparent"
+                        Item {
+                            Layout.preferredWidth: 48
+                            Layout.preferredHeight: 48
                             visible: searchTextInput.text !== ""
-
-                            ArgonIcon {
-                                anchors.centerIn: parent
-                                name: "close"
-                                size: 12
-                                color: window.colTextSecondary
-                            }
-
-                            MouseArea {
-                                anchors.centerIn: parent
-                                width: 48
-                                height: 48
-                                onClicked: searchTextInput.text = ""
-                            }
-                        }
-                    }
-                }
-
-                // --- СОСТОЯНИЕ 1: ИСТОРИЯ ПОИСКА ("Недавнее", когда поле поиска пустое) ---
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    visible: searchTextInput.text.trim() === ""
-                    spacing: 12
-
-                    // Заголовок "Недавнее" с кнопкой очистки всей истории (крестик) справа
-                    RowLayout {
-                        Layout.fillWidth: true
-
-                        Text {
-                            text: "Недавнее"
-                            font.pixelSize: 16
-                            font.bold: true
-                            color: window.colTextPrimary
-                            Layout.fillWidth: true
-                        }
-
-                        // Крестик для очистки всей истории
-                        Rectangle {
-                            width: 32
-                            height: 32
-                            radius: 16
-                            color: "transparent"
-                            visible: player && player.searchHistory && player.searchHistory.length > 0
 
                             ArgonIcon {
                                 anchors.centerIn: parent
@@ -1167,32 +1269,69 @@ ApplicationWindow {
 
                             MouseArea {
                                 anchors.fill: parent
+                                onClicked: searchTextInput.text = ""
+                            }
+                        }
+                    }
+                }
+
+                // Состояние 1: История поиска
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    visible: searchTextInput.text.trim() === ""
+                    spacing: 8
+
+                    RowLayout {
+                        Layout.fillWidth: true
+
+                        Text {
+                            text: "Недавнее"
+                            font.pixelSize: 16
+                            font.weight: Font.DemiBold
+                            color: window.colTextPrimary
+                            Layout.fillWidth: true
+                        }
+
+                        Item {
+                            Layout.preferredWidth: 48
+                            Layout.preferredHeight: 48
+                            visible: player && player.searchHistory && player.searchHistory.length > 0
+
+                            ArgonIcon {
+                                anchors.centerIn: parent
+                                name: "trash"
+                                size: 16
+                                color: window.colTextSubdued
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
                                 onClicked: player.clearSearchHistory()
                             }
                         }
                     }
 
-                    // Список недавних запросов
                     ListView {
                         id: searchHistoryList
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         clip: true
-                        spacing: 2
+                        spacing: 0
                         boundsBehavior: Flickable.StopAtBounds
                         visible: player && player.searchHistory && player.searchHistory.length > 0
                         model: player ? player.searchHistory : []
 
                         delegate: Rectangle {
                             width: searchHistoryList.width
-                            height: 44
-                            radius: 8
-                            color: histItemMouse.pressed ? window.colBgHighlight : "transparent"
+                            height: 48
+                            radius: 10
+                            color: histItemMouse.pressed ? Qt.rgba(1, 1, 1, 0.05) : "transparent"
 
                             RowLayout {
                                 anchors.fill: parent
-                                anchors.leftMargin: 4
-                                anchors.rightMargin: 4
+                                anchors.leftMargin: 6
+                                anchors.rightMargin: 0
                                 spacing: 12
 
                                 ArgonIcon {
@@ -1209,17 +1348,14 @@ ApplicationWindow {
                                     elide: Text.ElideRight
                                 }
 
-                                // Крестик для удаления конкретного запроса из истории
-                                Rectangle {
-                                    width: 32
-                                    height: 32
-                                    radius: 16
-                                    color: "transparent"
+                                Item {
+                                    Layout.preferredWidth: 48
+                                    Layout.preferredHeight: 48
 
                                     ArgonIcon {
                                         anchors.centerIn: parent
                                         name: "close"
-                                        size: 12
+                                        size: 13
                                         color: window.colTextSubdued
                                     }
 
@@ -1236,86 +1372,98 @@ ApplicationWindow {
                                 anchors.top: parent.top
                                 anchors.bottom: parent.bottom
                                 anchors.right: parent.right
-                                anchors.rightMargin: 36
+                                anchors.rightMargin: 48
                                 onClicked: {
                                     searchTextInput.text = modelData
                                     player.search(modelData)
                                 }
                             }
+
+                            Rectangle {
+                                anchors.bottom: parent.bottom
+                                anchors.left: parent.left
+                                anchors.leftMargin: 32
+                                anchors.right: parent.right
+                                height: 1
+                                color: window.colBorderInner
+                            }
+                        }
+
+                        footer: Item {
+                            width: searchHistoryList.width
+                            height: window.bottomOverlayClearance
                         }
                     }
 
-                    // Заглушка, когда история поиска пуста
                     ColumnLayout {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         visible: !player || !player.searchHistory || player.searchHistory.length === 0
-                        spacing: 12
+                        spacing: 10
 
                         Item { Layout.fillHeight: true }
 
                         ArgonIcon {
                             Layout.alignment: Qt.AlignHCenter
                             name: "search"
-                            size: 44
+                            size: 42
                             color: window.colTextSubdued
-                            opacity: 0.35
+                            opacity: 0.4
                         }
 
                         Text {
                             Layout.alignment: Qt.AlignHCenter
                             text: "История поиска пуста"
                             font.pixelSize: 15
-                            font.bold: true
+                            font.weight: Font.Medium
                             color: window.colTextSecondary
                         }
 
                         Text {
                             Layout.alignment: Qt.AlignHCenter
-                            text: "Введите запрос для поиска треков, альбомов или артистов"
+                            text: "Введите название трека, артиста или альбома"
                             font.pixelSize: 12
                             color: window.colTextSubdued
                         }
 
                         Item { Layout.fillHeight: true }
+                        Item { height: window.bottomOverlayClearance }
                     }
                 }
 
-                // --- СОСТОЯНИЕ 2: РЕЗУЛЬТАТЫ ПОИСКА (когда введен поисковый запрос) ---
+                // Состояние 2: Результаты поиска
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     visible: searchTextInput.text.trim() !== ""
                     spacing: 8
 
-                    // Заголовок результатов поиска
                     RowLayout {
                         Layout.fillWidth: true
 
                         Text {
-                            text: "Результаты для: " + searchTextInput.text
-                            font.pixelSize: 14
-                            font.bold: true
+                            text: searchTextInput.text
+                            font.pixelSize: 13
+                            font.weight: Font.Medium
                             color: window.colTextSecondary
                             Layout.fillWidth: true
                             elide: Text.ElideRight
                         }
 
                         Text {
-                            text: "Сервис: " + player.searchSource
-                            font.pixelSize: 11
-                            color: window.colAccentGreen
+                            text: window.getSourceShortName(player.searchSource)
+                            font.pixelSize: 12
+                            color: window.colAccentActive
                         }
                     }
 
-                    // Список результатов
                     ListView {
                         id: searchListView
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         model: trackModel
                         clip: true
-                        spacing: 2
+                        spacing: 0
                         boundsBehavior: Flickable.StopAtBounds
 
                         onContentYChanged: {
@@ -1335,15 +1483,10 @@ ApplicationWindow {
                         delegate: TrackDelegate {
                             width: searchListView.width
 
-                            onTrackClicked: {
-                                player.playTrackAtIndex(model.index)
-                            }
+                            onTrackClicked: player.playTrackAtIndex(model.index)
                             onLikeClicked: {
-                                if (model.isLibrary) {
-                                    player.removeTrackFromFavorites(model.index)
-                                } else {
-                                    player.addTrackToFavorites(model.index)
-                                }
+                                if (model.isLibrary) player.removeTrackFromFavorites(model.index)
+                                else player.addTrackToFavorites(model.index)
                             }
                             onMoreClicked: {
                                 trackActionSheet.trackIndex = model.index
@@ -1358,11 +1501,14 @@ ApplicationWindow {
 
                         footer: Item {
                             width: searchListView.width
-                            height: (player && player.isLoadingMore) ? 54 : 10
-                            visible: player ? player.isLoadingMore : false
+                            height: window.bottomOverlayClearance + ((player && player.isLoadingMore) ? 48 : 0)
+
                             BusyIndicator {
-                                anchors.centerIn: parent
-                                running: player ? player.isLoadingMore : false
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                anchors.top: parent.top
+                                anchors.topMargin: 10
+                                visible: player ? player.isLoadingMore : false
+                                running: visible
                                 width: 28
                                 height: 28
                             }
@@ -1372,41 +1518,41 @@ ApplicationWindow {
             }
 
             // =================================================================
-            // ВКЛАДКА 2: РАСПОЗНАВАНИЕ (Shazam / Radar)
+            // ВКЛАДКА 2: РАСПОЗНАВАНИЕ (Shazam)
             // =================================================================
             ColumnLayout {
                 id: shazamTabContainer
                 visible: window.currentTab === 2
                 anchors.fill: parent
-                anchors.margins: 20
+                anchors.leftMargin: 20
+                anchors.rightMargin: 20
+                anchors.bottomMargin: window.bottomOverlayClearance
                 spacing: 24
 
                 Item { Layout.fillHeight: true }
 
-                // Анимированный радар с пульсирующими кольцами
                 Item {
                     Layout.alignment: Qt.AlignHCenter
                     width: 220
                     height: 220
 
-                    // Пульсирующие внешние кольца при распознавании
                     Rectangle {
                         id: pulseRing1
                         anchors.centerIn: parent
-                        width: 180
-                        height: 180
-                        radius: 90
+                        width: 176
+                        height: 176
+                        radius: 88
                         color: "transparent"
-                        border.color: window.colAccentGreen
+                        border.color: player.isShazamRecognizing ? window.colAccentActive : window.colBorderGlass
                         border.width: 1.5
-                        opacity: player.isShazamRecognizing ? 0.6 : 0.15
-                        scale: player.isShazamRecognizing ? 1.18 : 0.92
+                        opacity: player.isShazamRecognizing ? 0.65 : 0.25
+                        scale: player.isShazamRecognizing ? 1.18 : 0.94
 
                         Behavior on scale {
-                            NumberAnimation { duration: 280; easing.type: Easing.OutCubic }
+                            NumberAnimation { duration: 360; easing.type: Easing.OutCubic }
                         }
                         Behavior on opacity {
-                            NumberAnimation { duration: 240; easing.type: Easing.OutCubic }
+                            NumberAnimation { duration: 280; easing.type: Easing.OutCubic }
                         }
                     }
 
@@ -1417,99 +1563,103 @@ ApplicationWindow {
                         height: 220
                         radius: 110
                         color: "transparent"
-                        border.color: window.colAccentGreen
+                        border.color: player.isShazamRecognizing ? window.colAccentActive : window.colBorderShell
                         border.width: 1
-                        opacity: player.isShazamRecognizing ? 0.3 : 0.08
-                        scale: player.isShazamRecognizing ? 1.28 : 0.96
+                        opacity: player.isShazamRecognizing ? 0.35 : 0.16
+                        scale: player.isShazamRecognizing ? 1.24 : 0.96
 
                         Behavior on scale {
-                            NumberAnimation { duration: 320; easing.type: Easing.OutCubic }
+                            NumberAnimation { duration: 400; easing.type: Easing.OutCubic }
                         }
                         Behavior on opacity {
-                            NumberAnimation { duration: 260; easing.type: Easing.OutCubic }
+                            NumberAnimation { duration: 320; easing.type: Easing.OutCubic }
                         }
                     }
 
-                    // Центральная кнопка радара
                     Rectangle {
                         id: radarCenterBtn
                         anchors.centerIn: parent
-                        width: 100
-                        height: 100
-                        radius: 50
-                        color: player.isShazamRecognizing ? window.colAccentActive : window.colBgSurfaceElevated
-                        border.color: window.colAccentActive
-                        border.width: 2
+                        width: 104
+                        height: 104
+                        radius: 52
+                        color: player.isShazamRecognizing ? window.colAccentActive : window.colGlass
+                        border.color: player.isShazamRecognizing ? window.colAccentActive : window.colBorderGlass
+                        border.width: 1.5
+                        scale: radarBtnMa.pressed ? 0.94 : 1.0
+
+                        Behavior on scale {
+                            NumberAnimation { duration: 100; easing.type: Easing.OutCubic }
+                        }
 
                         ArgonIcon {
                             anchors.centerIn: parent
                             name: "radar"
-                            size: 44
-                            color: player.isShazamRecognizing ? "#09090C" : window.colAccentActive
+                            size: 40
+                            color: player.isShazamRecognizing ? window.contrastOn(window.colAccentActive) : window.colTextPrimary
                         }
 
                         MouseArea {
+                            id: radarBtnMa
                             anchors.fill: parent
                             onClicked: {
-                                if (player.isShazamRecognizing) {
-                                    player.resetShazam()
-                                } else {
-                                    player.startShazamRecognition()
-                                }
+                                player.triggerHaptic()
+                                if (player.isShazamRecognizing) player.resetShazam()
+                                else player.startShazamRecognition()
                             }
                         }
                     }
                 }
 
-                // Статус распознавания
                 ColumnLayout {
                     Layout.alignment: Qt.AlignHCenter
                     spacing: 6
 
                     Text {
-                        text: player.isShazamRecognizing ? "Слушаю аудиопоток..." : (player.shazamResultTitle !== "" ? "Трек распознан!" : "Нажми для поиска трека")
-                        font.pixelSize: 18
-                        font.bold: true
+                        text: player.isShazamRecognizing
+                              ? "Слушаю..."
+                              : (player.shazamResultTitle !== "" ? "Трек найден" : "Распознавание музыки")
+                        font.pixelSize: 20
+                        font.weight: Font.DemiBold
                         color: window.colTextPrimary
                         Layout.alignment: Qt.AlignHCenter
                     }
 
                     Text {
-                        text: player.shazamStatus !== "" ? player.shazamStatus : "Захват системного аудио или микрофона"
-                        font.pixelSize: 12
+                        text: player.shazamStatus !== "" ? player.shazamStatus : "Нажмите на кнопку для поиска трека"
+                        font.pixelSize: 13
                         color: window.colTextSecondary
                         Layout.alignment: Qt.AlignHCenter
-                        Layout.maximumWidth: 260
+                        Layout.maximumWidth: 280
                         wrapMode: Text.WordWrap
                         horizontalAlignment: Text.AlignHCenter
                     }
                 }
 
-                // Карточка результата распознавания
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 80
-                    radius: 12
+                    Layout.preferredHeight: 82
+                    radius: 18
                     color: window.colBgSurfaceElevated
-                    border.color: window.colAccentGreen
+                    border.color: window.colAccentActive
+                    border.width: 1
                     visible: player.shazamResultTitle !== ""
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.margins: 12
+                        anchors.margins: 14
                         spacing: 12
 
                         Rectangle {
-                            width: 54
-                            height: 54
-                            radius: 8
+                            Layout.preferredWidth: 52
+                            Layout.preferredHeight: 52
+                            radius: 12
                             color: window.colBgHighlight
 
                             ArgonIcon {
                                 anchors.centerIn: parent
                                 name: "disc"
-                                size: 28
-                                color: window.colAccentGreen
+                                size: 24
+                                color: window.colAccentActive
                             }
                         }
 
@@ -1519,8 +1669,8 @@ ApplicationWindow {
 
                             Text {
                                 text: player.shazamResultTitle
-                                font.pixelSize: 14
-                                font.bold: true
+                                font.pixelSize: 15
+                                font.weight: Font.DemiBold
                                 color: window.colTextPrimary
                                 elide: Text.ElideRight
                                 Layout.fillWidth: true
@@ -1536,10 +1686,10 @@ ApplicationWindow {
                         }
 
                         Rectangle {
-                            height: 38
+                            Layout.preferredHeight: 42
                             Layout.preferredWidth: btnShazamSearchRow.implicitWidth + 24
-                            radius: 19
-                            color: window.colAccentGreen
+                            radius: 21
+                            color: window.colAccentActive
 
                             RowLayout {
                                 id: btnShazamSearchRow
@@ -1549,19 +1699,20 @@ ApplicationWindow {
                                 ArgonIcon {
                                     name: "search"
                                     size: 14
-                                    color: "#09090C"
+                                    color: window.contrastOn(window.colAccentActive)
                                 }
 
                                 Text {
-                                    text: "Найти трек"
-                                    font.pixelSize: 12
-                                    font.bold: true
-                                    color: "#09090C"
+                                    text: "Найти"
+                                    font.pixelSize: 13
+                                    font.weight: Font.DemiBold
+                                    color: window.contrastOn(window.colAccentActive)
                                 }
                             }
 
                             MouseArea {
                                 anchors.fill: parent
+                                anchors.margins: -3
                                 onClicked: {
                                     player.searchSource = "All"
                                     window.activateSearchTab(player.shazamResultTitle + " " + player.shazamResultArtist)
@@ -1575,7 +1726,7 @@ ApplicationWindow {
             }
 
             // =================================================================
-            // ВКЛАДКА 3: МЕДИАТЕКА (Library - Пользовательские и Сохраненные)
+            // ВКЛАДКА 3: МЕДИАТЕКА
             // =================================================================
             ColumnLayout {
                 id: libraryTabContainer
@@ -1583,46 +1734,45 @@ ApplicationWindow {
                 anchors.fill: parent
                 anchors.leftMargin: 16
                 anchors.rightMargin: 16
-                spacing: 14
+                spacing: 12
 
-                // Фильтр чипов: Все плейлисты, Пользовательские, Сохраненные
-                // (Раздел «Скачанные» убран в Избранное на Главной)
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 8
 
                     Repeater {
                         model: [
-                            { id: "all", name: "Все плейлисты" },
-                            { id: "custom", name: "Пользовательские" },
-                            { id: "saved", name: "Сохраненные" }
+                            { id: "all", name: "Все" },
+                            { id: "custom", name: "Свои" },
+                            { id: "saved", name: "Сохранённые" }
                         ]
 
                         delegate: Rectangle {
-                            height: 30
-                            width: chipText.implicitWidth + 24
-                            radius: 15
-                            color: window.libraryFilter === modelData.id ? window.colAccentActive : window.colBgSurfaceElevated
-                            border.color: window.libraryFilter === modelData.id ? window.colAccentActive : window.colBorderShell
+                            height: 34
+                            width: chipText.implicitWidth + 28
+                            radius: 17
+                            color: window.libraryFilter === modelData.id ? window.colTextPrimary : window.colBgSurfaceElevated
+                            border.color: window.libraryFilter === modelData.id ? window.colTextPrimary : window.colBorderShell
 
                             Text {
                                 id: chipText
                                 anchors.centerIn: parent
                                 text: modelData.name
-                                font.pixelSize: 12
-                                font.bold: window.libraryFilter === modelData.id
-                                color: window.libraryFilter === modelData.id ? "#09090C" : window.colTextSecondary
+                                font.pixelSize: 13
+                                font.weight: window.libraryFilter === modelData.id ? Font.DemiBold : Font.Medium
+                                color: window.libraryFilter === modelData.id ? "#0B0C10" : window.colTextSecondary
                             }
 
                             MouseArea {
                                 anchors.fill: parent
+                                anchors.topMargin: -7
+                                anchors.bottomMargin: -7
                                 onClicked: window.libraryFilter = modelData.id
                             }
                         }
                     }
                 }
 
-                // Список плейлистов
                 ListView {
                     id: playlistListView
                     Layout.fillWidth: true
@@ -1630,32 +1780,34 @@ ApplicationWindow {
                     clip: true
                     spacing: 8
                     boundsBehavior: Flickable.StopAtBounds
+                    visible: playlistListView.count > 0
 
                     model: window.libraryFilter === "saved" ? [] : player.customPlaylists
 
                     delegate: Rectangle {
                         width: playlistListView.width
-                        height: 64
-                        radius: 12
-                        color: window.colBgSurfaceElevated
+                        height: 68
+                        radius: 16
+                        color: plRowMa.pressed ? Qt.rgba(1, 1, 1, 0.08) : window.colBgSurfaceElevated
                         border.color: window.colBorderShell
 
                         RowLayout {
                             anchors.fill: parent
-                            anchors.margins: 12
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 4
                             spacing: 12
 
                             Rectangle {
-                                width: 40
-                                height: 40
-                                radius: 8
+                                Layout.preferredWidth: 44
+                                Layout.preferredHeight: 44
+                                radius: 10
                                 color: window.colBgHighlight
 
                                 ArgonIcon {
                                     anchors.centerIn: parent
                                     name: "queue"
                                     size: 18
-                                    color: window.colAccentGreen
+                                    color: window.colAccentActive
                                 }
                             }
 
@@ -1665,31 +1817,28 @@ ApplicationWindow {
 
                                 Text {
                                     text: modelData
-                                    font.pixelSize: 14
-                                    font.bold: true
+                                    font.pixelSize: 15
+                                    font.weight: Font.Medium
                                     color: window.colTextPrimary
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
                                 }
 
                                 Text {
-                                    text: "Пользовательский плейлист"
-                                    font.pixelSize: 11
+                                    text: "Плейлист"
+                                    font.pixelSize: 12
                                     color: window.colTextSecondary
                                 }
                             }
 
-                            // Кнопка удаления
-                            Rectangle {
-                                width: 32
-                                height: 32
-                                radius: 16
-                                color: "transparent"
+                            Item {
+                                Layout.preferredWidth: 48
+                                Layout.preferredHeight: 48
 
                                 ArgonIcon {
                                     anchors.centerIn: parent
                                     name: "trash"
-                                    size: 14
+                                    size: 16
                                     color: window.colTextSubdued
                                 }
 
@@ -1701,340 +1850,188 @@ ApplicationWindow {
                         }
 
                         MouseArea {
+                            id: plRowMa
                             anchors.fill: parent
-                            anchors.rightMargin: 48
+                            anchors.rightMargin: 52
                             onClicked: {
                                 player.playCustomPlaylist(modelData)
                                 subScreen.previousViewMode = ""
                                 subScreen.customTracksList = []
                                 subScreen.title = modelData
-                                subScreen.subtitle = "Пользовательский плейлист"
+                                subScreen.subtitle = "Плейлист"
                                 subScreen.viewMode = "tracks"
                                 subScreen.isOpen = true
                             }
                         }
                     }
+
+                    footer: Item {
+                        width: playlistListView.width
+                        height: window.bottomOverlayClearance
+                    }
                 }
 
-                // Если плейлистов нет
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 120
-                    radius: 12
+                    Layout.preferredHeight: 136
+                    radius: 18
                     color: window.colBgSurfaceElevated
                     border.color: window.colBorderShell
                     visible: playlistListView.count === 0
 
                     ColumnLayout {
                         anchors.centerIn: parent
-                        spacing: 8
+                        spacing: 12
 
                         Text {
-                            text: window.libraryFilter === "saved" ? "Нет сохраненных плейлистов" : "Нет созданных плейлистов"
-                            font.pixelSize: 13
+                            text: window.libraryFilter === "saved" ? "Нет сохранённых плейлистов" : "Нет созданных плейлистов"
+                            font.pixelSize: 14
                             color: window.colTextSecondary
                             Layout.alignment: Qt.AlignHCenter
                         }
 
                         Rectangle {
                             Layout.alignment: Qt.AlignHCenter
-                            width: 140
-                            height: 32
-                            radius: 8
-                            color: window.colAccentGreen
+                            Layout.preferredWidth: 168
+                            Layout.preferredHeight: 44
+                            radius: 22
+                            color: window.colAccentActive
 
                             Text {
                                 anchors.centerIn: parent
                                 text: "Создать плейлист"
-                                font.pixelSize: 12
-                                font.bold: true
-                                color: "#09090C"
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                color: window.contrastOn(window.colAccentActive)
                             }
 
                             MouseArea {
                                 anchors.fill: parent
+                                anchors.margins: -2
                                 onClicked: createPlaylistDialog.open()
                             }
                         }
                     }
                 }
+
+                Item { Layout.fillHeight: true; visible: playlistListView.count === 0 }
             }
 
             // =================================================================
-            // ВКЛАДКА 4: НАСТРОЙКИ (Settings)
+            // ВКЛАДКА 4: НАСТРОЙКИ (без эквалайзера, с описанием ролей цветов)
             // =================================================================
             Flickable {
                 id: settingsFlickable
                 visible: window.currentTab === 4
                 anchors.fill: parent
                 contentWidth: width
-                contentHeight: settingsCol.implicitHeight + 40
+                contentHeight: settingsCol.implicitHeight + window.bottomOverlayClearance + 24
                 boundsBehavior: Flickable.StopAtBounds
                 clip: true
 
                 onVisibleChanged: {
-                    if (visible && player) {
-                        player.refreshStorageInfo()
-                    }
+                    if (visible && player) player.refreshStorageInfo()
                 }
 
                 ColumnLayout {
                     id: settingsCol
                     width: parent.width - 32
                     anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: 16
+                    spacing: 14
 
-                    Item { height: 2 }
-
-                    // Секция 1: Подключенные сервисы
+                    // Секция: Аккаунты
                     Text {
-                        text: "Подключенные сервисы"
-                        font.pixelSize: 14
-                        font.bold: true
+                        text: "Аккаунты"
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
                         color: window.colTextSecondary
+                        Layout.leftMargin: 4
+                        Layout.topMargin: 4
                     }
 
                     Rectangle {
                         Layout.fillWidth: true
-                        implicitHeight: servicesListCol.implicitHeight + 16
-                        radius: 12
+                        implicitHeight: servicesListCol.implicitHeight + 8
+                        radius: 18
                         color: window.colBgSurfaceElevated
                         border.color: window.colBorderShell
 
                         ColumnLayout {
                             id: servicesListCol
                             anchors.fill: parent
-                            anchors.margins: 12
+                            anchors.margins: 14
                             spacing: 12
 
-                            // 1. VKontakte
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 8
+                            Repeater {
+                                model: [
+                                    { id: "VK", name: "VKontakte", authed: player ? player.isVkAuthorized : false },
+                                    { id: "SoundCloud", name: "SoundCloud", authed: player ? player.isSoundCloudAuthorized : false },
+                                    { id: "Yandex", name: "Яндекс Музыка", authed: player ? player.isYandexAuthorized : false },
+                                    { id: "YouTube", name: "YouTube Music", authed: player ? player.isYouTubeAuthorized : false }
+                                ]
 
-                                RowLayout {
+                                delegate: ColumnLayout {
                                     Layout.fillWidth: true
-                                    spacing: 8
+                                    spacing: 10
 
-                                    SourceBadge { sourceName: "VK"; badgeSize: 14 }
-
-                                    Text {
-                                        text: "VKontakte"
-                                        font.pixelSize: 14
-                                        font.bold: true
-                                        color: window.colTextPrimary
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        height: 1
+                                        color: window.colBorderInner
+                                        visible: index > 0
                                     }
 
-                                    Item { Layout.fillWidth: true }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 10
 
-                                    Text {
-                                        text: player.isVkAuthorized ? "Авторизован • Синхронизировано" : "Не авторизован"
-                                        font.pixelSize: 11
-                                        font.bold: true
-                                        color: player.isVkAuthorized ? window.colAccentGreen : window.colTextSecondary
-                                    }
-                                }
+                                        SourceBadge { sourceName: modelData.id; badgeSize: 18 }
 
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    height: 38
-                                    radius: 8
-                                    color: player.isVkAuthorized ? Qt.rgba(0.9, 0.36, 0.36, 0.15) : Qt.rgba(window.colAccentGreen.r, window.colAccentGreen.g, window.colAccentGreen.b, 0.15)
-                                    border.color: player.isVkAuthorized ? "#E05D5D" : window.colAccentGreen
-                                    border.width: 1
+                                        ColumnLayout {
+                                            Layout.fillWidth: true
+                                            spacing: 1
 
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: player.isVkAuthorized ? "ВЫЙТИ ИЗ АККАУНТА" : "ВОЙТИ В АККАУНТ"
-                                        font.pixelSize: 12
-                                        font.bold: true
-                                        color: player.isVkAuthorized ? "#E05D5D" : window.colAccentGreen
-                                    }
+                                            Text {
+                                                text: modelData.name
+                                                font.pixelSize: 14
+                                                font.weight: Font.Medium
+                                                color: window.colTextPrimary
+                                            }
 
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        onClicked: {
-                                            if (player.isVkAuthorized) {
-                                                player.logout("VK")
-                                            } else {
-                                                authDialog.openForService("VK")
+                                            Text {
+                                                text: modelData.authed ? "Подключён" : "Не подключён"
+                                                font.pixelSize: 12
+                                                color: modelData.authed ? window.colAccentActive : window.colTextSubdued
                                             }
                                         }
-                                    }
-                                }
-                            }
 
-                            Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }
+                                        Rectangle {
+                                            Layout.preferredHeight: 38
+                                            Layout.preferredWidth: modelData.authed ? 84 : 84
+                                            radius: 19
+                                            color: modelData.authed ? Qt.rgba(0.88, 0.33, 0.33, 0.14) : Qt.rgba(window.colAccentGreen.r, window.colAccentGreen.g, window.colAccentGreen.b, 0.16)
+                                            border.color: modelData.authed ? "#E05D5D" : window.colAccentGreen
 
-                            // 2. SoundCloud
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 8
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 8
-
-                                    SourceBadge { sourceName: "SoundCloud"; badgeSize: 14 }
-
-                                    Text {
-                                        text: "SoundCloud"
-                                        font.pixelSize: 14
-                                        font.bold: true
-                                        color: window.colTextPrimary
-                                    }
-
-                                    Item { Layout.fillWidth: true }
-
-                                    Text {
-                                        text: player.isSoundCloudAuthorized ? "Авторизован • Синхронизировано" : "Публичный API / OAuth"
-                                        font.pixelSize: 11
-                                        font.bold: true
-                                        color: player.isSoundCloudAuthorized ? window.colAccentGreen : window.colTextSecondary
-                                    }
-                                }
-
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    height: 38
-                                    radius: 8
-                                    color: player.isSoundCloudAuthorized ? Qt.rgba(0.9, 0.36, 0.36, 0.15) : Qt.rgba(window.colAccentGreen.r, window.colAccentGreen.g, window.colAccentGreen.b, 0.15)
-                                    border.color: player.isSoundCloudAuthorized ? "#E05D5D" : window.colAccentGreen
-                                    border.width: 1
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: player.isSoundCloudAuthorized ? "ВЫЙТИ ИЗ АККАУНТА" : "ВХОД ЧЕРЕЗ WEB"
-                                        font.pixelSize: 12
-                                        font.bold: true
-                                        color: player.isSoundCloudAuthorized ? "#E05D5D" : window.colAccentGreen
-                                    }
-
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        onClicked: {
-                                            if (player.isSoundCloudAuthorized) {
-                                                player.logout("SoundCloud")
-                                            } else {
-                                                player.startWebViewAuth("SoundCloud")
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: modelData.authed ? "Выйти" : "Войти"
+                                                font.pixelSize: 12
+                                                font.weight: Font.DemiBold
+                                                color: modelData.authed ? "#E05D5D" : window.colAccentGreen
                                             }
-                                        }
-                                    }
-                                }
-                            }
 
-                            Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }
-
-                            // 3. Yandex Music
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 8
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 8
-
-                                    SourceBadge { sourceName: "Yandex"; badgeSize: 14 }
-
-                                    Text {
-                                        text: "Яндекс Музыка"
-                                        font.pixelSize: 14
-                                        font.bold: true
-                                        color: window.colTextPrimary
-                                    }
-
-                                    Item { Layout.fillWidth: true }
-
-                                    Text {
-                                        text: player.isYandexAuthorized ? "Авторизован • Синхронизировано" : "Токен авторизации"
-                                        font.pixelSize: 11
-                                        font.bold: true
-                                        color: player.isYandexAuthorized ? window.colAccentGreen : window.colTextSecondary
-                                    }
-                                }
-
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    height: 38
-                                    radius: 8
-                                    color: player.isYandexAuthorized ? Qt.rgba(0.9, 0.36, 0.36, 0.15) : Qt.rgba(window.colAccentGreen.r, window.colAccentGreen.g, window.colAccentGreen.b, 0.15)
-                                    border.color: player.isYandexAuthorized ? "#E05D5D" : window.colAccentGreen
-                                    border.width: 1
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: player.isYandexAuthorized ? "ВЫЙТИ ИЗ АККАУНТА" : "ВХОД ЧЕРЕЗ WEB / ТОКЕН"
-                                        font.pixelSize: 12
-                                        font.bold: true
-                                        color: player.isYandexAuthorized ? "#E05D5D" : window.colAccentGreen
-                                    }
-
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        onClicked: {
-                                            if (player.isYandexAuthorized) {
-                                                player.logout("Yandex")
-                                            } else {
-                                                player.startWebViewAuth("Yandex")
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }
-
-                            // 4. YouTube Music
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 8
-
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 8
-
-                                    SourceBadge { sourceName: "YouTube"; badgeSize: 14 }
-
-                                    Text {
-                                        text: "YouTube Music"
-                                        font.pixelSize: 14
-                                        font.bold: true
-                                        color: window.colTextPrimary
-                                    }
-
-                                    Item { Layout.fillWidth: true }
-
-                                    Text {
-                                        text: player.isYouTubeAuthorized ? "Авторизован • Синхронизировано" : "Сессия и po_token"
-                                        font.pixelSize: 11
-                                        font.bold: true
-                                        color: player.isYouTubeAuthorized ? window.colAccentGreen : window.colTextSecondary
-                                    }
-                                }
-
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    height: 38
-                                    radius: 8
-                                    color: player.isYouTubeAuthorized ? Qt.rgba(0.9, 0.36, 0.36, 0.15) : Qt.rgba(window.colAccentGreen.r, window.colAccentGreen.g, window.colAccentGreen.b, 0.15)
-                                    border.color: player.isYouTubeAuthorized ? "#E05D5D" : window.colAccentGreen
-                                    border.width: 1
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: player.isYouTubeAuthorized ? "ВЫЙТИ ИЗ АККАУНТА" : "ВХОД ЧЕРЕЗ WEB"
-                                        font.pixelSize: 12
-                                        font.bold: true
-                                        color: player.isYouTubeAuthorized ? "#E05D5D" : window.colAccentGreen
-                                    }
-
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        onClicked: {
-                                            if (player.isYouTubeAuthorized) {
-                                                player.logout("YouTube")
-                                            } else {
-                                                player.startWebViewAuth("YouTube")
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                anchors.margins: -5
+                                                onClicked: {
+                                                    if (modelData.authed) {
+                                                        player.logout(modelData.id)
+                                                    } else if (modelData.id === "VK") {
+                                                        authDialog.openForService("VK")
+                                                    } else {
+                                                        player.startWebViewAuth(modelData.id)
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -2043,171 +2040,130 @@ ApplicationWindow {
                         }
                     }
 
-                    // Секция 2: Оформление и Тема
+                    // Секция: Оформление (роли цветов + описания)
                     Text {
-                        text: "Оформление интерфейса"
-                        font.pixelSize: 14
-                        font.bold: true
+                        text: "Оформление"
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
                         color: window.colTextSecondary
-                        Layout.topMargin: 4
+                        Layout.leftMargin: 4
+                        Layout.topMargin: 6
                     }
 
                     Rectangle {
                         Layout.fillWidth: true
-                        implicitHeight: themeSettingsCol.implicitHeight + 20
-                        radius: 12
+                        implicitHeight: themeSettingsCol.implicitHeight + 28
+                        radius: 18
                         color: window.colBgSurfaceElevated
                         border.color: window.colBorderShell
 
                         ColumnLayout {
                             id: themeSettingsCol
                             anchors.fill: parent
-                            anchors.margins: 12
+                            anchors.margins: 14
                             spacing: 12
 
-                            // 1. Основной фон приложения
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 8
+                            Repeater {
+                                model: [
+                                    {
+                                        key: "base",
+                                        title: "Основной фон",
+                                        desc: "Задний фон всех экранов приложения",
+                                        hex: player ? player.themeBaseColor : "#0B0C10",
+                                        def: "#0B0C10"
+                                    },
+                                    {
+                                        key: "surface",
+                                        title: "Карточки и панели",
+                                        desc: "Фон карточек, диалогов и листов",
+                                        hex: player ? player.themeSurfaceColor : "#15171E",
+                                        def: "#15171E"
+                                    },
+                                    {
+                                        key: "glass",
+                                        title: "Стеклянные панели",
+                                        desc: "Мини-плеер, нижняя панель, выпадающее меню и кнопки плеера",
+                                        hex: player ? player.themeGlassColor : "#181A22",
+                                        def: "#181A22"
+                                    },
+                                    {
+                                        key: "accent",
+                                        title: "Цвет акцента",
+                                        desc: "Переключатели, лайки, играющий трек и индикаторы",
+                                        hex: player ? player.themeAccentColor : "#47B881",
+                                        def: "#47B881"
+                                    }
+                                ]
 
-                                ColumnLayout {
+                                delegate: ColumnLayout {
                                     Layout.fillWidth: true
-                                    spacing: 2
+                                    spacing: 10
 
-                                    Text {
-                                        text: "Основной фон приложения"
-                                        font.pixelSize: 13
-                                        font.bold: true
-                                        color: window.colTextPrimary
+                                    Rectangle {
+                                        Layout.fillWidth: true
+                                        height: 1
+                                        color: window.colBorderInner
+                                        visible: index > 0
                                     }
 
-                                    Text {
-                                        text: "Фоновый цвет всех экранов, верхней и нижней панели"
-                                        font.pixelSize: 11
-                                        color: window.colTextSecondary
-                                    }
-                                }
+                                    Item {
+                                        Layout.fillWidth: true
+                                        implicitHeight: Math.max(48, colorRowLayout.implicitHeight)
 
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    height: 40
-                                    radius: 8
-                                    color: window.colBgHighlight
-                                    border.color: window.colBorderInner
+                                        RowLayout {
+                                            id: colorRowLayout
+                                            anchors.fill: parent
+                                            spacing: 12
 
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 12
-                                        anchors.rightMargin: 12
-                                        spacing: 10
+                                            Rectangle {
+                                                Layout.preferredWidth: 30
+                                                Layout.preferredHeight: 30
+                                                radius: 9
+                                                color: modelData.hex
+                                                border.color: "#44FFFFFF"
+                                                border.width: 1
+                                            }
 
-                                        Rectangle {
-                                            width: 22
-                                            height: 22
-                                            radius: 6
-                                            color: window.colBgBase
-                                            border.color: "#33FFFFFF"
-                                            border.width: 1
+                                            ColumnLayout {
+                                                Layout.fillWidth: true
+                                                spacing: 2
+
+                                                Text {
+                                                    text: modelData.title
+                                                    font.pixelSize: 14
+                                                    font.weight: Font.Medium
+                                                    color: window.colTextPrimary
+                                                }
+
+                                                Text {
+                                                    text: modelData.desc
+                                                    font.pixelSize: 12
+                                                    color: window.colTextSecondary
+                                                    wrapMode: Text.WordWrap
+                                                    Layout.fillWidth: true
+                                                }
+                                            }
+
+                                            Text {
+                                                text: modelData.hex.toUpperCase()
+                                                font.pixelSize: 11
+                                                color: window.colTextSubdued
+                                                font.features: ({ "tnum": 1 })
+                                            }
+
+                                            ArgonIcon {
+                                                name: "chevron-right"
+                                                size: 16
+                                                color: window.colTextSubdued
+                                            }
                                         }
 
-                                        Text {
-                                            text: player.themeBaseColor
-                                            font.pixelSize: 13
-                                            font.family: "JetBrains Mono"
-                                            font.bold: true
-                                            color: window.colTextPrimary
-                                        }
-
-                                        Item { Layout.fillWidth: true }
-
-                                        Text {
-                                            text: "Выбрать цвет →"
-                                            font.pixelSize: 12
-                                            font.bold: true
-                                            color: window.colAccentGreen
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        onClicked: {
-                                            colorPickerSheet.currentTargetKey = "base"
-                                            colorPickerSheet.open("Основной фон", player.themeBaseColor, "#09090C")
-                                        }
-                                    }
-                                }
-                            }
-
-                            Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }
-
-                            // 2. Поверхность блоков
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 8
-
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 2
-
-                                    Text {
-                                        text: "Поверхность блоков"
-                                        font.pixelSize: 13
-                                        font.bold: true
-                                        color: window.colTextPrimary
-                                    }
-
-                                    Text {
-                                        text: "Цвет карточек, панелей и элементов интерфейса"
-                                        font.pixelSize: 11
-                                        color: window.colTextSecondary
-                                    }
-                                }
-
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    height: 40
-                                    radius: 8
-                                    color: window.colBgHighlight
-                                    border.color: window.colBorderInner
-
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 12
-                                        anchors.rightMargin: 12
-                                        spacing: 10
-
-                                        Rectangle {
-                                            width: 22
-                                            height: 22
-                                            radius: 6
-                                            color: window.colBgSurfaceElevated
-                                            border.color: "#33FFFFFF"
-                                            border.width: 1
-                                        }
-
-                                        Text {
-                                            text: player.themeSurfaceColor
-                                            font.pixelSize: 13
-                                            font.family: "JetBrains Mono"
-                                            font.bold: true
-                                            color: window.colTextPrimary
-                                        }
-
-                                        Item { Layout.fillWidth: true }
-
-                                        Text {
-                                            text: "Выбрать цвет →"
-                                            font.pixelSize: 12
-                                            font.bold: true
-                                            color: window.colAccentGreen
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        onClicked: {
-                                            colorPickerSheet.currentTargetKey = "surface"
-                                            colorPickerSheet.open("Поверхность блоков", player.themeSurfaceColor, "#16161D")
+                                        MouseArea {
+                                            anchors.fill: parent
+                                            onClicked: {
+                                                colorPickerSheet.currentTargetKey = modelData.key
+                                                colorPickerSheet.open(modelData.title, modelData.hex, modelData.def)
+                                            }
                                         }
                                     }
                                 }
@@ -2215,82 +2171,6 @@ ApplicationWindow {
 
                             Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }
 
-                            // 3. Цвет акцента и выделения
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 8
-
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 2
-
-                                    Text {
-                                        text: "Цвет акцента и выделения"
-                                        font.pixelSize: 13
-                                        font.bold: true
-                                        color: window.colTextPrimary
-                                    }
-
-                                    Text {
-                                        text: "Цвет кнопок, ползунков и активных состояний"
-                                        font.pixelSize: 11
-                                        color: window.colTextSecondary
-                                    }
-                                }
-
-                                Rectangle {
-                                    Layout.fillWidth: true
-                                    height: 40
-                                    radius: 8
-                                    color: window.colBgHighlight
-                                    border.color: window.colBorderInner
-
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 12
-                                        anchors.rightMargin: 12
-                                        spacing: 10
-
-                                        Rectangle {
-                                            width: 22
-                                            height: 22
-                                            radius: 6
-                                            color: window.colAccentGreen
-                                            border.color: "#33FFFFFF"
-                                            border.width: 1
-                                        }
-
-                                        Text {
-                                            text: player.themeAccentColor
-                                            font.pixelSize: 13
-                                            font.family: "JetBrains Mono"
-                                            font.bold: true
-                                            color: window.colTextPrimary
-                                        }
-
-                                        Item { Layout.fillWidth: true }
-
-                                        Text {
-                                            text: "Выбрать цвет →"
-                                            font.pixelSize: 12
-                                            font.bold: true
-                                            color: window.colAccentGreen
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        onClicked: {
-                                            colorPickerSheet.currentTargetKey = "accent"
-                                            colorPickerSheet.open("Цвет акцента", player.themeAccentColor, "#47B881")
-                                        }
-                                    }
-                                }
-                            }
-
-                            Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }
-
-                            // 4. Динамический акцент источника
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 12
@@ -2300,26 +2180,82 @@ ApplicationWindow {
                                     spacing: 2
 
                                     Text {
-                                        text: "Динамический акцент источника"
-                                        font.pixelSize: 13
-                                        font.bold: true
+                                        text: "Акцент под цвет источника"
+                                        font.pixelSize: 14
+                                        font.weight: Font.Medium
                                         color: window.colTextPrimary
                                     }
 
                                     Text {
-                                        text: "Синхронизировать цвет акцентов с текущим сервисом (VK, YouTube, SoundCloud, Yandex)"
-                                        font.pixelSize: 11
+                                        text: "Подстраивает цвет акцента под активный сервис"
+                                        font.pixelSize: 12
                                         color: window.colTextSecondary
-                                        wrapMode: Text.Wrap
+                                        wrapMode: Text.WordWrap
                                         Layout.fillWidth: true
                                     }
                                 }
 
                                 Switch {
                                     checked: player ? player.isSourceReactiveAccent : false
-                                    onToggled: {
+                                    onToggled: if (player) player.setSourceReactiveAccent(checked)
+                                }
+                            }
+
+                            Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 12
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+
+                                    Text {
+                                        text: "Фоновое свечение от обложки"
+                                        font.pixelSize: 14
+                                        font.weight: Font.Medium
+                                        color: window.colTextPrimary
+                                    }
+
+                                    Text {
+                                        text: "Мягкое размытие обложки вверху экрана и в плеере"
+                                        font.pixelSize: 12
+                                        color: window.colTextSecondary
+                                        wrapMode: Text.WordWrap
+                                        Layout.fillWidth: true
+                                    }
+                                }
+
+                                Switch {
+                                    checked: window.isAmbientGlowEnabled
+                                    onToggled: if (player) player.setAmbientGlowEnabled(checked)
+                                }
+                            }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 44
+                                radius: 12
+                                color: resetThemeMa.pressed ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06)
+                                border.color: window.colBorderShell
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "Вернуть палитру Obsidian Glass"
+                                    font.pixelSize: 13
+                                    font.weight: Font.Medium
+                                    color: window.colTextPrimary
+                                }
+
+                                MouseArea {
+                                    id: resetThemeMa
+                                    anchors.fill: parent
+                                    onClicked: {
                                         if (player) {
-                                            player.setSourceReactiveAccent(checked)
+                                            player.triggerHaptic()
+                                            player.resetObsidianThemeDefaults()
+                                            window.showToast("Палитра Obsidian Glass восстановлена")
                                         }
                                     }
                                 }
@@ -2330,15 +2266,15 @@ ApplicationWindow {
                     // Обложка по умолчанию
                     Rectangle {
                         Layout.fillWidth: true
-                        implicitHeight: defaultCoverCol.implicitHeight + 24
-                        radius: 12
+                        implicitHeight: defaultCoverCol.implicitHeight + 28
+                        radius: 18
                         color: window.colBgSurfaceElevated
                         border.color: window.colBorderShell
 
                         ColumnLayout {
                             id: defaultCoverCol
                             anchors.fill: parent
-                            anchors.margins: 12
+                            anchors.margins: 14
                             spacing: 12
 
                             ColumnLayout {
@@ -2347,31 +2283,30 @@ ApplicationWindow {
 
                                 Text {
                                     text: "Обложка по умолчанию"
-                                    font.pixelSize: 13
-                                    font.bold: true
+                                    font.pixelSize: 14
+                                    font.weight: Font.Medium
                                     color: window.colTextPrimary
                                 }
 
                                 Text {
-                                    text: "Используется для треков без обложки"
-                                    font.pixelSize: 11
+                                    text: "Показывается, если у трека нет собственной обложки"
+                                    font.pixelSize: 12
                                     color: window.colTextSecondary
-                                    wrapMode: Text.Wrap
+                                    wrapMode: Text.WordWrap
                                     Layout.fillWidth: true
                                 }
                             }
 
                             RowLayout {
                                 Layout.fillWidth: true
-                                spacing: 12
+                                spacing: 10
 
-                                // 44x44 preview thumbnail with rounded corners
                                 Rectangle {
-                                    width: 44
-                                    height: 44
-                                    radius: 8
+                                    Layout.preferredWidth: 44
+                                    Layout.preferredHeight: 44
+                                    radius: 10
                                     color: window.colBgHighlight
-                                    border.color: window.colBorderInner
+                                    border.color: window.colBorderShell
                                     clip: true
 
                                     Image {
@@ -2385,18 +2320,17 @@ ApplicationWindow {
                                     ArgonIcon {
                                         anchors.centerIn: parent
                                         name: "disc"
-                                        size: 22
+                                        size: 20
                                         color: window.colTextSecondary
                                         visible: !(player && player.customDefaultCoverUrl !== "")
                                     }
                                 }
 
-                                // Button "Выбрать изображение"
                                 Rectangle {
-                                    height: 48
-                                    implicitWidth: btnPickRow.implicitWidth + 24
-                                    radius: 8
-                                    color: btnPickMa.pressed ? Qt.darker(window.colAccentGreen, 1.15) : window.colAccentGreen
+                                    Layout.preferredHeight: 44
+                                    Layout.preferredWidth: btnPickRow.implicitWidth + 24
+                                    radius: 12
+                                    color: window.colAccentActive
 
                                     RowLayout {
                                         id: btnPickRow
@@ -2406,21 +2340,20 @@ ApplicationWindow {
                                         ArgonIcon {
                                             name: "image"
                                             size: 15
-                                            color: "#000000"
+                                            color: window.contrastOn(window.colAccentActive)
                                         }
 
                                         Text {
-                                            text: "Выбрать изображение"
-                                            font.pixelSize: 12
-                                            font.bold: true
-                                            color: "#000000"
+                                            text: "Выбрать"
+                                            font.pixelSize: 13
+                                            font.weight: Font.DemiBold
+                                            color: window.contrastOn(window.colAccentActive)
                                         }
                                     }
 
                                     MouseArea {
-                                        id: btnPickMa
                                         anchors.fill: parent
-                                        cursorShape: Qt.PointingHandCursor
+                                        anchors.margins: -2
                                         onClicked: {
                                             if (player) {
                                                 player.triggerHaptic()
@@ -2430,12 +2363,11 @@ ApplicationWindow {
                                     }
                                 }
 
-                                // Button "Сбросить"
                                 Rectangle {
-                                    height: 48
-                                    implicitWidth: btnResetRow.implicitWidth + 20
-                                    radius: 8
-                                    color: btnResetMa.pressed ? window.colBgHighlight : "transparent"
+                                    Layout.preferredHeight: 44
+                                    Layout.preferredWidth: btnResetRow.implicitWidth + 20
+                                    radius: 12
+                                    color: Qt.rgba(1, 1, 1, 0.06)
                                     border.color: window.colBorderShell
                                     visible: player ? (player.customDefaultCoverUrl !== "") : false
 
@@ -2452,16 +2384,15 @@ ApplicationWindow {
 
                                         Text {
                                             text: "Сбросить"
-                                            font.pixelSize: 12
-                                            font.bold: true
+                                            font.pixelSize: 13
+                                            font.weight: Font.Medium
                                             color: window.colTextSecondary
                                         }
                                     }
 
                                     MouseArea {
-                                        id: btnResetMa
                                         anchors.fill: parent
-                                        cursorShape: Qt.PointingHandCursor
+                                        anchors.margins: -2
                                         onClicked: {
                                             if (player) {
                                                 player.triggerHaptic()
@@ -2476,70 +2407,37 @@ ApplicationWindow {
                         }
                     }
 
-                    // Секция 3: Воспроизведение и Аудио
+                    // Секция: Воспроизведение (без эквалайзера)
                     Text {
-                        text: "Воспроизведение и Аудио"
-                        font.pixelSize: 14
-                        font.bold: true
+                        text: "Воспроизведение"
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
                         color: window.colTextSecondary
-                        Layout.topMargin: 4
+                        Layout.leftMargin: 4
+                        Layout.topMargin: 6
                     }
 
                     Rectangle {
                         Layout.fillWidth: true
-                        implicitHeight: audioSettingsCol.implicitHeight + 16
-                        radius: 12
+                        implicitHeight: audioSettingsCol.implicitHeight + 28
+                        radius: 18
                         color: window.colBgSurfaceElevated
                         border.color: window.colBorderShell
 
                         ColumnLayout {
                             id: audioSettingsCol
                             anchors.fill: parent
-                            anchors.margins: 12
+                            anchors.margins: 14
                             spacing: 12
 
-                            Item {
-                                Layout.fillWidth: true
-                                implicitHeight: eqRowLayout.implicitHeight
-
-                                RowLayout {
-                                    id: eqRowLayout
-                                    anchors.fill: parent
-
-                                    ArgonIcon { name: "sliders"; size: 16; color: window.colAccentGreen }
-
-                                    ColumnLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 2
-                                        Text { text: "10-полосный эквалайзер"; font.pixelSize: 13; font.bold: true; color: window.colTextPrimary }
-                                        Text { text: "DSP Biquad фильтры 32-bit Float"; font.pixelSize: 11; color: window.colTextSecondary }
-                                    }
-
-                                    Text {
-                                        text: "Настроить →"
-                                        font.pixelSize: 12
-                                        font.bold: true
-                                        color: window.colAccentGreen
-                                    }
-                                }
-
-                                MouseArea {
-                                    anchors.fill: parent
-                                    onClicked: equalizerSheet.open()
-                                }
-                            }
-
-                            Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }
-
-                            // Кроссфейд
                             RowLayout {
                                 Layout.fillWidth: true
 
                                 ColumnLayout {
                                     Layout.fillWidth: true
                                     spacing: 2
-                                    Text { text: "Кроссфейд (плавный переход)"; font.pixelSize: 13; font.bold: true; color: window.colTextPrimary }
-                                    Text { text: player.isCrossfade ? (player.crossfadeDuration + " сек") : "Выключен"; font.pixelSize: 11; color: window.colTextSecondary }
+                                    Text { text: "Кроссфейд"; font.pixelSize: 14; font.weight: Font.Medium; color: window.colTextPrimary }
+                                    Text { text: player.isCrossfade ? ("Плавный переход • " + player.crossfadeDuration + " сек") : "Выключен"; font.pixelSize: 12; color: window.colTextSecondary }
                                 }
 
                                 Switch {
@@ -2548,13 +2446,12 @@ ApplicationWindow {
                                 }
                             }
 
-                            // Слайдер кроссфейда
                             RowLayout {
                                 Layout.fillWidth: true
                                 visible: player.isCrossfade
                                 spacing: 8
 
-                                Text { text: "1с"; font.pixelSize: 10; color: window.colTextSubdued }
+                                Text { text: "1 с"; font.pixelSize: 11; color: window.colTextSubdued }
 
                                 Slider {
                                     Layout.fillWidth: true
@@ -2565,22 +2462,22 @@ ApplicationWindow {
                                     onMoved: player.setCrossfadeDuration(Math.round(value))
                                 }
 
-                                Text { text: "10с"; font.pixelSize: 10; color: window.colTextSubdued }
+                                Text { text: "10 с"; font.pixelSize: 11; color: window.colTextSubdued }
                             }
 
                             Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }
 
-                            // Выравнивание громкости (Нормализация)
                             RowLayout {
                                 Layout.fillWidth: true
+                                spacing: 12
 
                                 ColumnLayout {
                                     Layout.fillWidth: true
                                     spacing: 2
-                                    Text { text: "Выравнивание громкости (Нормализация)"; font.pixelSize: 13; font.bold: true; color: window.colTextPrimary }
+                                    Text { text: "Выравнивание громкости"; font.pixelSize: 14; font.weight: Font.Medium; color: window.colTextPrimary }
                                     Text {
-                                        text: "Автоматически сглаживает разницу громкости между тихими и громкими треками"
-                                        font.pixelSize: 11
+                                        text: "Сглаживает разницу громкости между треками"
+                                        font.pixelSize: 12
                                         color: window.colTextSecondary
                                         wrapMode: Text.WordWrap
                                         Layout.fillWidth: true
@@ -2595,46 +2492,42 @@ ApplicationWindow {
 
                             Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }
 
-                            // Тактильный виброотклик (Haptic Feedback)
                             RowLayout {
                                 Layout.fillWidth: true
+                                spacing: 12
 
                                 ColumnLayout {
                                     Layout.fillWidth: true
                                     spacing: 2
-                                    Text { text: "Тактильный виброотклик (Haptic Feedback)"; font.pixelSize: 13; font.bold: true; color: window.colTextPrimary }
-                                    Text { text: "Легкая вибрация при нажатии на кнопки управления и лайки"; font.pixelSize: 11; color: window.colTextSecondary }
+                                    Text { text: "Тактильный отклик"; font.pixelSize: 14; font.weight: Font.Medium; color: window.colTextPrimary }
+                                    Text { text: "Лёгкая вибрация при нажатиях"; font.pixelSize: 12; color: window.colTextSecondary }
                                 }
 
                                 Switch {
                                     checked: player.isHapticEnabled
                                     onToggled: {
                                         player.setHapticEnabled(checked)
-                                        if (checked) {
-                                            player.triggerHaptic()
-                                        }
+                                        if (checked) player.triggerHaptic()
                                     }
                                 }
                             }
-
                         }
                     }
 
-                    // Секция 4: Память и кэш
+                    // Секция: Память и кэш
                     Text {
                         text: "Память и кэш"
-                        font.pixelSize: 14
-                        font.bold: true
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
                         color: window.colTextSecondary
-                        Layout.topMargin: 4
+                        Layout.leftMargin: 4
+                        Layout.topMargin: 6
                     }
 
-                    // Карточка 1: Обзор хранилища устройства
                     Rectangle {
-                        id: storageOverviewCard
                         Layout.fillWidth: true
-                        implicitHeight: storageOverviewCol.implicitHeight + 24
-                        radius: 12
+                        implicitHeight: storageOverviewCol.implicitHeight + 28
+                        radius: 18
                         color: window.colBgSurfaceElevated
                         border.color: window.colBorderShell
 
@@ -2644,22 +2537,21 @@ ApplicationWindow {
                             anchors.margins: 14
                             spacing: 12
 
-                            // Заголовок: иконка + память устройства + кнопка обновления
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 10
 
                                 Rectangle {
-                                    width: 34
-                                    height: 34
-                                    radius: 8
-                                    color: window.colAccentGreenDim
+                                    Layout.preferredWidth: 36
+                                    Layout.preferredHeight: 36
+                                    radius: 10
+                                    color: window.colAccentActiveDim
 
                                     ArgonIcon {
                                         anchors.centerIn: parent
                                         name: "hard-drive"
                                         size: 16
-                                        color: window.colAccentGreen
+                                        color: window.colAccentActive
                                     }
                                 }
 
@@ -2670,43 +2562,47 @@ ApplicationWindow {
                                     Text {
                                         text: "Память устройства"
                                         font.pixelSize: 14
-                                        font.bold: true
+                                        font.weight: Font.Medium
                                         color: window.colTextPrimary
                                     }
 
                                     Text {
-                                        text: "Свободно: " + player.availableDiskSpaceFormatted + " из " + player.totalDiskSpaceFormatted
-                                        font.pixelSize: 11
+                                        text: "Свободно " + player.availableDiskSpaceFormatted + " из " + player.totalDiskSpaceFormatted
+                                        font.pixelSize: 12
                                         color: window.colTextSecondary
                                     }
                                 }
 
-                                Rectangle {
-                                    width: 32
-                                    height: 32
-                                    radius: 16
-                                    color: storageRefreshMa.pressed ? window.colAccentGreenDim : window.colBgHighlight
-                                    border.color: window.colBorderShell
+                                Item {
+                                    Layout.preferredWidth: 48
+                                    Layout.preferredHeight: 48
 
-                                    ArgonIcon {
-                                        id: storageRefreshIcon
+                                    Rectangle {
                                         anchors.centerIn: parent
-                                        name: "refresh"
-                                        size: 14
-                                        color: storageRefreshMa.pressed ? window.colAccentGreen : window.colTextSecondary
+                                        width: 34
+                                        height: 34
+                                        radius: 17
+                                        color: Qt.rgba(1, 1, 1, 0.06)
+                                        border.color: window.colBorderShell
 
-                                        RotationAnimation on rotation {
-                                            id: storageSpinAnim
-                                            running: false
-                                            from: 0
-                                            to: 360
-                                            duration: 500
-                                            loops: 1
+                                        ArgonIcon {
+                                            anchors.centerIn: parent
+                                            name: "refresh"
+                                            size: 14
+                                            color: window.colTextSecondary
+
+                                            RotationAnimation on rotation {
+                                                id: storageSpinAnim
+                                                running: false
+                                                from: 0
+                                                to: 360
+                                                duration: 480
+                                                loops: 1
+                                            }
                                         }
                                     }
 
                                     MouseArea {
-                                        id: storageRefreshMa
                                         anchors.fill: parent
                                         onClicked: {
                                             storageSpinAnim.restart()
@@ -2717,24 +2613,20 @@ ApplicationWindow {
                                 }
                             }
 
-                            // Горизонтальный прогресс-бар использования памяти
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 6
 
                                 RowLayout {
                                     Layout.fillWidth: true
-                                    Text {
-                                        text: "Занято хранилища"
-                                        font.pixelSize: 11
-                                        color: window.colTextSecondary
-                                    }
+                                    Text { text: "Занято"; font.pixelSize: 12; color: window.colTextSecondary }
                                     Item { Layout.fillWidth: true }
                                     Text {
                                         text: player.storageUsagePercent.toFixed(1) + "%"
-                                        font.pixelSize: 11
-                                        font.bold: true
-                                        color: player.storageUsagePercent > 90 ? "#E05D5D" : (player.storageUsagePercent > 75 ? "#F2994A" : window.colAccentGreen)
+                                        font.pixelSize: 12
+                                        font.weight: Font.Medium
+                                        color: player.storageUsagePercent > 90 ? "#E05D5D" : (player.storageUsagePercent > 75 ? "#F2994A" : window.colAccentActive)
+                                        font.features: ({ "tnum": 1 })
                                     }
                                 }
 
@@ -2742,18 +2634,18 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     height: 6
                                     radius: 3
-                                    color: window.colBgHighlight
+                                    color: "#1FFFFFFF"
 
                                     Rectangle {
                                         anchors.fill: parent
                                         radius: 3
-                                        color: player.storageUsagePercent > 90 ? "#E05D5D" : (player.storageUsagePercent > 75 ? "#F2994A" : window.colAccentGreen)
+                                        color: player.storageUsagePercent > 90 ? "#E05D5D" : (player.storageUsagePercent > 75 ? "#F2994A" : window.colAccentActive)
 
                                         transform: Scale {
                                             origin.x: 0
                                             xScale: Math.max(0.02, Math.min(1.0, Math.max(0.0, player.storageUsagePercent / 100.0)))
                                             Behavior on xScale {
-                                                NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
+                                                NumberAnimation { duration: 280; easing.type: Easing.OutCubic }
                                             }
                                         }
                                     }
@@ -2762,12 +2654,11 @@ ApplicationWindow {
                         }
                     }
 
-                    // Карточка 2: Кеш обложек
+                    // Кэш обложек
                     Rectangle {
-                        id: coversCacheCard
                         Layout.fillWidth: true
-                        implicitHeight: coversCacheCol.implicitHeight + 24
-                        radius: 12
+                        implicitHeight: coversCacheCol.implicitHeight + 28
+                        radius: 18
                         color: window.colBgSurfaceElevated
                         border.color: window.colBorderShell
 
@@ -2777,22 +2668,21 @@ ApplicationWindow {
                             anchors.margins: 14
                             spacing: 12
 
-                            // Заголовок карточки
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 10
 
                                 Rectangle {
-                                    width: 34
-                                    height: 34
-                                    radius: 8
-                                    color: window.colAccentGreenDim
+                                    Layout.preferredWidth: 36
+                                    Layout.preferredHeight: 36
+                                    radius: 10
+                                    color: window.colAccentActiveDim
 
                                     ArgonIcon {
                                         anchors.centerIn: parent
                                         name: "image"
                                         size: 16
-                                        color: window.colAccentGreen
+                                        color: window.colAccentActive
                                     }
                                 }
 
@@ -2800,119 +2690,48 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     spacing: 2
 
-                                    Text {
-                                        text: "Кеш обложек"
-                                        font.pixelSize: 14
-                                        font.bold: true
-                                        color: window.colTextPrimary
-                                    }
-
-                                    Text {
-                                        text: "Занято на диске: " + player.coversCacheSizeMb.toFixed(1) + " МБ"
-                                        font.pixelSize: 11
-                                        color: window.colTextSecondary
-                                    }
+                                    Text { text: "Кэш обложек"; font.pixelSize: 14; font.weight: Font.Medium; color: window.colTextPrimary }
+                                    Text { text: "Занято: " + player.coversCacheSizeMb.toFixed(1) + " МБ"; font.pixelSize: 12; color: window.colTextSecondary }
                                 }
                             }
 
                             Rectangle { Layout.fillWidth: true; height: 1; color: window.colBorderInner }
 
-                            // Слайдер лимита кеша обложек (20 до 200 МБ)
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 6
 
                                 RowLayout {
                                     Layout.fillWidth: true
-                                    Text {
-                                        text: "Лимит кеша обложек"
-                                        font.pixelSize: 12
-                                        font.bold: true
-                                        color: window.colTextPrimary
-                                    }
+                                    Text { text: "Лимит"; font.pixelSize: 12; color: window.colTextSecondary }
                                     Item { Layout.fillWidth: true }
-                                    Text {
-                                        text: "Лимит: " + Math.round(coversLimitSlider.value) + " МБ"
-                                        font.pixelSize: 12
-                                        font.bold: true
-                                        color: window.colAccentGreen
-                                    }
+                                    Text { text: Math.round(coversLimitSlider.value) + " МБ"; font.pixelSize: 12; font.weight: Font.Medium; color: window.colAccentActive }
                                 }
 
-                                RowLayout {
+                                Slider {
+                                    id: coversLimitSlider
                                     Layout.fillWidth: true
-                                    spacing: 8
-
-                                    Text { text: "20 МБ"; font.pixelSize: 10; color: window.colTextSubdued }
-
-                                    Slider {
-                                        id: coversLimitSlider
-                                        Layout.fillWidth: true
-                                        from: 20
-                                        to: 200
-                                        stepSize: 10
-                                        value: player.coversCacheLimitMb > 0 ? player.coversCacheLimitMb : 50
-
-                                        onMoved: {
-                                            player.setCoversCacheLimitMb(Math.round(value))
-                                        }
-
-                                        background: Rectangle {
-                                            x: coversLimitSlider.leftPadding
-                                            y: coversLimitSlider.topPadding + coversLimitSlider.availableHeight / 2 - 2
-                                            width: coversLimitSlider.availableWidth
-                                            height: 4
-                                            radius: 2
-                                            color: window.colBgHighlight
-
-                                            Rectangle {
-                                                width: coversLimitSlider.visualPosition * parent.width
-                                                height: parent.height
-                                                color: window.colAccentGreen
-                                                radius: 2
-                                            }
-                                        }
-
-                                        handle: Rectangle {
-                                            x: coversLimitSlider.leftPadding + coversLimitSlider.visualPosition * (coversLimitSlider.availableWidth - width)
-                                            y: coversLimitSlider.topPadding + coversLimitSlider.availableHeight / 2 - height / 2
-                                            width: coversLimitSlider.pressed ? 16 : 12
-                                            height: width
-                                            radius: width / 2
-                                            color: "#FFFFFF"
-                                            border.color: window.colAccentGreen
-                                            border.width: coversLimitSlider.pressed ? 2 : 1
-                                        }
-                                    }
-
-                                    Text { text: "200 МБ"; font.pixelSize: 10; color: window.colTextSubdued }
+                                    from: 20
+                                    to: 200
+                                    stepSize: 10
+                                    value: player.coversCacheLimitMb > 0 ? player.coversCacheLimitMb : 50
+                                    onMoved: player.setCoversCacheLimitMb(Math.round(value))
                                 }
                             }
 
-                            // Кнопка очистки кеша обложек
                             Rectangle {
                                 Layout.fillWidth: true
-                                height: 38
-                                radius: 8
-                                color: clearCoversMa.pressed ? window.colAccentGreenDim : window.colBgHighlight
-                                border.color: clearCoversMa.pressed ? window.colAccentGreen : window.colBorderShell
+                                Layout.preferredHeight: 44
+                                radius: 12
+                                color: clearCoversMa.pressed ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06)
+                                border.color: window.colBorderShell
 
-                                RowLayout {
+                                Text {
                                     anchors.centerIn: parent
-                                    spacing: 8
-
-                                    ArgonIcon {
-                                        name: "trash"
-                                        size: 14
-                                        color: window.colTextPrimary
-                                    }
-
-                                    Text {
-                                        text: "Очистить обложки"
-                                        font.pixelSize: 12
-                                        font.bold: true
-                                        color: window.colTextPrimary
-                                    }
+                                    text: "Очистить обложки"
+                                    font.pixelSize: 13
+                                    font.weight: Font.Medium
+                                    color: window.colTextPrimary
                                 }
 
                                 MouseArea {
@@ -2920,19 +2739,18 @@ ApplicationWindow {
                                     anchors.fill: parent
                                     onClicked: {
                                         player.clearCoversCache()
-                                        window.showToast("Кеш обложек очищен")
+                                        window.showToast("Кэш обложек очищен")
                                     }
                                 }
                             }
                         }
                     }
 
-                    // Карточка 3: Кеш аудиотреков
+                    // Кэш треков
                     Rectangle {
-                        id: audioCacheCard
                         Layout.fillWidth: true
-                        implicitHeight: audioCacheCol.implicitHeight + 24
-                        radius: 12
+                        implicitHeight: audioCacheCol.implicitHeight + 28
+                        radius: 18
                         color: window.colBgSurfaceElevated
                         border.color: window.colBorderShell
 
@@ -2942,22 +2760,21 @@ ApplicationWindow {
                             anchors.margins: 14
                             spacing: 12
 
-                            // Заголовок карточки со свитчем
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 10
 
                                 Rectangle {
-                                    width: 34
-                                    height: 34
-                                    radius: 8
-                                    color: player.isAudioCacheEnabled ? window.colAccentGreenDim : window.colBgHighlight
+                                    Layout.preferredWidth: 36
+                                    Layout.preferredHeight: 36
+                                    radius: 10
+                                    color: player.isAudioCacheEnabled ? window.colAccentActiveDim : window.colBgHighlight
 
                                     ArgonIcon {
                                         anchors.centerIn: parent
                                         name: "music"
                                         size: 16
-                                        color: player.isAudioCacheEnabled ? window.colAccentGreen : window.colTextSecondary
+                                        color: player.isAudioCacheEnabled ? window.colAccentActive : window.colTextSecondary
                                     }
                                 }
 
@@ -2965,18 +2782,8 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     spacing: 2
 
-                                    Text {
-                                        text: "Кеш аудиотреков"
-                                        font.pixelSize: 14
-                                        font.bold: true
-                                        color: window.colTextPrimary
-                                    }
-
-                                    Text {
-                                        text: "Занято на диске: " + player.audioCacheSizeMb.toFixed(1) + " МБ"
-                                        font.pixelSize: 11
-                                        color: window.colTextSecondary
-                                    }
+                                    Text { text: "Кэш треков"; font.pixelSize: 14; font.weight: Font.Medium; color: window.colTextPrimary }
+                                    Text { text: "Занято: " + player.audioCacheSizeMb.toFixed(1) + " МБ"; font.pixelSize: 12; color: window.colTextSecondary }
                                 }
 
                                 Switch {
@@ -2985,13 +2792,6 @@ ApplicationWindow {
                                 }
                             }
 
-                            Text {
-                                text: "Кешировать треки на диск"
-                                font.pixelSize: 12
-                                color: player.isAudioCacheEnabled ? window.colTextSecondary : window.colTextSubdued
-                            }
-
-                            // Настройки лимита кеша аудио (100 МБ до 2000 МБ / 2 ГБ)
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 visible: player.isAudioCacheEnabled
@@ -3001,95 +2801,42 @@ ApplicationWindow {
 
                                 RowLayout {
                                     Layout.fillWidth: true
-                                    Text {
-                                        text: "Лимит кеша треков"
-                                        font.pixelSize: 12
-                                        font.bold: true
-                                        color: window.colTextPrimary
-                                    }
+                                    Text { text: "Лимит"; font.pixelSize: 12; color: window.colTextSecondary }
                                     Item { Layout.fillWidth: true }
                                     Text {
-                                        text: "Лимит: " + (audioLimitSlider.value >= 1024 ? (audioLimitSlider.value / 1024).toFixed(1) + " ГБ" : Math.round(audioLimitSlider.value) + " МБ")
+                                        text: audioLimitSlider.value >= 1024
+                                              ? ((audioLimitSlider.value / 1024).toFixed(1) + " ГБ")
+                                              : (Math.round(audioLimitSlider.value) + " МБ")
                                         font.pixelSize: 12
-                                        font.bold: true
-                                        color: window.colAccentGreen
+                                        font.weight: Font.Medium
+                                        color: window.colAccentActive
                                     }
                                 }
 
-                                RowLayout {
+                                Slider {
+                                    id: audioLimitSlider
                                     Layout.fillWidth: true
-                                    spacing: 8
-
-                                    Text { text: "100 МБ"; font.pixelSize: 10; color: window.colTextSubdued }
-
-                                    Slider {
-                                        id: audioLimitSlider
-                                        Layout.fillWidth: true
-                                        from: 100
-                                        to: 2000
-                                        stepSize: 50
-                                        value: player.audioCacheLimitMb > 0 ? player.audioCacheLimitMb : 300
-
-                                        onMoved: {
-                                            player.setAudioCacheLimitMb(Math.round(value))
-                                        }
-
-                                        background: Rectangle {
-                                            x: audioLimitSlider.leftPadding
-                                            y: audioLimitSlider.topPadding + audioLimitSlider.availableHeight / 2 - 2
-                                            width: audioLimitSlider.availableWidth
-                                            height: 4
-                                            radius: 2
-                                            color: window.colBgHighlight
-
-                                            Rectangle {
-                                                width: audioLimitSlider.visualPosition * parent.width
-                                                height: parent.height
-                                                color: window.colAccentGreen
-                                                radius: 2
-                                            }
-                                        }
-
-                                        handle: Rectangle {
-                                            x: audioLimitSlider.leftPadding + audioLimitSlider.visualPosition * (audioLimitSlider.availableWidth - width)
-                                            y: audioLimitSlider.topPadding + audioLimitSlider.availableHeight / 2 - height / 2
-                                            width: audioLimitSlider.pressed ? 16 : 12
-                                            height: width
-                                            radius: width / 2
-                                            color: "#FFFFFF"
-                                            border.color: window.colAccentGreen
-                                            border.width: audioLimitSlider.pressed ? 2 : 1
-                                        }
-                                    }
-
-                                    Text { text: "2 ГБ"; font.pixelSize: 10; color: window.colTextSubdued }
+                                    from: 100
+                                    to: 2000
+                                    stepSize: 50
+                                    value: player.audioCacheLimitMb > 0 ? player.audioCacheLimitMb : 300
+                                    onMoved: player.setAudioCacheLimitMb(Math.round(value))
                                 }
                             }
 
-                            // Кнопка очистки кеша треков
                             Rectangle {
                                 Layout.fillWidth: true
-                                height: 38
-                                radius: 8
-                                color: clearAudioMa.pressed ? window.colAccentGreenDim : window.colBgHighlight
-                                border.color: clearAudioMa.pressed ? window.colAccentGreen : window.colBorderShell
+                                Layout.preferredHeight: 44
+                                radius: 12
+                                color: clearAudioMa.pressed ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(1, 1, 1, 0.06)
+                                border.color: window.colBorderShell
 
-                                RowLayout {
+                                Text {
                                     anchors.centerIn: parent
-                                    spacing: 8
-
-                                    ArgonIcon {
-                                        name: "trash"
-                                        size: 14
-                                        color: window.colTextPrimary
-                                    }
-
-                                    Text {
-                                        text: "Очистить треки"
-                                        font.pixelSize: 12
-                                        font.bold: true
-                                        color: window.colTextPrimary
-                                    }
+                                    text: "Очистить треки"
+                                    font.pixelSize: 13
+                                    font.weight: Font.Medium
+                                    color: window.colTextPrimary
                                 }
 
                                 MouseArea {
@@ -3097,74 +2844,74 @@ ApplicationWindow {
                                     anchors.fill: parent
                                     onClicked: {
                                         player.clearAudioCache()
-                                        window.showToast("Кеш треков очищен")
+                                        window.showToast("Кэш треков очищен")
                                     }
                                 }
                             }
                         }
                     }
 
-                    // Секция 5: Система и Диагностика
-                    Text {
-                        text: "Система и Диагностика"
-                        font.pixelSize: 14
-                        font.bold: true
-                        color: window.colTextSecondary
-                        Layout.topMargin: 4
-                    }
-
+                    // Диагностика
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 48
-                        radius: 12
-                        color: window.colBgSurfaceElevated
+                        Layout.preferredHeight: 52
+                        radius: 16
+                        color: logsRowMa.pressed ? Qt.rgba(1, 1, 1, 0.08) : window.colBgSurfaceElevated
                         border.color: window.colBorderShell
 
                         RowLayout {
                             anchors.fill: parent
-                            anchors.margins: 12
-                            spacing: 8
+                            anchors.leftMargin: 14
+                            anchors.rightMargin: 14
+                            spacing: 10
 
-                            ArgonIcon { name: "sliders"; size: 16; color: window.colTextSecondary }
-                            Text { text: "Журнал логов приложения"; font.pixelSize: 13; font.bold: true; color: window.colTextPrimary; Layout.fillWidth: true }
-                            Text { text: "Открыть →"; font.pixelSize: 12; color: window.colAccentGreen; font.bold: true }
+                            ArgonIcon { name: "terminal"; size: 17; color: window.colTextSecondary }
+                            Text { text: "Журнал приложения"; font.pixelSize: 14; font.weight: Font.Medium; color: window.colTextPrimary; Layout.fillWidth: true }
+                            ArgonIcon { name: "chevron-right"; size: 16; color: window.colTextSubdued }
                         }
 
                         MouseArea {
+                            id: logsRowMa
                             anchors.fill: parent
                             onClicked: logsDialog.open()
                         }
-                    }
-
-                    Text {
-                        text: "VKAudioPlayer v2.4 Native • C++20 / miniaudio / Qt6"
-                        font.pixelSize: 11
-                        font.family: "JetBrains Mono"
-                        color: window.colTextSubdued
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.topMargin: 12
-                        Layout.bottomMargin: 16
                     }
                 }
             }
         }
 
+        // Нижняя вуаль-градиент под плавающим стеклом для чистоты чтения списка
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: (miniPlayerBar.visible && !miniPlayerBar.isDismissed) ? 184 : 112
+            z: 20
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "transparent" }
+                GradientStop { position: 0.38; color: Qt.rgba(window.colBgBase.r, window.colBgBase.g, window.colBgBase.b, 0.76) }
+                GradientStop { position: 1.0; color: Qt.rgba(window.colBgBase.r, window.colBgBase.g, window.colBgBase.b, 0.96) }
+            }
+        }
+
         // ---------------------------------------------------------------------
-        // МИНИ-ПЛЕЕР (Плавающая панель над нижней навигацией)
+        // ПЛАВАЮЩИЙ СТЕКЛЯННЫЙ МИНИ-ПЛЕЕР
         // ---------------------------------------------------------------------
         Rectangle {
             id: miniPlayerBar
-            anchors.bottom: bottomNavBar.top
-            anchors.bottomMargin: 8
+            anchors.bottom: bottomDockRow.top
+            anchors.bottomMargin: 10
             anchors.left: parent.left
-            anchors.leftMargin: 8
+            anchors.leftMargin: 14
             anchors.right: parent.right
-            anchors.rightMargin: 8
-            height: 58
-            radius: 12
-            color: window.colBgSurfaceElevated
-            border.color: window.colBorderShell
-            z: 20
+            anchors.rightMargin: 14
+            height: 60
+            radius: 18
+            color: window.colGlass
+            border.color: window.colBorderGlass
+            border.width: 1
+            clip: true
+            z: 25
 
             property real dragOffsetY: 0
             property real animOpacity: 1.0
@@ -3183,26 +2930,11 @@ ApplicationWindow {
             ParallelAnimation {
                 id: dismissAnim
                 running: false
-                NumberAnimation {
-                    target: miniPlayerBar
-                    property: "dragOffsetY"
-                    to: miniPlayerBar.height + 30
-                    duration: 220
-                    easing.type: Easing.OutQuad
-                }
-                NumberAnimation {
-                    target: miniPlayerBar
-                    property: "animOpacity"
-                    to: 0.0
-                    duration: 200
-                    easing.type: Easing.OutQuad
-                }
+                NumberAnimation { target: miniPlayerBar; property: "dragOffsetY"; to: miniPlayerBar.height + 36; duration: 220; easing.type: Easing.OutQuad }
+                NumberAnimation { target: miniPlayerBar; property: "animOpacity"; to: 0.0; duration: 200; easing.type: Easing.OutQuad }
                 onFinished: {
-                    if (player && typeof player.stop === "function") {
-                        player.stop()
-                    } else if (player) {
-                        player.pause()
-                    }
+                    if (player && typeof player.stop === "function") player.stop()
+                    else if (player) player.pause()
                     miniPlayerBar.isDismissed = true
                     miniPlayerBar.dragOffsetY = 0
                     miniPlayerBar.animOpacity = 1.0
@@ -3213,58 +2945,23 @@ ApplicationWindow {
             ParallelAnimation {
                 id: bounceBackAnim
                 running: false
-                NumberAnimation {
-                    target: miniPlayerBar
-                    property: "dragOffsetY"
-                    to: 0
-                    duration: 240
-                    easing.type: Easing.OutBack
-                    easing.overshoot: 1.2
-                }
-                NumberAnimation {
-                    target: miniPlayerBar
-                    property: "animOpacity"
-                    to: 1.0
-                    duration: 180
-                    easing.type: Easing.OutQuad
-                }
-                onFinished: {
-                    miniPlayerBar.isDragging = false
-                }
-            }
-
-            // Верхний тонкий прогресс-бар трека
-            Rectangle {
-                anchors.top: parent.top
-                anchors.left: parent.left
-                anchors.right: parent.right
-                height: 2
-                radius: 1
-                color: "#1AFFFFFF"
-
-                Rectangle {
-                    anchors.top: parent.top
-                    anchors.bottom: parent.bottom
-                    anchors.left: parent.left
-                    width: parent.width * (player.durationMs > 0 ? (player.positionMs / player.durationMs) : 0)
-                    color: window.colAccentActive
-                    radius: 1
-                }
+                NumberAnimation { target: miniPlayerBar; property: "dragOffsetY"; to: 0; duration: 240; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
+                NumberAnimation { target: miniPlayerBar; property: "animOpacity"; to: 1.0; duration: 180; easing.type: Easing.OutQuad }
+                onFinished: miniPlayerBar.isDragging = false
             }
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 8
-                anchors.rightMargin: 10
+                anchors.leftMargin: 9
+                anchors.rightMargin: 4
                 spacing: 10
 
-                // Обложка в мини-плеере с бейджем источника
                 Rectangle {
-                    width: 42
-                    height: 42
-                    radius: 8
+                    Layout.preferredWidth: 42
+                    Layout.preferredHeight: 42
+                    radius: 10
                     color: window.colBgHighlight
-                    border.color: window.colBorderInner
+                    border.color: window.colBorderShell
                     clip: true
 
                     Image {
@@ -3277,18 +2974,12 @@ ApplicationWindow {
                         visible: player.currentCoverUrl !== "" && status === Image.Ready
                     }
 
-                    Item {
+                    ArgonIcon {
                         anchors.centerIn: parent
                         visible: !miniCoverImg.visible
-                        width: 20
-                        height: 20
-
-                        ArgonIcon {
-                            anchors.centerIn: parent
-                            name: "disc"
-                            size: 18
-                            color: "#3A3A48"
-                        }
+                        name: "disc"
+                        size: 18
+                        color: "#4B5060"
                     }
 
                     SourceBadge {
@@ -3300,7 +2991,6 @@ ApplicationWindow {
                     }
                 }
 
-                // Название и артист
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 1
@@ -3308,14 +2998,14 @@ ApplicationWindow {
                     Text {
                         text: player.currentTitle !== "" ? player.currentTitle : "Не играет"
                         font.pixelSize: 13
-                        font.bold: true
+                        font.weight: Font.DemiBold
                         color: window.colTextPrimary
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
 
                     Text {
-                        text: player.currentArtist !== "" ? player.currentArtist : "Нажмите для открытия плеера"
+                        text: player.currentArtist !== "" ? player.currentArtist : "Нажмите, чтобы открыть плеер"
                         font.pixelSize: 11
                         color: window.colTextSecondary
                         elide: Text.ElideRight
@@ -3323,18 +3013,16 @@ ApplicationWindow {
                     }
                 }
 
-                // Кнопка Лайк
-                Rectangle {
-                    width: 32
-                    height: 32
-                    radius: 16
-                    color: "transparent"
+                // Лайк (48x48 hit target)
+                Item {
+                    Layout.preferredWidth: 44
+                    Layout.preferredHeight: 48
 
                     ArgonIcon {
                         anchors.centerIn: parent
                         name: player.isCurrentFavorite ? "heart-fill" : "heart"
-                        size: 16
-                        color: player.isCurrentFavorite ? window.colAccentActive : window.colTextSubdued
+                        size: 18
+                        color: player.isCurrentFavorite ? window.colAccentActive : window.colTextSecondary
                     }
 
                     MouseArea {
@@ -3348,43 +3036,16 @@ ApplicationWindow {
                     }
                 }
 
-                // Кнопка Предыдущий трек
-                Rectangle {
-                    width: 32
-                    height: 32
-                    radius: 16
-                    color: "transparent"
-
-                    ArgonIcon {
-                        anchors.centerIn: parent
-                        name: "prev"
-                        size: 14
-                        color: window.colTextPrimary
-                    }
-
-                    MouseArea {
-                        anchors.centerIn: parent
-                        width: 48
-                        height: 48
-                        onClicked: {
-                            player.triggerHaptic()
-                            player.prevTrack()
-                        }
-                    }
-                }
-
-                // Кнопка Play/Pause
-                Rectangle {
-                    width: 36
-                    height: 36
-                    radius: 18
-                    color: window.colAccentActive
+                // Play / Pause (монохромный Obsidian Glass)
+                Item {
+                    Layout.preferredWidth: 44
+                    Layout.preferredHeight: 48
 
                     ArgonIcon {
                         anchors.centerIn: parent
                         name: player.isPlaying ? "pause" : "play"
-                        size: 16
-                        color: "#09090C"
+                        size: 19
+                        color: window.colTextPrimary
                     }
 
                     MouseArea {
@@ -3398,17 +3059,15 @@ ApplicationWindow {
                     }
                 }
 
-                // Кнопка Следующий трек
-                Rectangle {
-                    width: 32
-                    height: 32
-                    radius: 16
-                    color: "transparent"
+                // Следующий трек
+                Item {
+                    Layout.preferredWidth: 44
+                    Layout.preferredHeight: 48
 
                     ArgonIcon {
                         anchors.centerIn: parent
                         name: "next"
-                        size: 14
+                        size: 18
                         color: window.colTextPrimary
                     }
 
@@ -3424,13 +3083,35 @@ ApplicationWindow {
                 }
             }
 
-            // Жест свайпа вниз для закрытия плеера и тап для открытия NowPlayingSheet
+            // Тонкая нижняя полоса прогресса внутри мини-плеера
+            Rectangle {
+                anchors.bottom: parent.bottom
+                anchors.left: parent.left
+                anchors.leftMargin: 12
+                anchors.right: parent.right
+                anchors.rightMargin: 12
+                height: 2
+                radius: 1
+                color: "#1AFFFFFF"
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 1
+                    color: window.colTextPrimary
+
+                    transform: Scale {
+                        origin.x: 0
+                        xScale: Math.max(0.0, Math.min(1.0, player.durationMs > 0 ? (player.positionMs / player.durationMs) : 0.0))
+                    }
+                }
+            }
+
+            // Свайп вниз для закрытия / тап для открытия плеера
             MouseArea {
                 id: miniPlayerGestureArea
                 anchors.fill: parent
-                anchors.rightMargin: 196 // Не блокирует кнопки управления мини-плеера (Like, Prev, Play/Pause, Next)
+                anchors.rightMargin: 146
                 preventStealing: true
-                cursorShape: Qt.PointingHandCursor
 
                 onPressed: function(mouse) {
                     dismissAnim.stop()
@@ -3444,16 +3125,11 @@ ApplicationWindow {
                     if (!pressed) return
                     var currentSceneY = mapToItem(null, mouse.x, mouse.y).y
                     var deltaY = currentSceneY - miniPlayerBar.startSceneY
-                    if (Math.abs(deltaY) > 5) {
-                        miniPlayerBar.isDragging = true
-                    }
+                    if (Math.abs(deltaY) > 5) miniPlayerBar.isDragging = true
                     if (deltaY > 0) {
-                        // Плавное следование за пальцем
                         miniPlayerBar.dragOffsetY = deltaY
-                        // Плавное затухание прозрачности при свайпе вниз
                         miniPlayerBar.animOpacity = Math.max(0.2, 1.0 - (deltaY / (miniPlayerBar.height * 2.0)))
                     } else {
-                        // Резиновое сопротивление при свайпе вверх
                         miniPlayerBar.dragOffsetY = deltaY * 0.2
                         miniPlayerBar.animOpacity = 1.0
                     }
@@ -3470,14 +3146,13 @@ ApplicationWindow {
                         dismissAnim.start()
                     } else {
                         bounceBackAnim.start()
-                        // Обычный клик/тап без значительного смещения
                         if (!miniPlayerBar.isDragging && Math.abs(deltaY) < 10 && duration < 500) {
                             nowPlayingSheet.open()
                         }
                     }
                 }
 
-                onCanceled: function() {
+                onCanceled: {
                     var threshold = miniPlayerBar.height * 0.45
                     if (miniPlayerBar.dragOffsetY > threshold) {
                         player.triggerHaptic()
@@ -3508,182 +3183,106 @@ ApplicationWindow {
         }
 
         // ---------------------------------------------------------------------
-        // НИЖНЯЯ ПАНЕЛЬ НАВИГАЦИИ (5 ЧИСТЫХ ИКОНОК БЕЗ ПОДПИСЕЙ И ЭМОДЗИ)
+        // НИЖНЯЯ ПЛАВАЮЩАЯ НАВИГАЦИЯ: 4 иконки в капсуле + отдельный круг Настроек
+        // (БЕЗ подписей)
         // ---------------------------------------------------------------------
-        Rectangle {
-            id: bottomNavBar
+        RowLayout {
+            id: bottomDockRow
             anchors.bottom: parent.bottom
+            anchors.bottomMargin: 14
             anchors.left: parent.left
+            anchors.leftMargin: 14
             anchors.right: parent.right
-            height: 60
-            color: window.colBgBase
-            z: 20
+            anchors.rightMargin: 14
+            height: 56
+            spacing: 10
+            z: 25
 
+            // Основная капсула (Главная, Поиск, Shazam, Медиатека)
             Rectangle {
-                anchors.top: parent.top
-                anchors.left: parent.left
-                anchors.right: parent.right
-                height: 1
-                color: window.colBorderInner
+                Layout.fillWidth: true
+                Layout.preferredHeight: 56
+                radius: 28
+                color: window.colGlass
+                border.color: window.colBorderGlass
+                border.width: 1
+
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.margins: 4
+                    spacing: 0
+
+                    Repeater {
+                        model: [
+                            { tab: 0, icon: "home" },
+                            { tab: 1, icon: "search" },
+                            { tab: 2, icon: "radar" },
+                            { tab: 3, icon: "library" }
+                        ]
+
+                        delegate: Item {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+
+                            readonly property bool isActive: window.currentTab === modelData.tab
+
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: 24
+                                color: isActive ? Qt.rgba(1, 1, 1, 0.14) : "transparent"
+
+                                Behavior on color {
+                                    ColorAnimation { duration: 150 }
+                                }
+                            }
+
+                            ArgonIcon {
+                                anchors.centerIn: parent
+                                name: modelData.icon
+                                size: modelData.icon === "radar" ? 22 : 21
+                                color: isActive ? window.colTextPrimary : window.colTextSecondary
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: {
+                                    player.triggerHaptic()
+                                    if (modelData.tab === 1) window.activateSearchTab()
+                                    else window.currentTab = modelData.tab
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
-            RowLayout {
-                anchors.fill: parent
-                spacing: 0
+            // Отдельный стеклянный круг «Настройки» (без подписи)
+            Rectangle {
+                Layout.preferredWidth: 56
+                Layout.preferredHeight: 56
+                radius: 28
+                color: window.currentTab === 4 ? window.colTextPrimary : window.colGlass
+                border.color: window.currentTab === 4 ? window.colTextPrimary : window.colBorderGlass
+                border.width: 1
+                scale: settingsFabMa.pressed ? 0.94 : 1.0
 
-                // 1. Главная (Home)
-                Item {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-
-                    ColumnLayout {
-                        anchors.centerIn: parent
-                        spacing: 4
-
-                        ArgonIcon {
-                            name: "home"
-                            size: 20
-                            color: window.currentTab === 0 ? window.colAccentActive : window.colTextSubdued
-                        }
-
-                        // Индикатор активной вкладки
-                        Rectangle {
-                            width: 4
-                            height: 4
-                            radius: 2
-                            color: window.colAccentActive
-                            visible: window.currentTab === 0
-                            Layout.alignment: Qt.AlignHCenter
-                        }
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: window.currentTab = 0
-                    }
+                Behavior on scale {
+                    NumberAnimation { duration: 100; easing.type: Easing.OutCubic }
                 }
 
-                // 2. Поиск (Search)
-                Item {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-
-                    ColumnLayout {
-                        anchors.centerIn: parent
-                        spacing: 4
-
-                        ArgonIcon {
-                            name: "search"
-                            size: 20
-                            color: window.currentTab === 1 ? window.colAccentActive : window.colTextSubdued
-                        }
-
-                        Rectangle {
-                            width: 4
-                            height: 4
-                            radius: 2
-                            color: window.colAccentActive
-                            visible: window.currentTab === 1
-                            Layout.alignment: Qt.AlignHCenter
-                        }
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: window.activateSearchTab()
-                    }
+                ArgonIcon {
+                    anchors.centerIn: parent
+                    name: "settings"
+                    size: 21
+                    color: window.currentTab === 4 ? "#0B0C10" : window.colTextPrimary
                 }
 
-                // 3. Распознавание (Shazam / Radar)
-                Item {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-
-                    ColumnLayout {
-                        anchors.centerIn: parent
-                        spacing: 4
-
-                        ArgonIcon {
-                            name: "radar"
-                            size: 22
-                            color: window.currentTab === 2 ? window.colAccentActive : window.colTextSubdued
-                        }
-
-                        Rectangle {
-                            width: 4
-                            height: 4
-                            radius: 2
-                            color: window.colAccentActive
-                            visible: window.currentTab === 2
-                            Layout.alignment: Qt.AlignHCenter
-                        }
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: window.currentTab = 2
-                    }
-                }
-
-                // 4. Медиатека (Library)
-                Item {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-
-                    ColumnLayout {
-                        anchors.centerIn: parent
-                        spacing: 4
-
-                        ArgonIcon {
-                            name: "library"
-                            size: 20
-                            color: window.currentTab === 3 ? window.colAccentActive : window.colTextSubdued
-                        }
-
-                        Rectangle {
-                            width: 4
-                            height: 4
-                            radius: 2
-                            color: window.colAccentActive
-                            visible: window.currentTab === 3
-                            Layout.alignment: Qt.AlignHCenter
-                        }
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: window.currentTab = 3
-                    }
-                }
-
-                // 5. Настройки (Settings)
-                Item {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-
-                    ColumnLayout {
-                        anchors.centerIn: parent
-                        spacing: 4
-
-                        ArgonIcon {
-                            name: "settings"
-                            size: 20
-                            color: window.currentTab === 4 ? window.colAccentActive : window.colTextSubdued
-                        }
-
-                        Rectangle {
-                            width: 4
-                            height: 4
-                            radius: 2
-                            color: window.colAccentActive
-                            visible: window.currentTab === 4
-                            Layout.alignment: Qt.AlignHCenter
-                        }
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        onClicked: window.currentTab = 4
+                MouseArea {
+                    id: settingsFabMa
+                    anchors.fill: parent
+                    onClicked: {
+                        player.triggerHaptic()
+                        window.currentTab = 4
                     }
                 }
             }
@@ -3691,22 +3290,23 @@ ApplicationWindow {
     }
 
     // -------------------------------------------------------------------------
-    // ВЫПАДАЮЩЕЕ МЕНЮ ИСТОЧНИКОВ (Source Dropdown Menu)
+    // ВЫПАДАЮЩЕЕ МЕНЮ ИСТОЧНИКОВ (Стеклянная карточка)
     // -------------------------------------------------------------------------
     Popup {
         id: sourceDropdownMenu
         x: window.width - width - 16
-        y: 52
-        width: 190
+        y: 56
+        width: 204
         padding: 6
         modal: true
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
         background: Rectangle {
-            color: window.colBgSurfaceElevated
-            radius: 12
-            border.color: window.colBorderShell
+            color: window.colGlassStrong
+            radius: 16
+            border.color: window.colBorderGlass
+            border.width: 1
         }
 
         ColumnLayout {
@@ -3724,16 +3324,17 @@ ApplicationWindow {
                 ]
 
                 delegate: Rectangle {
+                    readonly property bool isSelected: (window.currentTab === 0 ? window.activeSourceFilter : player.searchSource) === modelData.id
                     Layout.fillWidth: true
-                    height: 38
-                    radius: 8
-                    color: itemMouse.pressed ? window.colBgHighlight : "transparent"
+                    height: 44
+                    radius: 10
+                    color: itemMouse.pressed ? Qt.rgba(1, 1, 1, 0.10) : (isSelected ? Qt.rgba(1, 1, 1, 0.06) : "transparent")
 
                     RowLayout {
                         anchors.fill: parent
                         anchors.leftMargin: 10
                         anchors.rightMargin: 10
-                        spacing: 8
+                        spacing: 10
 
                         SourceBadge {
                             sourceName: modelData.id
@@ -3742,10 +3343,17 @@ ApplicationWindow {
 
                         Text {
                             text: modelData.name
-                            font.pixelSize: 12
-                            font.bold: (window.currentTab === 0 ? window.activeSourceFilter : player.searchSource) === modelData.id
-                            color: (window.currentTab === 0 ? window.activeSourceFilter : player.searchSource) === modelData.id ? window.colAccentActive : window.colTextPrimary
+                            font.pixelSize: 13
+                            font.weight: isSelected ? Font.DemiBold : Font.Normal
+                            color: isSelected ? window.colAccentActive : window.colTextPrimary
                             Layout.fillWidth: true
+                        }
+
+                        ArgonIcon {
+                            name: "check"
+                            size: 14
+                            color: window.colAccentActive
+                            visible: isSelected
                         }
                     }
 
@@ -3773,50 +3381,32 @@ ApplicationWindow {
     }
 
     // -------------------------------------------------------------------------
-    // КОНТЕКСТНОЕ МЕНЮ ДЕЙСТВИЙ С ТРЕКОМ (•••)
+    // КОНТЕКСТНОЕ МЕНЮ ТРЕКА
     // -------------------------------------------------------------------------
     TrackActionSheet {
         id: trackActionSheet
 
         onPlayRequested: function(index, recIdx) {
-            if (recIdx >= 0) {
-                player.playRecommendedTrackAt(recIdx)
-            } else if (index >= 0) {
-                player.playTrackAtIndex(index)
-            } else {
-                player.play()
-            }
+            if (recIdx >= 0) player.playRecommendedTrackAt(recIdx)
+            else if (index >= 0) player.playTrackAtIndex(index)
+            else player.play()
         }
         onFavoriteToggled: function(index, recIdx, isLibrary) {
-            if (recIdx >= 0) {
-                player.toggleRecommendedFavorite(recIdx)
-            } else if (index >= 0) {
-                if (isLibrary) {
-                    player.removeTrackFromFavorites(index)
-                } else {
-                    player.addTrackToFavorites(index)
-                }
-            } else {
-                player.toggleCurrentFavorite()
-            }
+            if (recIdx >= 0) player.toggleRecommendedFavorite(recIdx)
+            else if (index >= 0) {
+                if (isLibrary) player.removeTrackFromFavorites(index)
+                else player.addTrackToFavorites(index)
+            } else player.toggleCurrentFavorite()
         }
         onWaveRequested: function(index, recIdx) {
-            if (recIdx >= 0) {
-                player.startRecommendedTrackRadio(recIdx)
-            } else if (index >= 0) {
-                player.startTrackRadio(index)
-            } else {
-                player.startCurrentTrackRadio()
-            }
+            if (recIdx >= 0) player.startRecommendedTrackRadio(recIdx)
+            else if (index >= 0) player.startTrackRadio(index)
+            else player.startCurrentTrackRadio()
         }
         onDownloadRequested: function(index, recIdx) {
-            if (recIdx >= 0) {
-                player.downloadRecommendedTrack(recIdx)
-            } else if (index >= 0) {
-                player.downloadTrack(index)
-            } else {
-                player.downloadCurrentTrack()
-            }
+            if (recIdx >= 0) player.downloadRecommendedTrack(recIdx)
+            else if (index >= 0) player.downloadTrack(index)
+            else player.downloadCurrentTrack()
         }
         onQueueToggled: function(index, recIdx) {
             if (recIdx >= 0) {
@@ -3853,70 +3443,72 @@ ApplicationWindow {
     }
 
     // -------------------------------------------------------------------------
-    // ДИАЛОГ: СОЗДАНИЕ НОВОГО ПЛЕЙЛИСТА
+    // ДИАЛОГ: СОЗДАНИЕ ПЛЕЙЛИСТА
     // -------------------------------------------------------------------------
     Dialog {
         id: createPlaylistDialog
         x: parent ? ((parent.width - width) / 2) : 0
         y: parent ? ((parent.height - height) / 2) : 0
-        width: parent ? Math.min(parent.width * 0.85, 340) : 320
-        height: crPlCol.implicitHeight + 32
+        width: parent ? Math.min(parent.width * 0.86, 340) : 320
+        height: crPlCol.implicitHeight + 36
         padding: 0
-        z: 1000
+        z: 5000
         modal: true
         focus: true
 
         background: Rectangle {
             color: window.colBgSurfaceElevated
-            radius: 12
-            border.color: window.colBorderShell
+            radius: 20
+            border.color: window.colBorderGlass
         }
 
         ColumnLayout {
             id: crPlCol
             anchors.fill: parent
-            anchors.margins: 16
-            spacing: 12
+            anchors.margins: 18
+            spacing: 14
 
             Text {
-                text: "Создать плейлист"
-                font.pixelSize: 16
-                font.bold: true
+                text: "Новый плейлист"
+                font.pixelSize: 17
+                font.weight: Font.DemiBold
                 color: window.colTextPrimary
             }
 
             Rectangle {
                 Layout.fillWidth: true
-                height: 38
-                radius: 8
-                color: window.colBgHighlight
+                Layout.preferredHeight: 46
+                radius: 12
+                color: Qt.rgba(1, 1, 1, 0.06)
+                border.color: window.colBorderShell
 
                 TextField {
                     id: newPlInput
                     anchors.fill: parent
-                    anchors.margins: 8
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 12
                     placeholderText: "Название плейлиста"
                     placeholderTextColor: window.colTextSubdued
                     color: window.colTextPrimary
-                    font.pixelSize: 13
+                    font.pixelSize: 14
                     background: Item {}
                 }
             }
 
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 8
+                spacing: 10
 
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 34
-                    radius: 8
-                    color: window.colBgHighlight
+                    Layout.preferredHeight: 44
+                    radius: 12
+                    color: Qt.rgba(1, 1, 1, 0.06)
 
                     Text {
                         anchors.centerIn: parent
                         text: "Отмена"
-                        font.pixelSize: 12
+                        font.pixelSize: 13
                         color: window.colTextSecondary
                     }
 
@@ -3928,16 +3520,16 @@ ApplicationWindow {
 
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 34
-                    radius: 8
+                    Layout.preferredHeight: 44
+                    radius: 12
                     color: window.colAccentActive
 
                     Text {
                         anchors.centerIn: parent
                         text: "Создать"
-                        font.pixelSize: 12
-                        font.bold: true
-                        color: "#09090C"
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                        color: window.contrastOn(window.colAccentActive)
                     }
 
                     MouseArea {
@@ -3956,67 +3548,64 @@ ApplicationWindow {
     }
 
     // -------------------------------------------------------------------------
-    // ДИАЛОГ: ДОБАВИТЬ ТРЕК В ПЛЕЙЛИСТ
+    // ДИАЛОГ: ДОБАВИТЬ В ПЛЕЙЛИСТ
     // -------------------------------------------------------------------------
     Dialog {
         id: addToPlaylistDialog
         x: parent ? ((parent.width - width) / 2) : 0
         y: parent ? ((parent.height - height) / 2) : 0
-        width: parent ? Math.min(parent.width * 0.85, 340) : 320
-        height: addPlCol.implicitHeight + 32
+        width: parent ? Math.min(parent.width * 0.86, 340) : 320
+        height: addPlCol.implicitHeight + 36
         padding: 0
-        z: 1000
+        z: 5000
         modal: true
         focus: true
 
         background: Rectangle {
             color: window.colBgSurfaceElevated
-            radius: 12
-            border.color: window.colBorderShell
+            radius: 20
+            border.color: window.colBorderGlass
         }
 
         ColumnLayout {
             id: addPlCol
             anchors.fill: parent
-            anchors.margins: 16
+            anchors.margins: 18
             spacing: 12
 
             Text {
-                text: "Выберите плейлист"
-                font.pixelSize: 16
-                font.bold: true
+                text: "Добавить в плейлист"
+                font.pixelSize: 17
+                font.weight: Font.DemiBold
                 color: window.colTextPrimary
             }
 
             ListView {
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(200, count * 42)
+                Layout.preferredHeight: Math.min(220, count * 48)
                 model: player.customPlaylists
                 clip: true
 
                 delegate: Rectangle {
                     width: parent.width
-                    height: 38
-                    radius: 6
-                    color: plItemM.pressed ? window.colBgHighlight : "transparent"
+                    height: 46
+                    radius: 10
+                    color: plItemM.pressed ? Qt.rgba(1, 1, 1, 0.08) : "transparent"
 
                     RowLayout {
                         anchors.fill: parent
-                        anchors.leftMargin: 8
-                        spacing: 8
-                        ArgonIcon { name: "queue"; size: 14; color: window.colAccentGreen }
-                        Text { text: modelData; font.pixelSize: 13; color: window.colTextPrimary; Layout.fillWidth: true; elide: Text.ElideRight }
+                        anchors.leftMargin: 10
+                        spacing: 10
+                        ArgonIcon { name: "queue"; size: 15; color: window.colAccentActive }
+                        Text { text: modelData; font.pixelSize: 14; color: window.colTextPrimary; Layout.fillWidth: true; elide: Text.ElideRight }
                     }
 
                     MouseArea {
                         id: plItemM
                         anchors.fill: parent
                         onClicked: {
-                            if (window.selectedRecIndex >= 0) {
-                                player.addRecommendedTrackToPlaylist(modelData, window.selectedRecIndex)
-                            } else {
-                                player.addTrackToPlaylist(modelData, window.selectedTrackIndex)
-                            }
+                            if (window.selectedRecIndex >= 0) player.addRecommendedTrackToPlaylist(modelData, window.selectedRecIndex)
+                            else player.addTrackToPlaylist(modelData, window.selectedTrackIndex)
                             addToPlaylistDialog.close()
                         }
                     }
@@ -4025,14 +3614,14 @@ ApplicationWindow {
 
             Rectangle {
                 Layout.fillWidth: true
-                height: 34
-                radius: 8
-                color: window.colBgHighlight
+                Layout.preferredHeight: 44
+                radius: 12
+                color: Qt.rgba(1, 1, 1, 0.06)
 
                 Text {
                     anchors.centerIn: parent
                     text: "Закрыть"
-                    font.pixelSize: 12
+                    font.pixelSize: 13
                     color: window.colTextSecondary
                 }
 
@@ -4045,7 +3634,7 @@ ApplicationWindow {
     }
 
     // -------------------------------------------------------------------------
-    // ВСТРОЕННЫЕ ЛИСТЫ И ДИАЛОГИ (NowPlaying, Auth, Logs, WebView, EQ, Sort, NetworkPlaylist, Toast)
+    // ЛИСТЫ И ДИАЛОГИ
     // -------------------------------------------------------------------------
     NowPlayingSheet {
         id: nowPlayingSheet
@@ -4105,7 +3694,7 @@ ApplicationWindow {
         id: toastItem
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: 140
+        anchors.bottomMargin: (miniPlayerBar.visible && !miniPlayerBar.isDismissed) ? 152 : 84
     }
 
     AuthDialog {
@@ -4145,9 +3734,7 @@ ApplicationWindow {
         title: "Выберите изображение обложки"
         nameFilters: ["Изображения (*.png *.jpg *.jpeg *.webp)"]
         onAccepted: {
-            if (player) {
-                player.setCustomDefaultCoverUrlFromQml(selectedFile.toString())
-            }
+            if (player) player.setCustomDefaultCoverUrlFromQml(selectedFile.toString())
         }
     }
 
@@ -4162,37 +3749,37 @@ ApplicationWindow {
         }
         function onStatusMessageChanged(msg) {
             if (msg && msg !== "") {
-                if (msg.indexOf("[VK] Проверка") === 0 || 
-                    msg.indexOf("[YouTube] Сессия") === 0 || 
+                if (msg.indexOf("[VK] Проверка") === 0 ||
+                    msg.indexOf("[YouTube] Сессия") === 0 ||
                     msg.indexOf("[SoundCloud] Проверка") === 0) {
-                    return;
+                    return
                 }
                 window.showToast(msg)
             }
         }
     }
 
-    // Полноценный выбор любого цвета для 3 объектов интерфейса
+    // Выбор цвета для 4 ролей темы Obsidian Glass
     ColorPickerSheet {
         id: colorPickerSheet
         anchors.fill: parent
-        z: 300
+        z: 5000
 
         property string currentTargetKey: "accent"
 
         onColorAccepted: function(hexColor) {
             if (currentTargetKey === "base") {
-                player.themeBaseColor = hexColor
                 player.setThemeBaseColor(hexColor)
-                window.showToast("Основной фон изменен: " + hexColor)
+                window.showToast("Основной фон: " + hexColor)
             } else if (currentTargetKey === "surface") {
-                player.themeSurfaceColor = hexColor
                 player.setThemeSurfaceColor(hexColor)
-                window.showToast("Цвет блоков изменен: " + hexColor)
+                window.showToast("Карточки и панели: " + hexColor)
+            } else if (currentTargetKey === "glass") {
+                player.setThemeGlassColor(hexColor)
+                window.showToast("Стеклянные панели: " + hexColor)
             } else if (currentTargetKey === "accent") {
-                player.themeAccentColor = hexColor
                 player.setThemeAccentColor(hexColor)
-                window.showToast("Цвет акцента изменен: " + hexColor)
+                window.showToast("Цвет акцента: " + hexColor)
             }
         }
     }
